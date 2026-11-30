@@ -51,6 +51,79 @@ std::size_t index(const Medium& medium, const char* s) {
   throw std::runtime_error(std::string("missing species ") + s);
 }
 
+// C1 and C2 (TABLE_ALL.md, "Cover 2", stated before this code; NOT BUILT when written): route C's construction check,
+// and a duct with columns 0-3 X_H2 0.2, X_O2 0.1 and N2 at 300 K, 4-7 the same at 450 K, 8-11 at 600 K, each with
+// Y_H 1e-15 and Y_OH 1e-15, and 12-15 pure N2 at 300 K. (a) Routes on: route C 32 (columns 0-7), integrated 16
+// (8-11), skipped 16; off: skipped 16, integrated 48. (b) Columns 0-7 within 1e-13 of the density of the off result.
+// (c) Columns 8-11 bit for bit.
+void coldMix(const std::string& name) {
+  std::printf("%s, C1 and C2: route C\n", name.c_str());
+  thermo::ReactionSource source(name);
+  Medium medium = source.medium();
+  const auto fits = thermo::transportFits(name);
+  medium.setTransport(fits);
+  const std::size_t ns = medium.size();
+  const std::size_t h = index(medium, "H"), oh = index(medium, "OH"), n2 = index(medium, "N2");
+  Definition def;
+  def.experiment = Case::UniformDuct;
+  def.nz = 16; def.nr = 4; def.length = 0.04; def.inletRadius = def.exitRadius = def.throatRadius = 0.005;
+  def.species = medium.species();
+  def.composition.assign(ns, 0.0);
+  def.composition[n2] = 1;
+  def.totalPressure = def.backPressure = p0;
+  def.transport = fits;
+  def.wallSlip = true; def.wallTemperature = 0;
+  Mesh mesh(def);
+  std::vector<Primitive> cells(mesh.cells.size());
+  std::vector<double> ys(mesh.cells.size() * ns);
+  std::vector<int> column(mesh.cells.size());
+  for (std::size_t q = 0; q < mesh.cells.size(); ++q) {
+    const int c = std::min(15, static_cast<int>(mesh.cells[q].z / (def.length / def.nz)));
+    column[q] = c;
+    std::vector<double> y;
+    if (c >= 12) {
+      y.assign(ns, 0.0);
+      y[n2] = 1;
+    } else {
+      y = source.massFractions("H2:0.2, O2:0.1, N2:0.7");
+      y[h] = 1e-15, y[oh] = 1e-15;
+      y[n2] -= 2e-15;
+    }
+    const double t = c < 4 ? 300 : c < 8 ? 450 : c < 12 ? 600 : 300;
+    std::copy(y.begin(), y.end(), ys.begin() + static_cast<std::ptrdiff_t>(q * ns));
+    cells[q] = {p0 / (medium.gasConstant(y.data()) * t), 0, 0, p0};
+  }
+  Flow on(def), off(def);
+  for (Flow* f : {&on, &off}) f->setInitialState(cells, ys);
+  thermo::ReactingFlow a(on, name, 2, 1e-6, 1e-12, thermo::Chemistry::FiniteRate);
+  thermo::ReactingFlow b(off, name, 2, 1e-6, 1e-12, thermo::Chemistry::FiniteRate);
+  a.setPairRoutes(true);
+  std::printf("  %s\n", a.pairNote().c_str());
+  check(a.coldMixRoute(), "C1 route C's construction check (1 = on)", a.coldMixRoute() ? 1 : 0, 1);
+  a.react(1e-6);
+  b.react(1e-6);
+  const auto& sa = a.stats();
+  const auto& sb = b.stats();
+  std::printf("  routes on: route C %ld, inert %ld, pair %ld, skipped %ld, integrated %ld; off: skipped %ld, integrated %ld\n",
+              sa.routeColdMix, sa.routeInert, sa.routePair[0] + sa.routePair[1], sa.skippedCells, sa.integratedCells, sb.skippedCells,
+              sb.integratedCells);
+  const bool counts = sa.routeColdMix == 32 && sa.integratedCells == 16 && sa.skippedCells == 16 && sb.skippedCells == 16 &&
+                      sb.integratedCells == 48;
+  check(counts, "C2(a) the counts (1 = differ)", counts ? 0 : 1, 0);
+  const auto& pa = on.partialDensities();
+  const auto& pb = off.partialDensities();
+  bool same = true;
+  double gap = 0;
+  for (std::size_t q = 0; q < cells.size(); ++q) {
+    const std::size_t o = q * ns;
+    if (column[q] < 8)
+      for (std::size_t k = 0; k < ns; ++k) gap = std::max(gap, std::abs(pa[o + k] - pb[o + k]) / on.state()[q][0]);
+    if (column[q] >= 8 && column[q] < 12 && std::memcmp(pa.data() + o, pb.data() + o, ns * sizeof(double)) != 0) same = false;
+  }
+  check(gap <= 1e-13, "C2(b) columns 0-7 on against off: largest partial density gap / rho", gap, 1e-13);
+  check(same, "C2(c) columns 8-11 on against off bit for bit (1 = differ)", same ? 0 : 1, 0);
+}
+
 // I1: the duct.
 void duct(const std::string& name) {
   std::printf("%s, I1 and P2(e): the duct\n", name.c_str());
@@ -285,6 +358,7 @@ int main() {
   try {
     for (const std::string name : {std::string("h2o2.yaml"), std::string(CRUCIBLE_SOURCE_DIR "/tools/mechanisms/h2o2_highT.yaml")}) {
       duct(name);
+      coldMix(name);
       samples(name);
     }
   } catch (const std::exception& e) {

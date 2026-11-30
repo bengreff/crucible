@@ -2,6 +2,7 @@
 
 #include <array>
 #include <cstddef>
+#include <cstdio>
 #include <limits>
 #include <memory>
 #include <string>
@@ -97,6 +98,7 @@ class ReactingFlow {
     long routeInert = 0, routePairCap = 0, routePairOutside = 0;
     std::array<long, 2> routePair{}, routePairSubsteps{};
     double routePairSeconds = 0;
+    long routeColdMix = 0;  // route C (TABLE_ALL.md, "Cover 2"), not checkpointed
   };
   static const char* fallbackReasonName(std::size_t reason);
   // The fallback tally as text lines, each starting with indent; level names the AMR level.
@@ -165,6 +167,7 @@ class ReactingFlow {
   // do not fit the form keeps CVODES; pairNote() says which and why.
   void setPairRoutes(bool on);
   const std::string& pairNote() const { return pairNote_; }
+  bool coldMixRoute() const { return coldMix_; }  // route C passed its construction check
   void setColdLimit(double t) { coldLimit_ = t; }
   // A liquid spray (core/spray.hpp) inside the shared step: it moves after the flow step with the
   // same dt, before the second reaction half (docs/evidence/SPRAY.md, Coupling). Null: none.
@@ -202,8 +205,16 @@ class ReactingFlow {
   double coldLimit_ = 0;
   std::size_t hIndex_ = 0;  // the H atom's medium index (the species count if none), for the fallback tally
   bool routes_ = false;
+  // Route C (TABLE_ALL.md, "Cover 2"): on with the routes if its construction check passed.
+  bool coldMix_ = false;
+  std::size_t h2Index_ = 0, o2Index_ = 0;
+  static constexpr double kColdMixT = 500, kColdMixDt = 1e-5, kColdMixTrace = 1e-14, kColdMixY = 1e-12, kColdMixDT = 1e-8;
   std::array<std::unique_ptr<PairRuntime>, 2> pair_;  // route P: H2/H, O2/O (null: CVODES)
   std::string pairNote_;
+  // FALLBACKDUMP=<stem> (print-only, outside a checkpoint's CRUCIBLE_* signature; TABLE_ALL.md section 5): a sample of
+  // the CVODES updates' start states, per ReactingFlow in construction order, to <stem>_<n>.csv, for checking a cover
+  // offline. Per worker and reason, the first 100 refusals and every 1000th after.
+  std::FILE* dump_ = nullptr;
   void reactTable();
   template <class Self, class Io> static void checkpoint(Self& self, Io& io);
 };

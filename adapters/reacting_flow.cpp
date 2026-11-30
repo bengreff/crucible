@@ -3,6 +3,8 @@
 #include "core/checkpoint.hpp"
 
 #include <algorithm>
+#include <atomic>
+#include <cstdlib>
 #include <chrono>
 #include <cmath>
 #include <cstdio>
@@ -37,9 +39,11 @@ struct ReactingFlow::Worker {
   long routeInert = 0, routePairCap = 0, routePairOutside = 0;
   std::array<long, 2> routePair{}, routePairSubsteps{};
   double routePairSeconds = 0;
+  long routeColdMix = 0;
   std::array<ReactingFlow::Fallback, kFallbackReasons> fallback{};
   std::array<long, ReactingFlow::kHOnlyYBins * ReactingFlow::kHOnlyTBins> hOnly{};
   std::array<long, 5> frozenWeight{};
+  std::vector<double> dumpRows;  // FALLBACKDUMP rows of one reaction call: reason, time, dt, rho, e, T, then every Y
   std::vector<long> frozenNode;
   ManifoldRuntime::Work manifold;
   Worker(const std::string& mechanism, double rtol, double atol)
@@ -78,6 +82,16 @@ ReactingFlow::ReactingFlow(Flow& flow, const std::string& mechanism, int threads
   };
   atom_.fill(mine.size());
   hIndex_ = find("H");
+  h2Index_ = find("H2"), o2Index_ = find("O2");
+  if (const char* stem = std::getenv("FALLBACKDUMP")) {
+    static std::atomic<int> instances{0};
+    const std::string path = std::string(stem) + "_" + std::to_string(instances++) + ".csv";
+    dump_ = std::fopen(path.c_str(), "w");
+    if (!dump_) throw std::runtime_error("FALLBACKDUMP: cannot write " + path);
+    std::fprintf(dump_, "reason,time_s,dt_s,rho,e,T");
+    for (const auto& s : mine) std::fprintf(dump_, ",Y_%s", s.name.c_str());
+    std::fprintf(dump_, "\n");
+  }
   for (const auto& [molecule, atom, bit, atomBit, slot] :
        {std::tuple{"H2", "H", kFuel, kFuelAtom, 0}, std::tuple{"O2", "O", kOxidizer, kOxidizerAtom, 1}}) {
     const std::size_t m = find(molecule), a = find(atom);
@@ -104,7 +118,9 @@ ReactingFlow::ReactingFlow(Flow& flow, const std::string& mechanism, int threads
   }
 }
 
-ReactingFlow::~ReactingFlow() = default;
+ReactingFlow::~ReactingFlow() {
+  if (dump_) std::fclose(dump_);
+}
 
 void ReactingFlow::checkThreads() const {
   if (static_cast<std::size_t>(flow_.threads()) != workers_.size())
@@ -192,6 +208,37 @@ void ReactingFlow::setPairRoutes(bool on) {
     std::snprintf(range, sizeof range, " (%.0f to %.0f K)", pair_[static_cast<std::size_t>(slot)]->lowTemperature(),
                   pair_[static_cast<std::size_t>(slot)]->highTemperature());
     note += range;
+  }
+  // Route C's construction check (TABLE_ALL.md, "Cover 2", gate C1): CVODES at rtol 1e-10 over kColdMixDt at
+  // kColdMixT from H2 and O2 at f_H 0.02 to 0.95, every other reactive species at kColdMixTrace, rho 1e-3 to 80.
+  const std::size_t ns = mine.size();
+  if (h2Index_ < ns && o2Index_ < ns) {
+    ReactionStep check(source, 1e-10, 1e-20);
+    double worstY = 0, worstT = 0;
+    char worstAt[96] = "";
+    for (double rho : {1e-3, 1.0, 80.0})
+      for (double fH : {0.02, 0.05, 0.1, 0.1119, 0.2, 0.5, 0.8, 0.95}) {
+        std::vector<double> z(ns + 1, 0.0);
+        z[0] = kColdMixT;
+        double traces = 0;
+        for (std::size_t k = 0; k < ns; ++k)
+          if (skipClass_[k] && k != h2Index_ && k != o2Index_) z[1 + k] = kColdMixTrace, traces += kColdMixTrace;
+        z[1 + h2Index_] = fH * (1 - traces);
+        z[1 + o2Index_] = (1 - fH) * (1 - traces);
+        const auto start = z;
+        check.advance(rho, z.data(), kColdMixDt);
+        double dY = 0;
+        for (std::size_t k = 0; k < ns; ++k) dY = std::max(dY, std::abs(z[1 + k] - start[1 + k]));
+        const double dT = std::abs(z[0] - start[0]);
+        if (dY > worstY || dT > worstT) std::snprintf(worstAt, sizeof worstAt, "rho %.0e, f_H %.4g", rho, fH);
+        worstY = std::max(worstY, dY), worstT = std::max(worstT, dT);
+      }
+    coldMix_ = worstY <= kColdMixY && worstT <= kColdMixDT;
+    char text[512];
+    std::snprintf(text, sizeof text, "; route C (cold premixed, at most %.0f K): %s, its check's largest |dY| %.3e (bound %.0e) and |dT| %.3e K "
+                  "(bound %.0e) over %.0e s at %.0f K (worst at %s)", kColdMixT, coldMix_ ? "on" : "OFF", worstY, kColdMixY, worstT,
+                  kColdMixDT, kColdMixDt, kColdMixT, worstAt);
+    pairNote_ += text;
   }
 }
 
@@ -305,6 +352,7 @@ void ReactingFlow::react(double dt) {
     w->routeInert = w->routePairCap = w->routePairOutside = 0;
     w->routePair.fill(0), w->routePairSubsteps.fill(0);
     w->routePairSeconds = 0;
+    w->routeColdMix = 0;
     std::fill(w->frozenNode.begin(), w->frozenNode.end(), 0);
   }
   const std::size_t nt = manifold_ ? flow_.turbulence().size() / cells : 0;
@@ -407,6 +455,19 @@ void ReactingFlow::react(double dt) {
           taken = true;
         }
         if (taken) continue;
+        // Route C (TABLE_ALL.md, "Cover 2"): cold premixed H2 and O2 with inert species and at most traces, left at
+        // its clipped composition within the construction check's bound.
+        if (coldMix_ && dt <= kColdMixDt && y[h2Index_] > kColdMixTrace && y[o2Index_] > kColdMixTrace &&
+            flow_.temperature(q) <= kColdMixT) {
+          bool premixed = true;
+          for (std::size_t k = 0; k < ns && premixed; ++k)
+            if (skipClass_[k] && k != h2Index_ && k != o2Index_ && y[k] > kColdMixTrace) premixed = false;
+          if (premixed) {
+            ++worker.routeColdMix;
+            writeBack();
+            continue;
+          }
+        }
       }
       if (!equilibrium) ++worker.integrated;
       worker.z[0] = flow_.temperature(q);
@@ -437,6 +498,10 @@ void ReactingFlow::react(double dt) {
           const double yH = hIndex_ < ns ? y[hIndex_] : 0.0;
           Fallback& fb = worker.fallback[reason];
           ++fb.count;
+          if (dump_ && (fb.count <= 100 || fb.count % 1000 == 0)) {
+            for (const double v : {static_cast<double>(reason), flow_.time(), dt, rho, e, T}) worker.dumpRows.push_back(v);
+            worker.dumpRows.insert(worker.dumpRows.end(), y.begin(), y.end());
+          }
           fb.seconds += std::chrono::duration<double>(std::chrono::steady_clock::now() - clock1).count();
           fb.tMin = std::min(fb.tMin, T), fb.tMax = std::max(fb.tMax, T);
           fb.rhoMin = std::min(fb.rhoMin, rho), fb.rhoMax = std::max(fb.rhoMax, rho);
@@ -481,8 +546,19 @@ void ReactingFlow::react(double dt) {
     stats_.routePairCap += w->routePairCap, stats_.routePairOutside += w->routePairOutside;
     for (std::size_t p = 0; p < 2; ++p) stats_.routePair[p] += w->routePair[p], stats_.routePairSubsteps[p] += w->routePairSubsteps[p];
     stats_.routePairSeconds += w->routePairSeconds;
+    stats_.routeColdMix += w->routeColdMix;
     for (std::size_t r = 0; r < kFallbackReasons; ++r) stats_.fallback[r].add(w->fallback[r]);
     for (std::size_t b = 0; b < w->hOnly.size(); ++b) stats_.hOnly[b] += w->hOnly[b];
+    if (dump_) {
+      const std::size_t width = 6 + ns;
+      for (std::size_t r = 0; r + width <= w->dumpRows.size(); r += width) {
+        std::fprintf(dump_, "%d", static_cast<int>(w->dumpRows[r]));
+        for (std::size_t c = 1; c < width; ++c) std::fprintf(dump_, ",%.17g", w->dumpRows[r + c]);
+        std::fprintf(dump_, "\n");
+      }
+      w->dumpRows.clear();
+      std::fflush(dump_);
+    }
   }
 }
 
@@ -527,9 +603,9 @@ std::string ReactingFlow::fallbackReport(int level, const char* indent) const {
   if (routes_) {
     std::snprintf(line, sizeof line,
                   "%s  routes (TABLE_ALL.md): inert %ld; pair H2/H %ld (%ld sub-steps), O2/O %ld (%ld sub-steps), %.3f thread-s; "
-                  "pair sent to CVODES %ld (%ld by the domain)\n",
+                  "pair sent to CVODES %ld (%ld by the domain); cold premixed (route C) %ld\n",
                   indent, st.routeInert, st.routePair[0], st.routePairSubsteps[0], st.routePair[1], st.routePairSubsteps[1],
-                  st.routePairSeconds, st.routePairCap, st.routePairOutside);
+                  st.routePairSeconds, st.routePairCap, st.routePairOutside, st.routeColdMix);
     out += line;
   }
   for (std::size_t r = 0; r < kFallbackReasons; ++r) {
