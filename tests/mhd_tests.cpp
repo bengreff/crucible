@@ -1,5 +1,5 @@
 // Checks of the MHD step, as pre-registered in docs/evidence/MHD.md, section 5. Run one at a time by name:
-// crucible_mhd_tests a0|a|b|b2|c|d|d2|e|f|g|s (no argument: the quick ones, a0 a f s).
+// crucible_mhd_tests a0|a|b|b2|c|d|d2|e|f|g|h|i|s (no argument: the quick ones, a0 a f s).
 #include "core/flow.hpp"
 #include "core/medium.hpp"
 #include "core/mhd.hpp"
@@ -325,6 +325,66 @@ void d2() {
     check(o3>=1.4 && o3<=1.6,"D2(b) minmod L1 b_theta order, 400 to 800 (in [1.4, 1.6])",o3,1.4);
 }
 
+// The full cylinder of radius 1 (MHD.md section 12): ends transmissive, gamma 5/3, gas constant 1.
+Definition cylinder(int nz,int nr,double length) {
+    Definition d;d.nz=nz;d.nr=nr;d.length=length;d.inletRadius=1;d.experiment=Case::UniformDuct;
+    d.gas=Gas{5.0/3,1.0};d.totalTemperature=1;
+    return d;
+}
+// H: the z-pinch equilibrium, b_theta = c r, p = p0 - c^2 r^2, at rest. Returns the largest and the volume-weighted
+// RMS speed over c_f, and the mass and energy balance errors.
+std::array<double,4> pinch(int nr) {
+    MhdDefinition md;md.gas=cylinder(4,nr,0.5);Mhd m(md);
+    const double c=1,p0=2;
+    std::vector<Primitive> cells(m.mesh().cells.size());std::vector<double> bt(cells.size());
+    for(std::size_t q=0;q<cells.size();++q) {
+        const auto& cell=m.mesh().cells[q];
+        cells[q]=Primitive{1,0,0,p0-c*c*cell.radialSecondMoment};bt[q]=c*cell.r*kRoot;
+    }
+    m.setInitialState(cells,zeros(m),bt,{});
+    m.advanceTo(1.0);m.refreshCells();
+    double largest=0,sum=0,volume=0;
+    for(std::size_t q=0;q<cells.size();++q) {
+        const auto w=m.cell(q);const double speed=std::sqrt(sq(w.uz)+sq(w.ur)+sq(w.ut)),v=m.mesh().cells[q].volume;
+        largest=std::max(largest,speed);sum+=speed*speed*v;volume+=v;
+    }
+    const auto s=m.measurements();const double cf=std::sqrt(5.0/3*p0+c*c);
+    std::printf("H nr %d: steps %llu, largest speed %.4e, RMS %.4e (over c_f %.4f), mass %.2e, energy %.2e\n",nr,
+                static_cast<unsigned long long>(s.steps),largest/cf,std::sqrt(sum/volume)/cf,cf,s.massBalanceError,s.energyBalanceError);
+    return {largest/cf,std::sqrt(sum/volume)/cf,s.massBalanceError,s.energyBalanceError};
+}
+void h() {
+    std::vector<std::array<double,4>> r;for(int nr:{16,32,64}) r.push_back(pinch(nr));
+    const double largestOrder=std::log2(r[1][0]/r[2][0]),rmsOrder=std::log2(r[1][1]/r[2][1]);
+    check(largestOrder>=0.9,"H largest speed order, 32 to 64",largestOrder,0.9);
+    check(r[2][0]<1e-2,"H largest speed over c_f at nr 64",r[2][0],1e-2);
+    check(rmsOrder>=1.4,"H RMS speed order, 32 to 64",rmsOrder,1.4);
+    double worst=0;for(const auto& x:r) worst=std::max({worst,std::abs(x[2]),std::abs(x[3])});
+    check(worst<=1e-12,"H mass and energy balance errors, worst",worst,1e-12);
+}
+// I: Ferraro's isorotation, u_theta = Omega r in the applied linear field. Returns the largest |b_theta| over Omega c R t.
+double isorotation(int n) {
+    const double b0=1,c=0.25,omega=0.1,p0=1;
+    MhdDefinition md;md.gas=cylinder(n,n,1.0);md.applied=linearField(b0*kRoot,c*kRoot);Mhd m(md);
+    std::vector<Primitive> cells(m.mesh().cells.size());std::vector<double> ut(cells.size());
+    for(std::size_t q=0;q<cells.size();++q) {
+        const auto& cell=m.mesh().cells[q];
+        cells[q]=Primitive{1,0,0,p0+0.5*omega*omega*cell.radialSecondMoment};ut[q]=omega*cell.r;
+    }
+    m.setInitialState(cells,ut,zeros(m),{});
+    m.advanceTo(1.0);m.refreshCells();
+    double largest=0;for(std::size_t q=0;q<cells.size();++q) largest=std::max(largest,std::abs(m.cell(q).bt));
+    const auto s=m.measurements();
+    std::printf("I n %d: steps %llu, largest |b_theta| %.4e (b units), over S %.4e\n",n,static_cast<unsigned long long>(s.steps),largest,largest/(omega*c));
+    return largest/(omega*c);
+}
+void i() {
+    std::vector<double> r;for(int n:{16,32,64}) r.push_back(isorotation(n));
+    const double order=std::log2(r[1]/r[2]);
+    check(r[2]<1e-2,"I largest b_theta over Omega c R t at 64",r[2],1e-2);
+    check(order>=1.8,"I largest b_theta order, 32 to 64",order,1.8);
+}
+
 // S: Spitzer against the Formulary's hand values.
 void s() {
     const double hi=spitzerResistivity(1e20,100,1),lo=spitzerResistivity(1e20,1,1);
@@ -342,7 +402,7 @@ int main(int argc,char** argv) {
         try {
             if(name=="a0") a0(); else if(name=="a") a(); else if(name=="b") b(); else if(name=="c") c();
             else if(name=="d") dcheck(); else if(name=="e") e(); else if(name=="f") f(); else if(name=="g") g();
-            else if(name=="s") s(); else if(name=="b2") b2(); else if(name=="d2") d2(); else { std::printf("unknown check %s\n",name.c_str());++failures; }
+            else if(name=="s") s(); else if(name=="b2") b2(); else if(name=="d2") d2(); else if(name=="h") h(); else if(name=="i") i(); else { std::printf("unknown check %s\n",name.c_str());++failures; }
         } catch(const std::exception& x) { std::printf("FAIL %s threw: %s\n",name.c_str(),x.what());++failures; }
     }
     std::printf("%d failed\n",failures);
