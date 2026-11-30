@@ -272,3 +272,33 @@ b0: as a0 (base mesh, lead 0 to 1 ms), with `CRUCIBLE_CHEM_ROUTES=1`, at 2 threa
 - 11,390,340 CVODES updates in lead2's first 0.5 ms are now 0, and none was sent on.
 - b2's p0 (120,357 Pa) and face pressure (35,753.3 Pa) at 0.5 ms equal lead2's to the printed digits, and budget (a) is 1.6e-15.
 - This is a count, not a gate: P3 named the base mesh and 1 level only.
+
+## 5. The hot window: its count and its cover, stated before any of it is run or built (29 November 2026, about 22:45 CST)
+
+Nothing in this section is measured yet. Backhouse is closed from 22:45 for the disk repair. The script for H0 is `night_2026-11-29/tables_hot_window.sh` (prepared, not launched), and no code here is built.
+
+**H0, the count.**
+- *The run:* tier 1 restarted from i10s's checkpoint (implicit, base mesh; 21.18 ms per the spray worker's probe), routes on, to 21.20 ms, 2 threads. The `fallback level 0` lines give the CVODES updates past t_L by reason, with the refused states' ranges, and route I's and P's counts.
+- No bar: it is a count. It is reported with every reason that holds at least 0.1% of the CVODES updates.
+- *Expected* (inferred from section 2, not measured):
+  - "f_H below the axis" and "f_H above the axis (O present)": the H2 and O2 mixing layer, before and after ignition;
+  - "the lower branch's induction part": cold premixed gas inside the band, which the induction cut sends to CVODES by design (TABLE_B.md);
+  - route P's hot pairs sent on by its domain;
+  - and below 200 K, the cold limit (skipped, not CVODES).
+
+**The decision rule, stated now.** The class that holds the most CVODES updates in H0 is covered first, by the first cover below that fits it. Each cover comes back here with its gates before its code.
+1. **f_H off the band, with O present:** Table B rebuilt with the f_H axis widened.
+   - *The nodes:* rl10_s's five f_H nodes unchanged (0.1333 to 0.1818), with nodes added out to the measured class's f_H range. That range is H0's min and max, rounded outward to the next of 0.01, 0.02, 0.05, 0.1, 0.2, 0.3, 0.5, 0.7, 0.9, 0.95 and 0.99. The other axes are as rl10_s's (Z_N 0 and 0.3, 11 η, 9 ln rho over 1e-3 to 80 kg/m³), and the build command is the registered one of 23 October with `CRUCIBLE_TABLE_B_FH_NODES` extended.
+   - *Its gates,* as rl10_s's in TABLE_B.md:
+     - E2 at the eighth points (3 K, dY 0.01);
+     - 2(a), the turn-back above fix 2's floor (1e-9 of the span), and the N gate by decision (i);
+     - 2(b), 3 K;
+     - 2(c), 0 integrator failures;
+     - criterion 1;
+     - and **B1:** every node at rl10_s's five f_H values has the node report's row identical to rl10_s's (23 October's decision-(i) build), so no stored value of the existing table moves.
+   - *Live:* H0 rerun on the widened table. B2: the class's CVODES count falls by at least 90%. B3: every series column within 1e-3 relative of H0's over the window. That is a stated bar for a short window, not Table B's 0.2% on settled performance, which needs the long run.
+2. **The induction part inside the band:** no table. A bounded skip of cold premixed gas, H2, O2 and inert species with no radical above a trace, below a stated temperature. Its bound comes from the initiation rate H2 + O2 → HO2 + H over the step, as lever A bounded the dissociation. The bound's derivation and its check against CVODES are stated here before code.
+3. **Route P's hot pairs sent on by the domain:** their share decides. If above 1% of the window's CVODES updates, route P gets a higher-order integration for the coupled T. That would be Richardson extrapolation over each sub-step, measured against P2 as registered, and the domain is widened only if P2 then passes there.
+4. **Anything else:** reported by reason, and the design comes back here.
+
+**After the cover, the run-level target** (Ben's bar, through the lead): zero CVODES calls in the march. The count in the window after each cover is reported against H0's.
