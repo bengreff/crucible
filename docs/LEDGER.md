@@ -68,6 +68,10 @@ Set `Inputs::relativistic`. Each element's axialVelocity and transverseSpeed are
 
 Two lines are added for every regime and change nothing above: the **scalar momentum flow** sum dm |u| (the thrust if every element were turned onto the axis) with the **axial fraction** M / (sum dm |u|), and the **radiated** line, the energy flow [W] leaving in massless products (photons, neutrinos), with their axial momentum flow added to F. Both inputs default to zero; the radiated momentum enters F only when `relativistic` is set, so the nonrelativistic arithmetic is bit for bit what it was.
 
+### The liquid line (added 29 November with tier 1's evaluation step; docs/evidence/EVALUATION.md, section 2)
+
+A supplied liquid that leaves the exit unevaporated (the chemical engine's LOX parcels) is an element whose energy is not gas energy: a cold liquid lies below the gas at 0 K by its latent heat less its sensible heat, so its thermal share would be negative and not heat, and its composition is its own dead state, so it has no bound share. Its energy above the supply's dead state, less its axial kinetic energy u_z^2 / 2, is the line **liquid** = sum dm h_l, with h_u, h_b and h_t of that element zero. Its kinetic energy and momentum stay in the kinetic lines and the thrust like any element's. The line is printed with two parts beside it, not judged: "as unmixed gas" (dm (h(0, Y_dead) - h_dead,in), what the liquid would carry as an unmixed gas of its own composition at 0 K) and the rest (the phase, its own heat, and any kinetic energy the element's axial speed does not hold). It is kept apart from unmixed because the protocol reads atomisation and evaporation as a mechanism apart from mixing. The line is zero for every element that is not liquid, is subtracted from the residual and printed only when not zero, and enters `totalEnergyFlow`, so every check above keeps its lines. This is not the condensation of the exhaust (section 4), which stays outside the ledger.
+
 ## 4. What each regime fills in
 
 | Line | Chemical (built) | Magnetic nozzle | Pulsed fusion | Antimatter |
