@@ -314,3 +314,33 @@ Nothing in this section is measured yet. Backhouse is closed from 22:45 for the 
   - **B3'**: every placed state is within 3 K and max |dY| 0.01 of CVODES (Table B's E2 bars), with the median and 99th percentile reported.
 - **B1** is unchanged: `tools/table_b_compare_nodes.py` against `table_b/rl10_s_ngate_i_nodes_2026-10-23.csv`. Every reference row must be identical as printed. The build is `night_2026-11-29/tables_build_widened.sh`, the registered command with `CRUCIBLE_TABLE_B_FH_NODES` extended, at 8 threads.
 - **A note on what the widened table replaces:** it is built by today's builder, so it carries the 23 October fixes, and its five shared f_H nodes match the decision-(i) build (md5 6614a0ea), not the 21 October `rl10_s.bin` tier 1 runs on (md5 1be4531e). Moving tier 1 to it is also TABLE_B.md's deferred step, the 11 dense nodes at rho 80 finished. B1 checks the shared nodes against the decision-(i) build; the move itself is judged by B2' and B3' and, later, by a long run.
+
+### Cover 2 stated before its code: route C, cold premixed gas (23:00 CST; not built, not run)
+
+**The class.** H2 and O2 mixed with inert species and at most traces of anything else, between the cold limit (200 K) and a few hundred K. Section 5 expects it in the mixing layer past t_L, before ignition: either inside Table B's band, where the induction cut refuses it by design, or off the band. CVODES spends its call there confirming that almost nothing happens.
+
+**The chemistry such a cell can start** (read from h2o2_highT.yaml, the directions whose reactants all lie within {H2, O2, inert}):
+- O2 + H2 → H + HO2, the reverse of H + HO2 = O2 + H2;
+- O2's dissociation, the reverse of 2 O + M = O2 + M;
+- H2's dissociation, the reverse of 2 H + M = H2 + M and of 2 H + H2 = 2 H2.
+
+Each is endothermic by 230 to 500 kJ/mol (derived from the heats of formation), so at a few hundred K their rates are smaller than at any higher T by many orders. Radicals at a trace can also react: H + O2 + M → HO2 + M is barrierless. But a trace converts only its own amount.
+
+**The bound, by a check at construction (lever A's pattern, with one inferred step).**
+- At T_C = 500 K, CVODES at rtol 1e-10 and atol 1e-20 integrates the worst cases over dt_C = 1e-5 s, which is longer than any tier 1 step (the implicit cap is 1e-5 s).
+- *The worst cases:* rho 1e-3, 1 and 80 kg/m³ (Table B's range); f_H 0.02, 0.05, 0.1, 0.1119 (stoichiometric), 0.2, 0.5, 0.8 and 0.95, as H2 and O2; and every other reactive species at 1e-14.
+- *The check passes* if every Y moves by at most **1e-13** and T by at most **1e-8 K**. Otherwise route C is off, and the build says so with the worst case.
+- *The inferred step:* every rate these cells can start rises with T and with density (the initiation directions' activation energies, and their order of 2 or 3 in concentration), so the change at T ≤ 500 K, at any rho up to 80 and any step up to 1e-5 s, is at most the check's. It is inferred, not proven: at a few hundred K, and with the radicals at most at their trace, no branching outruns that ordering.
+
+**The route.**
+- *When:* the routes are on; the cell is not skipped, cold, or taken by route I or P; T ≤ 500 K; dt ≤ 1e-5 s; every species with a clipped Y above 1e-14 is H2, O2 or inert; both H2 and O2 are present; and the check passed.
+- *What:* the cell is set to its clipped, normalised composition, as the CVODES path writes back, without integrating.
+- It is counted (`Stats::routeColdMix`, not checkpointed) and reported beside routes I and P.
+
+**Gates, stated now.**
+- **C1:** the construction check itself, its largest |ΔY| and |ΔT| printed against the bounds above, in both mechanisms.
+- **C2:** a duct as I1's (`chemistry_pair`), with columns of H2 and O2 with N2 (X_H2 0.2, X_O2 0.1) at 300 K and at 450 K, each with Y_H 1e-15 and Y_OH 1e-15, and the same at 600 K. One substep of 1e-6 s with the routes on and one with them off:
+  - (a) routes on: the 300 and 450 K columns go by route C, and the 600 K column to CVODES;
+  - (b) the route C columns' partial densities within 1e-13 of the density of the routes-off (CVODES) result;
+  - (c) the 600 K columns bit for bit on against off.
+- **C3**, if H0 shows the class: the replay (`table_dump_replay`'s CVODES side) on H0's dumped states of the class. Every state route C would take moves under CVODES by at most 1e-13 in every Y over its dt.
