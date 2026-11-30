@@ -279,6 +279,43 @@ int check(int nz, int nr, int steps, bool viscous, bool sst, bool cold, bool wal
   return pass ? 0 : 1;
 }
 
+// G8c (docs/evidence/GPU_PORT.md): a forced first-stage rejection at step `at`, G8b's deferred stages against G8's serial
+// stages, two device solvers from the same setup, compared bit for bit.
+int checkRejection(int nz, int nr, int steps, int at, bool sst) {
+  BenchCase c = makeCase(nz, nr, false, sst, false, false);  // G1's case, or G3's
+  Flow cpu(c.definition);
+  initialise(cpu, c);
+  gpu::Solver serial(gpu::setupFrom(cpu, c.guesses)), deferred(gpu::setupFrom(cpu, c.guesses));
+  serial.setTestHooks(true, static_cast<std::uint64_t>(at));
+  deferred.setTestHooks(false, static_cast<std::uint64_t>(at));
+  bool pass = true;
+  for (int n = 1; n <= steps; ++n) {
+    const double a = serial.step(std::numeric_limits<double>::infinity()), b = deferred.step(std::numeric_limits<double>::infinity());
+    const bool same = a == b && serial.time() == deferred.time() && serial.steps() == deferred.steps() && serial.rejected() == deferred.rejected();
+    pass = pass && same;
+    std::printf("G8c %s step %2d: dt %.17g %.17g, rejected %llu %llu%s\n", sst ? "sst" : "inviscid", n, a, b,
+                static_cast<unsigned long long>(serial.rejected()), static_cast<unsigned long long>(deferred.rejected()), same ? "" : "  DIFFER");
+  }
+  auto bitwise = [](const std::vector<double>& x, const std::vector<double>& y) {
+    return x.size() == y.size() && (x.empty() || std::memcmp(x.data(), y.data(), x.size() * sizeof(double)) == 0);
+  };
+  std::vector<double> u1, p1, k1, t1, u2, p2, k2, t2;
+  serial.download(u1, p1); deferred.download(u2, p2);
+  serial.downloadTurbulence(k1); deferred.downloadTurbulence(k2);
+  serial.downloadTemperature(t1); deferred.downloadTemperature(t2);
+  const auto& x = serial.accounting();
+  const auto& y = deferred.accounting();
+  const bool budgets = x.integratedMassFlux == y.integratedMassFlux && x.integratedEnergyFlux == y.integratedEnergyFlux &&
+                       x.integratedMomentumSource == y.integratedMomentumSource && x.massCompensation == y.massCompensation &&
+                       x.energyCompensation == y.energyCompensation;
+  const bool fields = bitwise(u1, u2) && bitwise(p1, p2) && bitwise(k1, k2) && bitwise(t1, t2);
+  pass = pass && budgets && fields && serial.rejected() == 1;
+  std::printf("G8c %s %dx%d: %s (state, partials, k and omega, temperature guesses %s; budgets %s; rejected %llu and %llu)\n",
+              sst ? "sst" : "inviscid", nz, nr, pass ? "PASS" : "FAIL", fields ? "bitwise equal" : "DIFFER", budgets ? "bitwise equal" : "DIFFER",
+              static_cast<unsigned long long>(serial.rejected()), static_cast<unsigned long long>(deferred.rejected()));
+  return pass ? 0 : 1;
+}
+
 // G5: Table A's lookup on the device against ReactingFlow's table path (LocalEquilibrium, audit 0), on G1's case.
 int checkTable(int nz, int nr, int steps) {
   const char* path = std::getenv("CRUCIBLE_EQ_TABLE");
@@ -570,6 +607,7 @@ int main(int argc, char** argv) {
       return false;
     };
     if (mode == "c1" && argc >= 5) return runC1(std::atoi(argv[2]), std::atoi(argv[3]), std::atof(argv[4]), flag(5, "deviceonly"));
+    if (mode == "reject" && argc >= 6) return checkRejection(std::atoi(argv[2]), std::atoi(argv[3]), std::atoi(argv[4]), std::atoi(argv[5]), flag(6, "sst"));
     if (mode == "check" && argc >= 5 && flag(5, "table")) return checkTable(std::atoi(argv[2]), std::atoi(argv[3]), std::atoi(argv[4]));
     if (mode == "check" && argc >= 5) return check(std::atoi(argv[2]), std::atoi(argv[3]), std::atoi(argv[4]), flag(5, "viscous"), flag(5, "sst"), flag(5, "cold"), flag(5, "wallfn"));
     if (mode == "gpu" && argc >= 7)

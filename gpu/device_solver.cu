@@ -1286,6 +1286,7 @@ template <int NS, int NT> __global__ void projectKernel(const double* __restrict
 constexpr int kReportStatus = 0, kReportDt = 1, kReportCounts = 2, kReportRates = 5, kReportStatus2 = 17, kReportRates2 = 18,
               kReportSlots = 30;
 __global__ void setBitsKernel(unsigned long long* to, unsigned long long bits) { *to = bits; }
+__global__ void orStatusKernel(int* status, int bits) { atomicOr(status, bits); }  // G8c's forced rejection
 // Flow::rhs's boundary rates (one level, no body force or heating), then transportFluxes', from the boundary faces'
 // fluxes in the CPU's order: the host's sums of before G8 line by line, one thread, with __dmul_rn, __dadd_rn and
 // __dsub_rn so that neither build contracts them into FMAs (the host build has none). out: Rates' 12 doubles.
@@ -1400,6 +1401,8 @@ struct Solver::Impl {
     double *U[3]{}, *P[3]{}, *K[3]{};  // state, stage, next (K: rho k and rho omega, with turbulence)
     double *Kstart{}, *S{}, *Sstart{};  // Flow's turbulenceStart_, sources_ and sourcesStart_
     double* Tsave{};  // G8b: the temperature guesses before the second stage
+    bool serialStages{false};                                 // G8c's test hooks
+    std::uint64_t forceReject{~static_cast<std::uint64_t>(0)};
     Fields F{};
     unsigned long long* report{};      // the device's report block (kReportSlots slots)
     unsigned long long* hostReport{};  // its pinned mirror
@@ -1472,8 +1475,9 @@ struct Solver::Impl {
     // One right-hand side and stage update: refresh, slopes, the faces (the injector face on the side stream,
     // beside the others), the transport, then the update. Returns the status bits.
     template <int NS, int NT> int stage(const double* u, const double* p, const double* k, double t, double dt, bool second,
-                                        double* uout, double* pout, double* kout) {
+                                        double* uout, double* pout, double* kout, bool force = false) {
         launchStage<NS, NT>(u, p, k, t, dt, second, uout, pout, kout, kReportRates);
+        if(force) orStatusKernel<<<1, 1, 0, main>>>(F.status, kInadmissible);
         const int code = status(kReportSlots);
         std::memcpy(&stageRates[second ? 1 : 0], hostReport + kReportRates, sizeof(Rates));
         return code;
@@ -1517,8 +1521,9 @@ struct Solver::Impl {
     // to theirs; then Flow::step's decisions in its order: the first stage's error bits thrown, else its non-admissible
     // state rejects the attempt whatever the second holds (the temperature guesses restored from Tsave, taken before
     // the second stage, so the retry starts where the CPU's does), else the second stage's bits as before.
-    template <int NS, int NT> bool bothStages(double t, double dt) {
+    template <int NS, int NT> bool bothStages(double t, double dt, bool force) {
         launchStage<NS, NT>(U[0], P[0], K[0], t, dt, false, U[1], P[1], K[1], kReportRates);
+        if(force) orStatusKernel<<<1, 1, 0, main>>>(F.status, kInadmissible);
         copy(Tsave, F.T, static_cast<std::size_t>(N));
         int* first = F.status;
         F.status = reinterpret_cast<int*>(report + kReportStatus2);
@@ -1572,9 +1577,10 @@ struct Solver::Impl {
                 timed("admissible", [&] { admissibleKernel<NS, NT><<<blocks(N), kBlock, 0, main>>>(U[0], P[0], K[0], F); });
                 ok = status() == 0;
             }
-            if(!F.wallFunctions) ok = ok && bothStages<NS, NT>(time, dt);
+            const bool force = steps == forceReject && attempt == 0;
+            if(!F.wallFunctions && !serialStages) ok = ok && bothStages<NS, NT>(time, dt, force);
             else
-                ok = ok && stage<NS, NT>(U[0], P[0], K[0], time, dt, false, U[1], P[1], K[1]) == 0 && prescribe<NS, NT>(U[1], P[1], K[1]) &&
+                ok = ok && stage<NS, NT>(U[0], P[0], K[0], time, dt, false, U[1], P[1], K[1], force) == 0 && prescribe<NS, NT>(U[1], P[1], K[1]) &&
                      stage<NS, NT>(U[1], P[1], K[1], time + dt, dt, true, U[2], P[2], K[2]) == 0 && prescribe<NS, NT>(U[2], P[2], K[2]);
             if(ok && NT) {
                 // secondStage's end: the coefficients at the new state, then the second half source.
@@ -1878,6 +1884,10 @@ std::uint64_t Solver::rejected() const { return impl_->rejected; }
 std::size_t Solver::deviceBytes() const { return impl_->bytes; }
 Traffic Solver::stepTraffic() const { return impl_->traffic; }
 Traffic Solver::otherTraffic() const { return impl_->other; }
+void Solver::setTestHooks(bool serialStages, std::uint64_t rejectFirstStageAt) {
+    impl_->serialStages = serialStages;
+    impl_->forceReject = rejectFirstStageAt;
+}
 void Solver::setProfiling(bool on) { impl_->profiling = on; impl_->profile.clear(); }
 std::string Solver::profile() const {
     std::ostringstream out;

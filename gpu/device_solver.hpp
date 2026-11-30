@@ -136,6 +136,9 @@ public:
     // The traffic inside step() and project(), and that of the downloads and queries outside them, since construction.
     [[nodiscard]] Traffic stepTraffic() const;
     [[nodiscard]] Traffic otherTraffic() const;
+    // Test hooks (G8c): the serial stages of G8 instead of G8b's deferred pair, and a forced non-admissible first stage at
+    // attempt 0 of the step with this index (steps taken before it; ~0: none).
+    void setTestHooks(bool serialStages, std::uint64_t rejectFirstStageAt);
     // Per-kernel device time [ms] summed since the last reset (only when profiling is on: it
     // synchronises after each kernel group).
     void setProfiling(bool on);
