@@ -1,0 +1,354 @@
+--- a/core/flow.hpp
++++ b/core/flow.hpp
+@@ -282,6 +282,11 @@
+     double appliedTotalPressure{};
+     std::uint64_t appliedControlSequence{}, generation{};
+ };
++// Positive density, finite values, and internal energy above the composition's floor (per unit mass): the gas step's
++// admissibility test of a bulk state, shared with the MHD step (docs/evidence/MHD.md, section 10, step 2).
++bool admissibleBulk(const Conserved& u, double floor);
++// Mass fractions from partial densities: negatives clipped, then normalised; throws if no species mass remains.
++void normaliseFractions(const double* partial, std::size_t n, double* y);
+ Conserved conservative(Primitive w, double internalEnergy);
+ // Calorically perfect forms (one species, constant cp).
+ Conserved conservative(Primitive w, Gas gas);
+@@ -497,6 +502,28 @@
+     };
+     double implicitStep(double dt, const ImplicitControl& control);
+     [[nodiscard]] const ImplicitStats& implicitStats() const { return implicitStats_; }
++    // Made public for the MHD step (docs/evidence/MHD.md, section 10, steps 2, 5 and 6), unchanged: a face side's
++    // Thermal at its composition (y is normalised in place), the boundary models of the inlet and the outlet, and the
++    // exchange rates of one right-hand side.
++    Thermal faceThermal(const Primitive& w, double* y) const;
++    Primitive inlet(Primitive inside) const;
++    // ambientInflow is set when a Chamber exit draws ambient gas in (subsonic backflow).
++    // inside: the reconstructed face state of the last cell; cell: that cell's own state.
++    Primitive outlet(Primitive inside, const double* y, const Primitive& cell, bool& ambientInflow) const;
++    // Exchange rates of one right-hand-side evaluation, combined with the RK weights.
++    struct BoundaryRates {
++        double mass{}, energy{}, inlet{}, outlet{}, inletMomentum{}, outletMomentum{}, wallAxial{}, bodyAxial{}, heat{}, wallHeat{};
++        double correction{};  // the integral of Phi_k dV (Turbulence::propertyCorrections)
++        double plateHeat{};   // wallHeat's part through the injector face (i = 0)
++        // The total energy the inlet brings and the outlet takes: energy's parts through the end faces that are not
++        // walls, convective and viscous (conduction, species enthalpies, viscous and turbulent work), each positive
++        // along +z. So energy = inletEnergy - outletEnergy + heat (the igniter) + wallHeat + body work + heating.
++        double inletEnergy{}, outletEnergy{};
++        [[nodiscard]] double netMomentum() const { return inletMomentum-outletMomentum+wallAxial+bodyAxial; }
++        [[nodiscard]] double grossMomentum() const;
++        static BoundaryRates average(const BoundaryRates& a, const BoundaryRates& b);
++        void accumulate(const BoundaryRates& rates, double dt);  // this += dt rates, field by field
++    };
+     // The step the time error chose for the next step (0 without a time tolerance or a history).
+     [[nodiscard]] double implicitSuggestedDt() const { return implicitSuggestedDt_; }
+ private:
+@@ -519,20 +546,6 @@
+     std::vector<double> boundedExcess_;
+     std::vector<double> probeStage_, probeAttempt_;
+     void probeConvective();
+-    // Exchange rates of one right-hand-side evaluation, combined with the RK weights.
+-    struct BoundaryRates {
+-        double mass{}, energy{}, inlet{}, outlet{}, inletMomentum{}, outletMomentum{}, wallAxial{}, bodyAxial{}, heat{}, wallHeat{};
+-        double correction{};  // the integral of Phi_k dV (Turbulence::propertyCorrections)
+-        double plateHeat{};   // wallHeat's part through the injector face (i = 0)
+-        // The total energy the inlet brings and the outlet takes: energy's parts through the end faces that are not
+-        // walls, convective and viscous (conduction, species enthalpies, viscous and turbulent work), each positive
+-        // along +z. So energy = inletEnergy - outletEnergy + heat (the igniter) + wallHeat + body work + heating.
+-        double inletEnergy{}, outletEnergy{};
+-        [[nodiscard]] double netMomentum() const { return inletMomentum-outletMomentum+wallAxial+bodyAxial; }
+-        [[nodiscard]] double grossMomentum() const;
+-        static BoundaryRates average(const BoundaryRates& a, const BoundaryRates& b);
+-        void accumulate(const BoundaryRates& rates, double dt);  // this += dt rates, field by field
+-    };
+     Definition definition_;
+     Mesh mesh_;
+     Medium medium_;
+@@ -689,7 +702,6 @@
+     [[nodiscard]] double turbulentEnergy(const Conserved& u, const std::vector<double>& turbulence, std::size_t q) const {
+         return nt_?turbulence[q*nt_]/u[0]:0.0;
+     }
+-    Thermal faceThermal(const Primitive& w, double* y) const;
+     // A cell's reconstructed variables: (rho, u_z, u_r, p), or (T, u_z, u_r, p) under temperatureReconstruction;
+     // toFace turns a reconstructed face state back into (rho, u_z, u_r, p), normalising y.
+     [[nodiscard]] Conserved reconstructionValues(std::size_t q) const;
+@@ -703,10 +715,6 @@
+     // state's density from static enthalpy h at its composition y (normalised in place; unchanged if h has no T).
+     [[nodiscard]] bool excessExtremum(std::size_t q) const;
+     void enthalpyFace(Primitive& w, double h, double* y) const;
+-    Primitive inlet(Primitive inside) const;
+-    // ambientInflow is set when a Chamber exit draws ambient gas in (subsonic backflow).
+-    // inside: the reconstructed face state of the last cell; cell: that cell's own state.
+-    Primitive outlet(Primitive inside, const double* y, const Primitive& cell, bool& ambientInflow) const;
+     std::vector<double> ambient_;  // Chamber: ambient composition (then ambient k and omega)
+     // Molecular transport (core/transport.cpp): cell viscosity, conductivity, mixture diffusion
+     // coefficients and mole fractions; least-squares gradients of u_z, u_r, T and the mole fractions
+--- a/core/flow.cpp
++++ b/core/flow.cpp
+@@ -1,6 +1,7 @@
+ #include "core/flow.hpp"
+ #include "core/walls.hpp"
+ #include "core/checkpoint.hpp"
++#include "core/reconstruction.hpp"
+ #include <algorithm>
+ #include <cmath>
+ #include <cstring>
+@@ -26,27 +27,26 @@
+     w.uz-=2*un*nz; w.ur-=2*un*nr;
+     return w;
+ }
+-// Positive density, finite values, and internal energy above the composition's floor.
++void normalise(const double* partial, std::size_t n, double* y) { normaliseFractions(partial,n,y); }
++// Low-Mach corrections act on interior faces and the mirror (slip) wall; inlet/outlet models keep their own states.
++Conserved faceFlux(LowMach lowMach,Primitive l,Thermal tl,Primitive r,Thermal tr,double nz,double nr,bool interior) {
++    if(lowMach==LowMach::HllcLm && interior) return hllcLm(l,tl,r,tr,nz,nr);
++    if(lowMach==LowMach::Thornber && interior) thornberScale(l,r,tl.a,tr.a);
++    return hllc(l,tl,r,tr,nz,nr);
++}
++}
++
+ bool admissibleBulk(const Conserved& u, double floor) {
+     if (!(u[0]>0)) return false;
+     for(double x:u) if(!std::isfinite(x)) return false;
+     return u[3]-(sq(u[1])+sq(u[2]))/(2*u[0])>floor*u[0];
+ }
+-// Mass fractions from partial densities: negatives clipped, then normalised.
+-void normalise(const double* partial, std::size_t n, double* y) {
++void normaliseFractions(const double* partial, std::size_t n, double* y) {
+     double sum=0;
+     for(std::size_t k=0;k<n;++k) { y[k]=std::max(partial[k],0.0); sum+=y[k]; }
+     if(!(sum>0)) throw std::runtime_error("Non-admissible gas state: no species mass in a cell.");
+     for(std::size_t k=0;k<n;++k) y[k]/=sum;
+-}
+-// Low-Mach corrections act on interior faces and the mirror (slip) wall; inlet/outlet models keep their own states.
+-Conserved faceFlux(LowMach lowMach,Primitive l,Thermal tl,Primitive r,Thermal tr,double nz,double nr,bool interior) {
+-    if(lowMach==LowMach::HllcLm && interior) return hllcLm(l,tl,r,tr,nz,nr);
+-    if(lowMach==LowMach::Thornber && interior) thornberScale(l,r,tl.a,tr.a);
+-    return hllc(l,tl,r,tr,nz,nr);
+-}
+ }
+-
+ double Supply::opening(double time) const {
+     if(time<opens) return 0;
+     return ramp>0?std::min(1.0,(time-opens)/ramp):1.0;
+@@ -1051,72 +1051,31 @@
+ // reconstructed profile, so a pressure gradient balanced by a body force stays at rest.
+ void Flow::radialProfiles(int i,int lo,int hi) {
+     const auto& m=mesh_;
+-    for(int j=lo;j<hi;++j) {
+-        auto q=m.index(i,j);const auto& cell=m.cells[q];auto c=reconstructionValues(q);
+-        double low=m.radialFaceRadius(i,j)-cell.r,high=m.radialFaceRadius(i,j+1)-cell.r;
+-        Conserved slope{};
+-        auto centroidSlope=[&](int a,int b,int k){
+-            return (reconstructionValues(m.index(i,b))[k]-reconstructionValues(m.index(i,a))[k])/(m.cells[m.index(i,b)].r-m.cells[m.index(i,a)].r);};
+-        if(definition_.secondOrder && j==0) {
+-            Conserved curvature{};
+-            if(m.nr>=3) {
+-                auto moment=[&](int b){return m.cells[m.index(i,b)].radialSecondMoment;};
+-                auto w1=reconstructionValues(m.index(i,1)),w2=reconstructionValues(m.index(i,2));
+-                for(int k:{0,1,3}) curvature[k]=minmod((w1[k]-c[k])/(moment(1)-moment(0)),(w2[k]-w1[k])/(moment(2)-moment(1)));
+-            }
+-            if(m.nr>=2) slope[2]=minmod(c[2]/cell.r,centroidSlope(0,1,2));
+-            Primitive top=unpack(c);
+-            double face=m.radialFaceSecondMoment(i,1)-cell.radialSecondMoment;
+-            top.rho+=curvature[0]*face;top.uz+=curvature[1]*face;top.ur+=slope[2]*high;top.p+=curvature[3]*face;
+-            radialLow_[q]=unpack(c);radialHigh_[q]=top;
+-            pressureSource_[q]=c[3]*cell.radialPressureMeasure+curvature[3]*(cell.r*cell.volume-cell.radialSecondMoment*cell.radialPressureMeasure);
+-            continue;
+-        }
+-        if(definition_.secondOrder && j<m.nr-1)
+-            for(int k=0;k<4;++k) slope[k]=minmod(centroidSlope(j-1,j,k),centroidSlope(j,j+1,k));
+-        // Wall row: limited one-sided slope (see Flow::axialSlopes), with density and pressure face
+-        // values kept at least half the cell value.
+-        if(definition_.secondOrder && j==m.nr-1 && m.nr>=3) {
+-            double reach=std::max(-low,high);
+-            for(int k=0;k<4;++k) slope[k]=minmod(centroidSlope(j-1,j,k),centroidSlope(j-2,j-1,k));
+-            for(int k:{0,3}) slope[k]=std::clamp(slope[k],-0.5*c[k]/reach,0.5*c[k]/reach);
+-        }
+-        auto lowState=c,highState=c;
+-        for(int k=0;k<4;++k){lowState[k]+=slope[k]*low;highState[k]+=slope[k]*high;}
+-        radialLow_[q]=unpack(lowState);radialHigh_[q]=unpack(highState);
+-        pressureSource_[q]=c[3]*cell.radialPressureMeasure+slope[3]*(cell.volume-cell.r*cell.radialPressureMeasure);
+-    }
+-    // Mass fractions (and specific k and omega) are even in r and reconstructed like density: r^2
+-    // curvature on the axis row, limited centroid slopes inside, the limited one-sided slope (face >=
+-    // half the cell value) at the wall. The axis-row curvature is bounded like the wall slope: the
+-    // profile stays within half the cell value of it at the first face and on the axis. Unbounded, a
+-    // cell near zero beside large off-axis values gets a large face value, and outward flow there
+-    // removes more than the cell holds at any step size (omega past a throat, 5 October 2026).
++    using reconstruction::Bound;
++    const reconstruction::Field bulk[4]={{false,Bound::Positive},{false,Bound::Free},{true,Bound::Free},{false,Bound::Positive}};
++    const reconstruction::Field fraction{false,Bound::Fraction};
++    const auto value=[&](std::size_t q,int k){return reconstructionValues(q)[k];};
++    const auto fractionValue=[&](std::size_t q,int k){return fractions_[q*nw_+static_cast<std::size_t>(k)];};
+     for(int j=lo;j<hi;++j) {
+         auto q=m.index(i,j);const auto& cell=m.cells[q];
+-        double low=m.radialFaceRadius(i,j)-cell.r,high=m.radialFaceRadius(i,j+1)-cell.r;
+-        auto y=[&](int b,std::size_t k){return fractions_[m.index(i,b)*nw_+k];};
+-        auto centroidSlope=[&](int a,int b,std::size_t k){return (y(b,k)-y(a,k))/(m.cells[m.index(i,b)].r-m.cells[m.index(i,a)].r);};
++        Conserved lowState{},highState{};double pressureSlope=0,pressureCurvature=0;
++        for(int k=0;k<4;++k) {
++            const auto p=reconstruction::radialProfile(m,i,j,k,bulk[k],definition_.secondOrder,value);
++            lowState[k]=p.low;highState[k]=p.high;
++            if(k==3) { pressureSlope=p.slope;pressureCurvature=p.curvature; }
++        }
++        radialLow_[q]=unpack(lowState);radialHigh_[q]=unpack(highState);
++        const double c3=value(q,3);
++        pressureSource_[q]=definition_.secondOrder && j==0
++            ? c3*cell.radialPressureMeasure+pressureCurvature*(cell.r*cell.volume-cell.radialSecondMoment*cell.radialPressureMeasure)
++            : c3*cell.radialPressureMeasure+pressureSlope*(cell.volume-cell.r*cell.radialPressureMeasure);
++        // Mass fractions (and specific k and omega) are even in r and bounded as fractions: r^2 curvature on the axis
++        // row within half the cell value at its reach, limited centroid slopes inside, the bounded one-sided slope at
++        // the wall. Unbounded, a cell near zero beside large off-axis values gets a large face value, and outward flow
++        // there removes more than the cell holds at any step size (omega past a throat, 5 October 2026).
+         for(std::size_t k=0;k<nw_;++k) {
+-            double c=y(j,k),lowValue=c,highValue=c;
+-            if(definition_.secondOrder && j==0) {
+-                if(m.nr>=3) {
+-                    auto moment=[&](int b){return m.cells[m.index(i,b)].radialSecondMoment;};
+-                    double curvature=minmod((y(1,k)-c)/(moment(1)-moment(0)),(y(2,k)-y(1,k))/(moment(2)-moment(1)));
+-                    const double reach=std::max(m.radialFaceSecondMoment(i,1)-cell.radialSecondMoment,cell.radialSecondMoment);
+-                    curvature=std::clamp(curvature,-0.5*c/reach,0.5*c/reach);
+-                    highValue+=curvature*(m.radialFaceSecondMoment(i,1)-cell.radialSecondMoment);
+-                }
+-            } else if(definition_.secondOrder) {
+-                double slope=0;
+-                if(j<m.nr-1) slope=minmod(centroidSlope(j-1,j,k),centroidSlope(j,j+1,k));
+-                else if(m.nr>=3) {
+-                    double reach=std::max(-low,high);
+-                    slope=std::clamp(minmod(centroidSlope(j-1,j,k),centroidSlope(j-2,j-1,k)),-0.5*c/reach,0.5*c/reach);
+-                }
+-                lowValue+=slope*low;highValue+=slope*high;
+-            }
+-            fractionsLow_[q*nw_+k]=lowValue;fractionsHigh_[q*nw_+k]=highValue;
++            const auto p=reconstruction::radialProfile(m,i,j,static_cast<int>(k),fraction,definition_.secondOrder,fractionValue);
++            fractionsLow_[q*nw_+k]=p.low;fractionsHigh_[q*nw_+k]=p.high;
+         }
+     }
+     // extremumBoundedEnthalpy: h's radial face values, profiled as density (r^2 curvature on the axis row, limited
+@@ -1159,32 +1118,22 @@
+         }
+         return;
+     }
+-    auto oneSided=[&](std::size_t q,std::size_t n1,std::size_t n2,double sign) {
+-        auto c=reconstructionValues(q),a=reconstructionValues(n1),b=reconstructionValues(n2);
+-        auto& slope=slopesZ_[q];
+-        for(int k=0;k<4;++k) slope[k]=sign*minmod(c[k]-a[k],a[k]-b[k]);
+-        for(int k:{0,3}) slope[k]=std::clamp(slope[k],-c[k],c[k]);
+-        for(std::size_t k=0;k<nw_;++k) {
+-            double yc=fractions_[q*nw_+k];
+-            fractionSlopesZ_[q*nw_+k]=std::clamp(sign*minmod(yc-fractions_[n1*nw_+k],fractions_[n1*nw_+k]-fractions_[n2*nw_+k]),-yc,yc);
+-        }
+-        if(definition_.extremumBoundedEnthalpy) {
+-            const auto& h=cellStaticEnthalpy_;
+-            enthalpySlopesZ_[q]=excessExtremum(q)?0.0:sign*minmod(h[q]-h[n1],h[n1]-h[n2]);
+-        }
+-    };
++    using reconstruction::Bound;
++    const reconstruction::Field bulk[4]={{false,Bound::Positive},{false,Bound::Free},{true,Bound::Free},{false,Bound::Positive}};
++    const reconstruction::Field fraction{false,Bound::Fraction};
++    const auto value=[&](std::size_t q,int k){return reconstructionValues(q)[k];};
++    const auto fractionValue=[&](std::size_t q,int k){return fractions_[q*nw_+static_cast<std::size_t>(k)];};
+     for(int j=lo;j<hi;++j) {
+-        if(i==0) { oneSided(m.index(0,j),m.index(1,j),m.index(2,j),-1);continue; }
+-        if(i==m.nz-1) { oneSided(m.index(m.nz-1,j),m.index(m.nz-2,j),m.index(m.nz-3,j),1);continue; }
+-        auto q=m.index(i,j); auto c=reconstructionValues(q);
+-        auto ql=m.index(i-1,j),qr=m.index(i+1,j);
+-        auto l=reconstructionValues(ql),r=reconstructionValues(qr);
+-        for(int k=0;k<4;++k) slopesZ_[q][k]=minmod(c[k]-l[k],r[k]-c[k]);
+-        for(std::size_t k=0;k<nw_;++k)
+-            fractionSlopesZ_[q*nw_+k]=minmod(fractions_[q*nw_+k]-fractions_[ql*nw_+k],fractions_[qr*nw_+k]-fractions_[q*nw_+k]);
++        const auto q=m.index(i,j);
++        for(int k=0;k<4;++k) slopesZ_[q][k]=reconstruction::axialSlope(m,i,j,k,bulk[k],value);
++        for(std::size_t k=0;k<nw_;++k) fractionSlopesZ_[q*nw_+k]=reconstruction::axialSlope(m,i,j,static_cast<int>(k),fraction,fractionValue);
+         if(definition_.extremumBoundedEnthalpy) {
+             const auto& h=cellStaticEnthalpy_;
+-            enthalpySlopesZ_[q]=excessExtremum(q)?0.0:minmod(h[q]-h[ql],h[qr]-h[q]);
++            if(i==0 || i==m.nz-1) {
++                const double sign=i==0?-1:1;
++                const auto n1=m.index(i==0?1:m.nz-2,j),n2=m.index(i==0?2:m.nz-3,j);
++                enthalpySlopesZ_[q]=excessExtremum(q)?0.0:sign*minmod(h[q]-h[n1],h[n1]-h[n2]);
++            } else enthalpySlopesZ_[q]=excessExtremum(q)?0.0:minmod(h[q]-h[m.index(i-1,j)],h[m.index(i+1,j)]-h[q]);
+         }
+     }
+ }
+--- /dev/null
++++ b/core/reconstruction.hpp
+@@ -0,0 +1,79 @@
++#pragma once
++#include <algorithm>
++#include <cmath>
++#include <cstddef>
++#include "core/flow.hpp"
++
++// The gas step's limited piecewise-linear reconstruction, one rule for every regime (docs/evidence/MHD.md, section 10,
++// step 1): Flow's axial slopes and radial profiles written once over any cell variable, so the gas step and the MHD
++// step call the same code. The arithmetic is Flow::axialSlopes' and Flow::radialProfiles' as they were, term for term.
++namespace crucible::reconstruction {
++inline double minmod(double a,double b) { return a*b<=0 ? 0 : std::copysign(std::min(std::abs(a),std::abs(b)),a); }
++// How a variable's face values are bounded, by the gas step's rules:
++//   Free: no bound (velocities, field components).
++//   Positive (rho, p, or T under temperature reconstruction): the end columns' one-sided axial slope within [-c, c],
++//     the wall row's one-sided radial slope within +-0.5 c / reach; the axis row's r^2 curvature unbounded.
++//   Fraction (mass fractions, specific k and omega): as Positive, and the axis row's curvature bounded so the profile
++//     stays within half the cell value at its reach.
++enum class Bound { Free, Positive, Fraction };
++// odd: the variable is odd in r (u_r, u_theta, b_r, b_theta): on the axis row it is s r with s limited against the
++// slope to the next centroid. Otherwise even: on the axis row it is linear in r^2 about the cell's <r^2>.
++struct Field { bool odd{false}; Bound bound{Bound::Free}; };
++
++// The axial slope of variable k in cell (i, j), value(q, k) giving the cell values: minmod(c - l, r - c) inside; at the
++// end columns the limited one-sided slope sign minmod(c - n1, n1 - n2) (second order for smooth data, toward zero across
++// a jump), bounded per the field.
++template<class Value>
++double axialSlope(const Mesh& m,int i,int j,int k,const Field& f,const Value& value) {
++    const std::size_t q=m.index(i,j);const double c=value(q,k);
++    if(i==0 || i==m.nz-1) {
++        const double sign=i==0?-1:1;
++        const std::size_t n1=m.index(i==0?1:m.nz-2,j),n2=m.index(i==0?2:m.nz-3,j);
++        const double slope=sign*minmod(c-value(n1,k),value(n1,k)-value(n2,k));
++        return f.bound==Bound::Free?slope:std::clamp(slope,-c,c);
++    }
++    return minmod(c-value(m.index(i-1,j),k),value(m.index(i+1,j),k)-c);
++}
++
++// The radial profile of variable k in cell (i, j): its values at the cell's low and high radial faces, and the slope
++// (rows above the axis, and odd variables on the axis row) or the r^2 curvature (even variables on the axis row) it
++// used, for the pressure measure's integral. Slopes are taken in physical r between centroids and evaluated at each
++// face's reference radius, because r-weighted cell averages sit at the volume centroid.
++struct Profile { double low{}, high{}, slope{}, curvature{}; };
++template<class Value>
++Profile radialProfile(const Mesh& m,int i,int j,int k,const Field& f,bool secondOrder,const Value& value) {
++    const std::size_t q=m.index(i,j);const auto& cell=m.cells[q];const double c=value(q,k);
++    const double low=m.radialFaceRadius(i,j)-cell.r,high=m.radialFaceRadius(i,j+1)-cell.r;
++    auto at=[&](int b){return value(m.index(i,b),k);};
++    auto centroidSlope=[&](int a,int b){return (at(b)-at(a))/(m.cells[m.index(i,b)].r-m.cells[m.index(i,a)].r);};
++    Profile p{c,c,0,0};
++    if(secondOrder && j==0) {
++        if(f.odd) {
++            if(m.nr>=2) p.slope=minmod(c/cell.r,centroidSlope(0,1));
++            p.high=c+p.slope*high;
++        } else {
++            const double face=m.radialFaceSecondMoment(i,1)-cell.radialSecondMoment;
++            if(m.nr>=3) {
++                auto moment=[&](int b){return m.cells[m.index(i,b)].radialSecondMoment;};
++                p.curvature=minmod((at(1)-c)/(moment(1)-moment(0)),(at(2)-at(1))/(moment(2)-moment(1)));
++                if(f.bound==Bound::Fraction) {
++                    const double reach=std::max(face,cell.radialSecondMoment);
++                    p.curvature=std::clamp(p.curvature,-0.5*c/reach,0.5*c/reach);
++                }
++            }
++            p.high=c+p.curvature*face;
++        }
++        return p;
++    }
++    if(secondOrder && j<m.nr-1) p.slope=minmod(centroidSlope(j-1,j),centroidSlope(j,j+1));
++    if(secondOrder && j==m.nr-1 && m.nr>=3) {
++        p.slope=minmod(centroidSlope(j-1,j),centroidSlope(j-2,j-1));
++        if(f.bound!=Bound::Free) {
++            const double reach=std::max(-low,high);
++            p.slope=std::clamp(p.slope,-0.5*c/reach,0.5*c/reach);
++        }
++    }
++    p.low=c+p.slope*low;p.high=c+p.slope*high;
++    return p;
++}
++} // namespace crucible::reconstruction
