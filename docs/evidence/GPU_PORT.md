@@ -330,7 +330,7 @@ The bar: one full engine simulation and evaluation in well under an hour on one 
 
 ## Check G8: the host traffic per step, counted (pre-registered before its code was written or run)
 
-Written and committed on 29 November 2026 at about 23:40 CST, before the counter or the change exist.
+Written and committed on 29 November 2026 at 23:38 CST (author time), before the counter or the change existed.
 
 **What the floor is made of, from the code (read, not measured).** The supply face's bisection is already on the device: `injectorFaceKernel`, one thread per injector ring, on the second stream beside the other faces. Its 0.75 ms per stage is device latency of one serial thread per ring, not host work or a round trip. Removing it needs a different solver (the safeguarded Newton of item 1 above), which changes the arithmetic and core/'s `Flow::supplyFace` with it; that is not tonight's piece (core/ is not mine tonight). The host's own share of each step is the round trips and host loops of `Solver::Impl::step`, `stage`, `stableDt` and `project`. For C1 (inviscid, Table A, no transport, no SST), per accepted step with no rejection:
 - `stableDt`: the stable step's reset copied up (1 host-to-device), its result copied down (1 device-to-host, into pageable memory), the status copied down (1, pinned) and a stream synchronisation.
@@ -370,7 +370,7 @@ Both match the derived numbers exactly (gpu_port/g8_before_2026-11-29.txt, gpu_p
 
 ## Check G8b: the first stage's status read with the second's (pre-registered before its code was written or run)
 
-Written and committed on 29 November 2026 at about 23:50 CST.
+Written and committed on 29 November 2026 at 23:48 CST (author time), before its code.
 
 **The change.** Of the four synchronisations left per step, the one after the first stage exists only to decide whether to run the second. It goes: the first stage writes its status bits and rates into their own report slots, the second stage is launched behind it without waiting, into slots of its own, and one copy after the second stage brings both back. Only where nothing else synchronises between the stages (no wall functions, whose prescription checks its own status between them; that path is unchanged).
 
@@ -390,7 +390,7 @@ Written and committed on 29 November 2026 at about 23:50 CST.
 
 ## Check G8c: a forced rejection on G8b's path against the serial path (pre-registered before its code was written or run)
 
-Written and committed on 29 November 2026 at about 23:58 CST.
+Written and committed on 29 November 2026 at 23:56 CST (author time), before its code.
 
 **The test.** A test hook in `Solver` forces the first stage of attempt 0 of one chosen step to read as non-admissible (a one-thread kernel ORs the bit into that stage's status slot after its launches), and another selects the serial stages (G8's path) instead of G8b's. Two device solvers from the same setup, one on each path, both forced at step 5, march 20 steps each: G1's case (inviscid) and G3's (SST, which also restores k and omega at each attempt), at 128x32, FMA-off build. Each forced attempt is rejected and halved on both paths; on G8b's path the second stage has run behind the first and the temperature guesses are restored.
 
