@@ -49,6 +49,9 @@ if(BUILD_TESTING)
   # The first nozzle-like MHD case, a driver (MHD.md, section 6); not a ctest.
   add_executable(crucible_mhd_nozzle tests/mhd_nozzle.cpp)
   target_link_libraries(crucible_mhd_nozzle PRIVATE crucible_core)
+  # The first pulsed case, a driver (MHD.md, section 18); not a ctest.
+  add_executable(crucible_mhd_pulse tests/mhd_pulse.cpp)
+  target_link_libraries(crucible_mhd_pulse PRIVATE crucible_core)
   add_executable(crucible_beamed_core tests/beamed_core.cpp)
   target_link_libraries(crucible_beamed_core PRIVATE crucible_core)
   add_executable(crucible_amr_tests tests/amr_tests.cpp)
