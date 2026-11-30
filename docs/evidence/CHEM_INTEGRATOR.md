@@ -208,3 +208,5 @@ RODAS3's path first: with `--scheme 3` (the default) every R1 to R6 line prints 
 - The test's R0' header line still says "RODAS3" when run with `--scheme 4` (a print slip; the step lines name the scheme).
 
 **So RODAS4 meets R1 on every one of H0's 3,644 integrated dumped rows,** at the working tolerance, and is 20% cheaper per update than RODAS3 by attempts (89 against 110, median). What still fails: R3, the 500-attempt cap, on 13.3% of the dumped rows, and R1 on one ignition sample.
+
+**Reported only, stated before it runs (23:58 CST):** how many attempts H0's refused rows need. The test's `--cap N` sets route R's attempt cap (default 500 as registered); run with RODAS4 at `--cap 2000`, the same bars, reporting the refusals, the attempts (median, largest) and R1 on the rows the larger cap takes. It changes no default and decides nothing by itself: a cap is a per-cell work bound for the device, the lead's and the next owner's choice.
