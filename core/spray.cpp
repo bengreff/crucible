@@ -339,7 +339,8 @@ void Spray::gatherGas() {
 Spray::FilmTransport Spray::filmTransport(double t, double p, const double* y) const {
   const auto& species = flow_.medium().species();
   const auto n = species.size();
-  // The polynomials held below the fits' floor, as Medium::transport holds them (TransportFits::floor).
+  // The polynomials held below the fits' floor, as Medium::transport holds them (TransportFits::floor). The floor is
+  // above 0 only where the caller named the fits' lowest temperature (80ee90d); at 0 nothing is held.
   const double logt = std::log(std::max(t, flow_.definition().transport.floor)), sqrtT = std::sqrt(t);
   auto poly = [&](const std::array<double, 5>& c) {
     return c[0] + logt * (c[1] + logt * (c[2] + logt * (c[3] + logt * c[4])));
