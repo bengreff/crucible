@@ -34,12 +34,19 @@ void check(cudaError_t e, const char* what) {
     if(e != cudaSuccess) throw std::runtime_error(std::string("CUDA: ") + what + ": " + cudaGetErrorString(e));
 }
 
+// SpeciesData without its default member initialisers (a __constant__ variable takes no dynamic initialisation).
+struct DevSpecies {
+    double tMid, tHigh, tLow, specificR;
+    double low[7], high[7], lowest[7];
+    double lowH[6], highH[6], lowestH[6];
+};
+static_assert(sizeof(DevSpecies) == sizeof(SpeciesData), "DevSpecies mirrors SpeciesData");
 struct Constants {
     int nz, nr, ns, nsupply, cells;
     double cfl, backPressure, ambientTemperature, outletRelaxation, span, dz;
     int secondOrder;
     double tLowTop;
-    SpeciesData species[kMaxSpecies];
+    DevSpecies species[kMaxSpecies];
     double supplyMassFlow[kMaxSupplies], supplyT0[kMaxSupplies], supplyOpens[kMaxSupplies], supplyRamp[kMaxSupplies];
     double supplyArea[kMaxSupplies];
     double supplyY[kMaxSupplies][kMaxSpecies];
@@ -73,16 +80,16 @@ __device__ __forceinline__ double minmod(double a, double b) {
 }
 
 // ---- core/medium.cpp ----
-__device__ __forceinline__ const double* range(const SpeciesData& s, double t, bool lowest) {
+__device__ __forceinline__ const double* range(const DevSpecies& s, double t, bool lowest) {
     return lowest && t < s.tLow ? s.lowest : t < s.tMid ? s.low : s.high;
 }
 __device__ __forceinline__ double cpOverR(const double* a, double t) { return a[0] + t * (a[1] + t * (a[2] + t * (a[3] + t * a[4]))); }
 __device__ __forceinline__ double hOverR(const double* b, double t) { return t * (b[0] + t * (b[1] + t * (b[2] + t * (b[3] + t * b[4])))) + b[5]; }
-__device__ __forceinline__ double speciesCpR(const SpeciesData& s, double t, bool lowest) {
+__device__ __forceinline__ double speciesCpR(const DevSpecies& s, double t, bool lowest) {
     const double c = dmin(t, s.tHigh);
     return cpOverR(range(s, c, lowest), c);
 }
-__device__ __forceinline__ double speciesHR(const SpeciesData& s, double t, bool lowest) {
+__device__ __forceinline__ double speciesHR(const DevSpecies& s, double t, bool lowest) {
     if(!(t > s.tHigh)) return hOverR(lowest && t < s.tLow ? s.lowestH : t < s.tMid ? s.lowH : s.highH, t);
     const double c = s.tHigh;
     return hOverR(c < s.tMid ? s.lowH : s.highH, c) + cpOverR(range(s, c, true), c) * (t - c);
@@ -92,7 +99,7 @@ template <int NS> __device__ Props properties(double t, const double* y, bool lo
     Props out{0, 0, 0};
 #pragma unroll
     for(int k = 0; k < NS; ++k) {
-        const SpeciesData& s = C.species[k];
+        const DevSpecies& s = C.species[k];
         double w = y[k] * s.specificR;
         out.r += w; out.e += w * (speciesHR(s, t, lowest) - t);
         out.cv += w * (speciesCpR(s, t, lowest) - 1);
@@ -126,7 +133,7 @@ template <int NS> __device__ double energyFloor(const double* y) {
     double e = 0;
 #pragma unroll
     for(int k = 0; k < NS; ++k) {
-        const SpeciesData& s = C.species[k];
+        const DevSpecies& s = C.species[k];
         e += y[k] * s.specificR * (s.tLow > 0 ? s.lowest[5] : s.low[5]);
     }
     return e;
@@ -135,7 +142,7 @@ template <int NS> __device__ double energyFloorOfClipped(const double* w) {
     double e = 0;
 #pragma unroll
     for(int k = 0; k < NS; ++k) {
-        const SpeciesData& s = C.species[k];
+        const DevSpecies& s = C.species[k];
         e += dmax(w[k], 0.0) * s.specificR * (s.tLow > 0 ? s.lowest[5] : s.low[5]);
     }
     return e;
@@ -714,7 +721,7 @@ Solver::Solver(const Setup& s) : impl_(new Impl) {
     c.cfl = s.cfl; c.backPressure = s.backPressure; c.ambientTemperature = s.ambientTemperature;
     c.outletRelaxation = s.outletRelaxation; c.span = s.span; c.dz = s.dz; c.secondOrder = s.secondOrder;
     c.tLowTop = 0;
-    for(int k = 0; k < s.ns; ++k) { c.species[k] = s.species[k]; c.tLowTop = std::max(c.tLowTop, s.species[k].tLow); }
+    for(int k = 0; k < s.ns; ++k) { std::memcpy(&c.species[k], &s.species[k], sizeof(DevSpecies)); c.tLowTop = std::max(c.tLowTop, s.species[k].tLow); }
     for(std::size_t n = 0; n < s.supplies.size(); ++n) {
         const auto& u = s.supplies[n];
         c.supplyMassFlow[n] = u.massFlow; c.supplyT0[n] = u.totalTemperature; c.supplyOpens[n] = u.opens; c.supplyRamp[n] = u.ramp;
