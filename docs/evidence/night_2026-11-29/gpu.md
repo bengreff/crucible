@@ -17,9 +17,11 @@ Goal: the first step of the GPU port of the gas step (gpu/), checks against the 
 - **22:10 to 22:30, RAM disk (/dev/shm/n29_gpu, wiped by the repair):** G1 rerun, G2, G3, G2c (and G1, G2 reruns).
 - **Not built yet:** wall functions, Table A on the device.
 
+- **22:57 all-clear** (backhouse read-write again; tree on /dev/shm/n29_gpu only, nothing on the Linux disk; keepalive down, so runs stay attached to an ssh session). 22:58 to 22:59: gpu/checks.sh built e81d436 without a compiler error and ran G1 to G5 on both builds: **all PASS** (G4 5.7e-15 and 6.6e-15, G5 7.5e-15 and 7.0e-15; G1, G2, G2c, G3 as before, G3 back to its first lines). The rebuilt Table A's builder reported 297 failed nodes and criterion 1 FAIL (flagged to the lead).
+
 ## Running on backhouse (PIDs)
 
-Nothing (checked 22:30:14).
+Nothing: checks.sh ran in the foreground of an ssh session and exited at 22:59.
 
 ## After the all-clear
 

@@ -8,7 +8,8 @@ SPEED_PLAN.md section 5, item 1: the one-level gas step in CUDA, FP64, with a me
 - **Molecular transport is on the device too** (laminar: mixture-averaged properties, least-squares gradients, stress, conduction and species diffusion, isothermal no-slip walls) and matches the CPU bit for bit in every cell for all 100 steps with FMA off, and to 7.0e-15 with FMA on, against the same bound (check G2, measured on the RAM disk after backhouse's disk went read-only at 22:10).
 - **The transport floor** (main's cc91307, settled in 80ee90d: the fits' polynomials held below `TransportFits::floor` when the caller names one) is mirrored on the device; check G2c (a 150 K slug) passed at 1.9e-15 with FMA off and 3.5e-14 with FMA on, against 1e-11, under cc91307's rule (measured). G2, G2c (amended to name its 300 K floor) and G3 are to be rerun under 80ee90d's rule after backhouse's disk repair.
 - **SST-2003 is on the device too** (wall-resolved: k and omega carried and diffused, the eddy viscosity with F1 and F2, the turbulent stress, conduction and species flux, the Strang-split MPRK22 sources): D(100) = 1.4e-15 with FMA off and 1.2e-14 with FMA on, over the bulk, the species, rho k and rho omega, against the same bound (check G3, measured).
-- **Written, not yet built or run** (backhouse was off limits from 22:45 for its disk repair): wall functions (check G4, pre-registered) and Table A's lookup (check G5, pre-registered). gpu/checks.sh builds them and runs G1 to G5 in one go.
+- **Wall functions and Table A's lookup are on the device too** (written on the Mac while backhouse was off limits, then built at 22:58 without a compiler error): check G4 (wall functions) D(100) = 5.7e-15 with FMA off and 6.6e-15 with FMA on; check G5 (Table A, all 4,096 cells through the table at every step, none outside it) 7.5e-15 and 7.0e-15; bound 1e-11 (measured). gpu/checks.sh builds everything and runs G1 to G5 in one go.
+- Under main's settled floor rule (80ee90d) G1, G2, G2c (amended) and G3 reran on the same build: G1, G2 and G2c reproduced their lines exactly, and G3 returned to its first result's lines (D(100) 1.4e-15 with FMA off, 61% of cells bitwise), as expected once the default fits carry no floor.
 - **Provisional rate (shared card and loaded CPU): 3.0e7 cell updates per second** in FP64 on 2.07M cells (FMA build, measured; 2.35e7 with FMA off). This is the inviscid step only. Each missing term (below) will lower it. Ben's instruction at about 22:05: timings tonight are unreliable because the machines are busy, so this one figure stays provisional, and SPEED_PLAN.md's verdict is not rewritten from it.
 - Against `Flow::step` on the same case, mesh and state, at backhouse load average 34 to 39 on 28 threads (the CPU figures are therefore low): about 50 times one CPU thread and about 19 times four at 262k cells (measured both sides); about 66 and 25 at 2.07M cells (derived, with the CPU's 262k-cell rates). The plan guessed 50 to 400 against four threads, for the full step.
 - Not yet measured: the FP64 instruction count. Nsight Compute is refused the counters on this driver (ERR_NVGPUCTRPERM: on Windows, counter access is admin-only until "Allow access to the GPU performance counters to all users" is set in the NVIDIA Control Panel, which is Ben's call). The bound below comes from the achieved FP64 peak instead.
@@ -24,7 +25,7 @@ On the device (gpu/device_solver.cu, each kernel a port of the `Flow` function i
 
 Also on the device since G2: `Medium::transport`, `Flow::transportProperties`, `Flow::transportGradients`, `transportFluxes`' faces and cell sums with the hoop stress. Since G3: `Flow::eddyViscosity` (F1, F2, mu_t, the eddy conductivity and diffusivities, the frozen source coefficients), `Flow::turbulenceSource` (MPRK22), the Strang halves of `firstStage` and `secondStage` with their admissibility checks, the rho k clip, the wall omega of the no-slip cells, k and omega in the reconstruction, the faces, the supply face and the outlet's ambient backflow.
 
-Written for the device but not yet built or checked: the wall functions (`Flow::wallSolve` with core/walls.cpp's law copied for the device, the law's flux at the wall faces, `Flow::prescribeCell` after each stage, the prescribed cells' turbulence equations off; G4) and Table A (`EquilibriumTable::lookup` and `ReactingFlow::reactTable`'s table path, `Solver::project`; G5; cells outside the table are counted and left for a host fallback the device does not yet have).
+Since G4: the wall functions (`Flow::wallSolve` with core/walls.cpp's law copied for the device, the law's flux at the wall faces, `Flow::prescribeCell` after each stage, the prescribed cells' turbulence equations off). Since G5: Table A (`EquilibriumTable::lookup` and `ReactingFlow::reactTable`'s table path, `Solver::project`; cells outside the table are counted and left for a host fallback the device does not yet have).
 
 Not yet on the device, and refused by `gpu::unsupported` (gpu/device_flow.cpp):
 - SST's property corrections and consistent flux; SST with slip walls; the printed wall-function derivative;
@@ -119,6 +120,26 @@ Written and committed on 29 November 2026 at about 22:37 CST; the device code wa
 **What else can differ**: `log` in the lookup's ln rho_r, and `ReactingFlow::step`'s extra `stableDt` before each flow step, which refreshes the CPU's temperature guesses (the device step has no such refresh), so the energy inversion may end a few ulp apart. Both are additive at round-off.
 
 **The bound**: as G1. **PASS if D(n) ≤ 1e-13 × n and the time difference ≤ 1e-13 × n at n = 1, 10 and 100**, for both builds. It is judged only if no cell leaves the table on either side (the device's outside count and the CPU's `tableFallbacks` both zero at every step), since the device has no Cantera fallback; otherwise it is reported as not judged, with the counts.
+
+## Checks G4 and G5, and the reruns: the results (measured, 29 November, 22:59 CST, RAM-disk build of e81d436 on main ed02062)
+
+All built at the first compile and **all PASS** (gpu_port/checks_2026-11-29.txt; one run per check and build, 128x32, 100 free steps, bound 1e-13 n). The card was busy with another job (90 to 97% use before the runs), which does not affect a correctness check.
+
+| check | build | D(1) | D(10) | D(100) | of which rho k, rho omega at 100 | time difference at 100 | identical at 1, 100 |
+|---|---|---|---|---|---|---|---|
+| G4 wall functions | FMA off | 6.6e-15 | 3.2e-15 | 5.7e-15 | 5.7e-15, 4.8e-15 | 0 | 97.7%, 0% |
+| G4 wall functions | FMA on | 5.5e-15 | 5.5e-15 | 6.6e-15 | 6.1e-15, 4.7e-15 | 1.6e-16 | 20%, 0% |
+| G5 Table A | FMA off | 3.3e-16 | 1.6e-15 | 7.5e-15 | | 1.6e-16 | 74%, 0% |
+| G5 Table A | FMA on | 5.0e-16 | 1.7e-15 | 7.0e-15 | | 0 | 2.5%, 0% |
+| G1 rerun | FMA off, on | 0, 2.6e-16 | 3.3e-16, 2.0e-15 | 3.6e-15, 7.4e-15 | | 0, 1.6e-16 | as first run |
+| G2 rerun | FMA off, on | 0, 2.6e-16 | 0, 1.8e-15 | 0, 7.0e-15 | | 0, 0 | as first run |
+| G2c (amended) | FMA off, on | 0, 2.6e-16 | 0, 1.9e-15 | 1.9e-15, 3.5e-14 | | 0, 1.6e-16 | as first run |
+| G3 rerun | FMA off, on | 0, 5.0e-16 | 1.2e-16, 2.0e-15 | 1.4e-15, 1.2e-14 | 1.3e-15, 1.1e-15 (off) | 0, 1.6e-16 | as first run |
+
+- **G4**: the wall functions are active on both sides. The wall cells' rho k is prescribed from the law at every stage (D(1) 6.6e-15 in rho k with FMA off, where the law's `exp`, `expm1`, `log1p`, `atan`, `cbrt` and `hypot` meet), and the step is G3's only at step 1 (2.692215e-8 s against G3's 2.715802e-8 s at step 10).
+- **G5**: every cell (4,096 of 4,096) took the table at every step, none clamped, none outside it, and the CPU took no Cantera fallback, so the check is judged. The projection moves the complete-combustion start to its dissociated equilibrium, a change far above the bound, so a device step without it could not agree. Its first differences at step 1, with FMA off, are the pre-registered ones: `log` in the lookup, and `ReactingFlow::step`'s extra refresh of the CPU's temperature guesses.
+- **G2c** printed its floor as 300.000 K and its coldest cell as 150.000 K, so it is judged under the amendment. G3 returned exactly to its first result's lines.
+- **The table** for G5 was rebuilt in my tree by `crucible_build_equilibrium_table` from h2o2.yaml with TABLE_A.md's grid. Its builder reported 297 failed nodes and "criterion 1 (nodes): FAIL", where the 5 October build reported none. G5 does not depend on it (both sides read the same table), but the table itself is not tonight's check. I flagged it to the lead for the tables worker; not investigated.
 
 ## Check G2c: the result (measured, 29 November, about 22:29 CST, RAM-disk build of main's cc91307 plus the device floor)
 
