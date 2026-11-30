@@ -302,3 +302,15 @@ Nothing in this section is measured yet. Backhouse is closed from 22:45 for the 
 4. **Anything else:** reported by reason, and the design comes back here.
 
 **After the cover, the run-level target** (Ben's bar, through the lead): zero CVODES calls in the march. The count in the window after each cover is reported against H0's.
+
+### Section 5 amended before any of it runs (22:55 CST): the restart's signature, and B2 and B3 judged offline
+
+- **Found reading the checkpoint code** (`tests/checkpoint_file.hpp`): a restart's signature holds every CRUCIBLE_* variable but the checkpoint's own, the thread count and the end time.
+  - So H0 cannot set `CRUCIBLE_CHEM_ROUTES`. The routes come from tier 1's default (on since 16ef4c3), and `tables_hot_window.sh` no longer sets it.
+  - Nor can a restart from i10s's checkpoint name a different table, since `CRUCIBLE_MANIFOLD_TABLE` is in the signature. B2 and B3, which needed the hot window rerun on the widened table, cannot be run that way.
+- **The dump.** H0 also dumps a sample of its CVODES updates' start states: reason, time, dt, rho, e, T and every Y. Per ReactingFlow, worker and reason, it keeps the first 100 and every 1000th after. The switch is `FALLBACKDUMP=<stem>`, outside the signature as the spray probe's SPRAYPROBE is, and it is print-only.
+- **B2 and B3 are replaced, before either is run, by offline gates on those states** (`tests/table_dump_replay.cpp`). The widened table's runtime advances each dumped state of the class over its dumped dt, and a placed state is also integrated by CVODES at tier 1's tolerances:
+  - **B2'**: the table places at least 90% of the class's dumped states;
+  - **B3'**: every placed state is within 3 K and max |dY| 0.01 of CVODES (Table B's E2 bars), with the median and 99th percentile reported.
+- **B1** is unchanged: `tools/table_b_compare_nodes.py` against `table_b/rl10_s_ngate_i_nodes_2026-10-23.csv`. Every reference row must be identical as printed. The build is `night_2026-11-29/tables_build_widened.sh`, the registered command with `CRUCIBLE_TABLE_B_FH_NODES` extended, at 8 threads.
+- **A note on what the widened table replaces:** it is built by today's builder, so it carries the 23 October fixes, and its five shared f_H nodes match the decision-(i) build (md5 6614a0ea), not the 21 October `rl10_s.bin` tier 1 runs on (md5 1be4531e). Moving tier 1 to it is also TABLE_B.md's deferred step, the 11 dense nodes at rho 80 finished. B1 checks the shared nodes against the decision-(i) build; the move itself is judged by B2' and B3' and, later, by a long run.
