@@ -178,3 +178,45 @@ Runs and logs: `/home/greff/crucible_n29_implicit/runs/` on backhouse; the judge
 
 - **(a) PASS.** Case P 192 columns under the time error at tolerance 1e-6: 271 steps (2 redone on the time error) with and without the turbulence in the error, the last time error 4.8085521668226407e-09 in both (turbulence part 0), every step and the final state identical bit for bit (the program's check).
 - **(b) PASS.** `crucible_implicit_prototype 192`, base against new: every line identical but the wall times. (Criterion 1's printed orders are 0.847 and 1.497 in both, so FAIL in both at this inner tolerance; IMPLICIT_PROTOTYPE.md records criterion 1 as FAIL as registered. Not compared here with that record's numbers; unchanged by this work.)
+
+## Part 2: the inner iterations, a parallel smoother, K2's stall (criteria written 29 November, about 22:40 CST, before the code; built on the Mac's editor only, NOT built or run until backhouse returns)
+
+Asked by the lead at 22:35 after M's counts. Every candidate sits behind a switch, off by default, so the checked default path is unchanged; each check below names the run that judges it. Runs as tonight's: tier 1 development, base mesh, one thread, n40x's settings (cap 40 μs, time tolerance 3e-3, inner tolerance 8.975e-5, at most 400 inner iterations, pseudo CFL 3, extrapolated first iterate, the turbulence off in the time error) to 10 ms, unless stated.
+
+### What the counts already say (measured, tonight's progress lines)
+
+- **The turbulence's defect sets the inner iterations.** On every progress line of the lead's second half the bulk's defect ends 2 to 3 orders under the inner tolerance and the turbulence's just under it: b10 at 10 ms, bulk 1.96e-7 and turbulence 8.74e-5 against 8.975e-5; n40x at 10 ms, 4.82e-7 and 8.94e-5 after 28 iterations. So each candidate is judged by the total inner iterations, which the turbulence sets.
+- 28 iterations from a bulk first defect of 1.24e-4 to a turbulence defect of 8.9e-5 is a slow contraction (the turbulence's first defect is not printed; the probe below adds it).
+
+### D, K2's stall after 8.5 ms: the diagnosis by reading (not run)
+
+- **Mechanism (inferred from the code):**
+  1. Item 2 took rho k and rho omega per cell over the cell's own values, every cell alike (`Flow::implicitStep`'s time error).
+  2. The step's rho k and rho omega are the last iterate's, so their increment carries the inner iteration's unconverged part.
+  3. The inner loop bounds that part only in its own norm: a volume-weighted RMS over the transported cells, over the RMS of rho k and rho omega there, at 8.975e-5. In a cell whose rho omega is far below that RMS, or whose volume is small (the thin nozzle), the unconverged part can be a large fraction of its own rho omega, and it does not shrink with the step.
+  4. So the per-cell turbulence error has a floor that does not fall with h, and the controller, which takes the error to fall as h^2, cuts h without end.
+- **Evidence in n40's lines (measured):** at 8.0 ms, step 2.77 μs, turbulence error 3.76e-4; at 8.5 ms, step 1.03 μs, error 7.74e-4. The error grew while the step fell 2.7 times, where an h^2 error would have fallen 7.3 times (derived). n40's inner iterations were 1.1 to 2.1 a step against b10's 3 to 5: by the loop's own norm the small steps converged at once, so the floor is not the loop's to remove.
+- **The fix, F2:** the turbulence's time error in the inner loop's own norm: the volume-weighted RMS over the transported cells of the increment less the predictor, over the RMS of rho k and of rho omega there (the stopping rule's scales). Its floor is then about the inner tolerance, 8.975e-5, which is 3% of the time tolerance (derived), so it cannot drive the step down alone. What it gives up: a single thin cell no longer sets the step; the omega guard and the redo of unconverged steps (7.4) stay for that case.
+- **Built (not compiled):** `ImplicitControl::turbulenceTimeError` becomes a mode: off (the default), cell (item 2 as checked tonight), rms (F2); tier 1's `CRUCIBLE_T1_TIME_TURBULENCE` = 0, 1, 2. And a print-only probe on the progress line: the cell with the largest share of the cell norm's sum, with its volume over the mean volume, its rho omega over the transported RMS, and whether a face neighbour is a wall-function cell; and the turbulence's first defect.
+- **Check P, the probe's prediction (registered now, before the probe runs):** on n40's settings (mode cell) to 8.5 ms, on each of the 8 progress lines from 5.0 to 8.5 ms the probed cell has rho omega under 1e-2 of the transported RMS or volume under 1e-2 of the mean. Pass on all 8 lines; otherwise the diagnosis is wrong, and K2' is not read as F2's proof.
+- **Check K2' (F2):** mode rms, cap 40 μs, to 10 ms. (a) It reaches 10 ms with at most 2 times n40x's accepted steps there (2,108); (b) at least n40x's steps over [0.5, 10] ms (by construction; checked); (c) against b40 over [0.5, 10] ms, S1's bars on mdot, F_vac, p0, p_face, q_wall (RMS 3e-3, largest 2e-2); (d) budget (a) at most 1e-11. PASS needs all four; F2 then may become the default by a later commit, and stays off until then.
+
+### I, fewer inner iterations per step
+
+Judged on tier 1 at n40x's settings, each candidate alone, against n40x. The work is the total inner iterations over [0.5, 10] ms, accepted and rejected attempts together (the progress line gains the rejected attempts' iterations).
+- **I1, the pseudo-time schedule (switched evolution relaxation):** each inner iteration's pseudo CFL is c_m = min(c_max, c_0 max(1, d_0 / d_m)), d the larger of the bulk's and the turbulence's defects, c_0 the run's pseudo CFL (3). The diagonal's pseudo-time term (1/c) sum(l) then fades as the defect falls, leaving LU-SGS on the physical-time system. Switch: `ImplicitControl::pseudoCflMax` (0, off; tier 1 `CRUCIBLE_T1_PSEUDO_MAX`, judged at 1e3).
+- **I2, a second-order first iterate:** the quadratic through the last two increments, U^n + w D_n + h (h + h_n) / (h_n + h_(n-1)) (D_n / h_n - D_(n-1) / h_(n-1)), in each cell where it is admissible (the linear one, U^n + w D_n, elsewhere, on a retry, and while the history is one step deep). The previous-previous increment and its step join the checkpoint (version 3). Switch: `ImplicitControl::predictorOrder` (1, today's; tier 1 `CRUCIBLE_T1_PREDICTOR`, judged at 2).
+- **I3, Anderson acceleration:** designed, not built tonight (below, *Not built*).
+- **Check I (each of I1, I2):** PASS if (a) the total inner iterations over [0.5, 10] ms are at most 0.8 times n40x's (a cut of at least 20%); (b) its series against n40x over [0.5, 10] ms within S1's bars (RMS 3e-3, largest 2e-2) on the five observables; (c) it reaches 10 ms with budget (a) at most 1e-11 and no non-finite sample in the window. (a) alone failing with (b) and (c) met is reported as "no gain", not a failure of the code.
+- **Check I0 (each switch off is the old path):** n40x's settings on the new build, all switches off: the series identical to n40x's (`cmp`), and S2(a)'s pair again (b10 against the new build at a 10 μs cap): identical.
+
+### S, a smoother that is not sequential (for the device)
+
+- **Built (not compiled):** `ImplicitControl::smoother`: LU-SGS (the default), red-black (symmetric two-colour Gauss-Seidel on the same per-cell block: each cell solved with all four neighbours' current increments, the cells of one colour independent, so all of a colour at once on the device), Jacobi (every cell from its neighbours' previous increments). `ImplicitControl::smootherSweeps` passes per inner iteration (red-black: one red and one black pass a sweep; default 2, about LU-SGS's neighbour work per cell twice over). Tier 1 `CRUCIBLE_T1_SMOOTHER` = lusgs, rb[:sweeps], jacobi[:sweeps]; the prototype's 5th argument the same.
+- **Check S-P (the same steps):** case P, 192 columns, the criterion-1 ladder (fixed steps), inner tolerance 1e-11, for rb:2 and jacobi:4 against LU-SGS. Reported: inner iterations per step at each step size, and their ratio to LU-SGS's. PASS (correctness): at every step size the error against the explicit reference within 1e-3 relative of LU-SGS's (the same equations at the same inner tolerance), budgets within 1e-11, no rejected step left unrecovered.
+- **Check S-T (tier 1):** rb:2 at n40x's settings to 10 ms. Reported: total inner iterations over [0.5, 10] ms against n40x's. PASS (correctness): the series against n40x within S1's bars, budget (a) at most 1e-11, 10 ms reached.
+- No gain bar: the device's choice between the wavefront LU-SGS and red-black is by wall on the card (GPU_PORT.md).
+
+### Not built tonight
+
+- **I3, Anderson acceleration (designed):** depth 4 over the transported fields (bulk, species, rho k, rho omega, every cell), after each damped update: the candidate is the least-squares mix of the last five iterates' updates (the standard type-II form), taken in a cell only where the cell is admissible, the plain update elsewhere; restarted on a rejected attempt. Its check would be check I's.
