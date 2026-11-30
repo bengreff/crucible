@@ -61,6 +61,17 @@ SPEED_PLAN.md section 5, item 6, and lever I's open items (7.4). Worker "implici
 - Wall and steps over **[0.5, 5] ms** and **[0.5, 10] ms** from the progress lines at 0.5, 5 and 10 ms: b10 (before: 7.4's setting), n40 (after) and n40x (item 1 alone), concurrent in pairs on backhouse with the load recorded.
 - Against the 7.1 baseline's own figures for the windows (measured on 5 November from the logs in `crucible_p0/agree/`, concurrent runs at load 20 to 25): i10u 99 s and 1,561 steps on [0.5, 5] ms, 149 s and 2,061 steps on [0.5, 10] ms; e1 406 s and 16,004 steps on [0.5, 5] ms, 790 s and 32,346 steps on [0.5, 10] ms.
 
+### Amendment, 29 November, about 22:00 CST (before any new-binary run; b10 and b40 at 4 ms, unread)
+
+- **The flaw:** S2's new runs carry item 2 by default (the turbulence in the time error). Wherever the turbulence's error exceeds the bulk's, their step differs from the base's by design, so S2 as written would judge item 2, not item 1.
+- **So S2 is judged on the new binary with the turbulence off** (`CRUCIBLE_T1_TIME_TURBULENCE=0`, the base's time error), which isolates item 1:
+  - S2(a): b10 against **n10x** (new, cap 10 μs, the turbulence off), as written.
+  - S2(b): b40 against **n40x**, up to the sample before n40x's first step over 10 μs.
+  - n10 (new, cap 10 μs, the turbulence on) against b10: reported, with the first differing sample and whether n10's first step set by the turbulence comes before it.
+- **S1 is judged on both n40x (item 1 alone) and n40** (items 1 and 2, the new default), each against b40, with the bars as written.
+- **M:** the "before" is b10; n10x is the same run bit for bit if S2(a) passes, and runs concurrently with n40, so its wall is the before under the same load. Reported: b10, n10x, n40, n40x.
+- The lanes waiting to launch the new-binary runs were stopped by PID (34228, 34230) and relaunched with n10x added; no new-binary run had started.
+
 ### Item 5 (if time remains)
 
 Not pre-registered tonight unless reached; its criteria go here before it is built.
