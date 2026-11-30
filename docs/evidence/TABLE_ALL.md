@@ -185,3 +185,41 @@ b0: as a0 (base mesh, lead 0 to 1 ms), with `CRUCIBLE_CHEM_ROUTES=1`, at 2 threa
 - **P3(b): pass.** Across all 100 samples, the largest relative difference from a0 is 6.6e-12 (q_wall, at 0.34 ms) against the bar's 1e-5. The others are 1.5e-13 to 1.2e-12 (`tools/compare_series_p3.py`, run on backhouse). a0 ran at 4 threads and b0 at 2, so the agreement also covers the thread count.
 - **P3(c): pass.** Budgets (a) and (c) are 1.55e-14 at 1 ms (a0's worst was 8.3e-15), under 1e-11.
 - P3(d): not run (Ben's direction above).
+
+### P2 runs 3 to 5, and route P's domain, stated before run 6 (22:22 CST; RAM disk)
+
+**The lead's direction (22:16):** keep the FAIL on record as registered. Either restrict route P by a stated gate to the states where its registered accuracy holds, or amend the bar to the reference's own tolerance before the rerun it judges, and never move a bar after seeing the number it must pass.
+
+**Run 3** (the same code as run 2, with the check against Cantera added): route P's net rate and its equilibrium at fixed T agree with Cantera's to 9 digits (ratio 1.000000000) at 800, 1,600 and 3,000 K for both pairs and both mechanisms. **So the model is exact and the error is in the integration.** Every gate verdict is as in run 2.
+
+**Run 4** (P2'(a)'s worst sample again at smaller sub-step limits, reported): at 1,600 K the whole 1 ms was one sub-step, and the error fell with the limit: 1.5e-4 at 2e-5, 1.2e-6 at 2e-6, 1.3e-7 at 2e-7, 8.7e-9 at 2e-8.
+- *The cause* (derived): in the stiff limit a sub-step lands on the equilibrium at the corrector's T, which was the midpoint's, while the true end state is the equilibrium at the end T.
+- That shift is d ln Y_X,eq/dT × ΔT/2 ≈ 0.0102 /K × 0.019 K ≈ 1.9e-4, which matches the 1.5e-4 measured.
+
+**The fix after run 4 (engineering):** the corrector's coefficients sit at θ of the way from the start to the prediction, θ = 1/(1 − e^−s) − 1/s. For a relaxation toward a linearly moving target this weighting is exact. It is 1/2 when s → 0 (the midpoint, as before) and tends to 1 when stiff.
+
+**Run 5** (the θ corrector; every verdict as registered):
+
+| | h2o2.yaml H2/H, O2/O | h2o2_highT H2/H, O2/O | Verdict |
+|---|---|---|---|
+| I1, P1, P2(c), P2(e) | as before | as before | pass |
+| P2(a) | 80, 73 | 78, 46 | FAIL |
+| P2(b) | 22, 21 | 25, 19 | FAIL |
+| P2(d) | 68, 24 | 106, 23 | FAIL |
+| P2'(a) | 63, 73 | 78, 46 | FAIL |
+| P2'(b) | 22, 21 | 23, 19 | FAIL |
+| Reported: P2(a) on the lead-like samples (start Y_X at most 1e-10, T at most 2,500 K) | 7.5, 1.5 | 7.4, 1.5 | |
+
+- Every worst sample is now hot and strongly coupled: 3,500 to 4,000 K, with dt 1e-3 s and T changing by hundreds to thousands of K.
+- Their error falls only about 25 times for a 10 times smaller sub-step limit (7.8e-5 to 2.8e-6 at 3,500 K), and the 100,000-sub-step cap stops smaller limits.
+
+**Route P's domain (option (a)), stated before run 6.**
+- *The rule:* route P keeps its result only if its own end temperature is within **1e-3 K** of the start (`PairRuntime::kDomainDeltaT`). Otherwise the cell's composition is restored, and it goes to CVODES, counted with the cap's cells as "pair sent to CVODES".
+- *Why on the temperature change* (derived): the integration's error comes from the T coupling. A pair cell's chemistry is exact at fixed T (run 3), and a sub-step's error grows with the change in ln K_c across it, which is ΔH/(R T²) × ΔT.
+  - Within 1e-3 K, that change is at most 5e-5 at 1,000 K over the whole step, so the error from the coupling is of order its square, 3e-9 (derived), under the bar's 1e-6.
+  - The lead's cells change far less: Y_H at most 9e-12, so ΔT at most about 2e-7 K (derived: 21,000 K per unit Y_H).
+  - The hot dissociation and recombination the samples show is burning-gas chemistry, which is Table B's and CVODES's.
+- *Gate P2'', judged in run 6:* P2(a) to (d), as registered, over the samples route P keeps, with the samples it sends on counted and reported. Plus:
+  - (f) the samples sent on: in each, the reference's own |T_end − T_start| must exceed 1e-4 K, so the rule refuses only states whose chemistry moves the gas.
+  - (g) P3 rerun on the final binary: CVODES updates in the lead 0 on the base mesh and at 1 level, and the series within 1e-5 of a0 and a1.
+- P2 and P2' stay on record as FAIL over all samples.
