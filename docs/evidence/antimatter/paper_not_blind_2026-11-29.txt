@@ -1,0 +1,18 @@
+warnings: 0
+Sun Nov 29 23:33:00 CST 2026
+NOT BLIND: run after the paper was read. Idealized linear field, R 1.5 m, L 3.8 m, exit field 0, pi+ beta 0.81, 40,000
+section 7's 3L/4 row again (12 T)        eta_n 0.76889 +- 0.00205  thrust ratio 0.75808  eta 0.64057  axial fraction 0.80461  left by back 0.0697 exit 0.9302 side 0.0001 (behind z = 0: 0.0000)
+0.75 L, 12.5 T, as registered            eta_n 0.76999 +- 0.00205  thrust ratio 0.75918  eta 0.64210  axial fraction 0.80570  left by back 0.0696 exit 0.9303 side 0.0002 (behind z = 0: 0.0000)
+0.75 L, 12.5 T, source boosted           eta_n 0.80118 +- 0.00189  thrust ratio 0.79116  eta 0.68748  axial fraction 0.83566  left by back 0.0585 exit 0.9413 side 0.0002 (behind z = 0: 0.0000)
+0.75 L, 12.5 T, decay off                eta_n 0.80834 +- 0.00207  thrust ratio 0.80834  eta 0.70738  axial fraction 0.80834  left by back 0.0696 exit 0.9304 side 0.0000 (behind z = 0: 0.0000)
+0.75 L, 12.5 T, back absorbing           eta_n 0.81330 +- 0.00131  thrust ratio 0.82163  eta 0.73383  axial fraction 0.91359  left by back 0.0000 exit 0.9303 side 0.0002 (behind z = 0: 0.0000)
+0.75 L, 12.5 T, boosted, decay off       eta_n 0.83790 +- 0.00188  thrust ratio 0.83752  eta 0.75048  axial fraction 0.83790  left by back 0.0580 exit 0.9420 side 0.0000 (behind z = 0: 0.0000)
+0.75 L, 12.5 T, all three                eta_n 0.87280 +- 0.00121  thrust ratio 0.89169  eta 0.83315  axial fraction 0.92169  left by back 0.0000 exit 0.9420 side 0.0000 (behind z = 0: 0.0000)
+0.77 L, 12.5 T, as registered            eta_n 0.77623 +- 0.00198  thrust ratio 0.76530  eta 0.65051  axial fraction 0.81083  left by back 0.0646 exit 0.9351 side 0.0003 (behind z = 0: 0.0000)
+0.77 L, 12.5 T, source boosted           eta_n 0.80400 +- 0.00182  thrust ratio 0.79381  eta 0.69107  axial fraction 0.83720  left by back 0.0538 exit 0.9460 side 0.0001 (behind z = 0: 0.0000)
+0.77 L, 12.5 T, decay off                eta_n 0.81327 +- 0.00200  thrust ratio 0.81327  eta 0.71458  axial fraction 0.81327  left by back 0.0643 exit 0.9357 side 0.0000 (behind z = 0: 0.0000)
+0.77 L, 12.5 T, back absorbing           eta_n 0.81636 +- 0.00127  thrust ratio 0.82322  eta 0.73575  axial fraction 0.91054  left by back 0.0000 exit 0.9351 side 0.0003 (behind z = 0: 0.0000)
+0.77 L, 12.5 T, boosted, decay off       eta_n 0.83914 +- 0.00181  thrust ratio 0.83875  eta 0.75231  axial fraction 0.83914  left by back 0.0535 exit 0.9465 side 0.0000 (behind z = 0: 0.0000)
+0.77 L, 12.5 T, all three                eta_n 0.87143 +- 0.00116  thrust ratio 0.88876  eta 0.82862  axial fraction 0.91627  left by back 0.0000 exit 0.9465 side 0.0000 (behind z = 0: 0.0000)
+paper exit 0
+Sun Nov 29 23:33:41 CST 2026

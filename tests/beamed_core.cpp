@@ -241,6 +241,7 @@ int paper() {
         c=base;c.decay=false;show("decay off",c);
         c=base;c.backOpen=false;show("back absorbing",c);
         c=base;c.boost=cm;c.decay=false;show("boosted, decay off",c);
+        c=base;c.boost=cm;c.backOpen=false;show("boosted, back absorbing",c);
         c=base;c.boost=cm;c.decay=false;c.backOpen=false;show("all three",c);
     }
     return 0;
