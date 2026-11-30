@@ -291,3 +291,37 @@ both, then the ctests that print budgets (the march must not change).
   wall heat integrals against the gas's energy change within 1e-10 of the largest term. This is the case with
   conduction and viscous work through the outlet.
 - The existing checks keep their verdicts and values: the march does not change (only what is booked beside it).
+
+## The ledger's check L4c (the lead, about 22:45 CST). Registered in LEDGER.md; code NOT BUILT
+
+I am the ledger's worker for the chemical engine from here. L4c is registered in `docs/LEDGER.md` (after L4b) before
+its code: the exit's turbulent line (5/3 k), the elements' total energy flow against the booked outlet energy flow,
+four bars at 1%, and the reported lines that say where L4b's 1.94% residual sits.
+- Written, not built: `core/ledger.hpp` and `core/ledger.cpp` (additive: `Element::turbulentEnthalpy`,
+  `Inputs::enthalpyZero`, `Ledger::turbulent`, `totalEnergyFlow`, `ofChamber` reading rho k), `tests/ledger_c1.cpp`
+  (the L4c block; L4 and L4b keep their registered form by zeroing the turbulent enthalpy for their two ledgers).
+- A ledger with no turbulent energy keeps its residual and its table bit for bit (the line is subtracted and printed
+  only when it is not zero), so L1 to L3, L5 and L6 should keep their lines: `crucible_ledger_tests` is in `pa.sh`.
+- **Prepared, not launched:** L4c's run. `CRUCIBLE_EQ_TABLE=<Table A> crucible_ledger_c1` (C1 64 x 12 to 8 ms, 12.5
+  minutes on one thread, the ledger worker's measured time). It needs Table A's file, which was on the wiped RAM
+  disk (`/dev/shm/n29_ledger`); its builder is `crucible_build_equilibrium_table`.
+
+## Not started: tier 1's evaluation step (the lead's item 2)
+
+The driver printing the shared ledger at the end of a run from the period mean over the judged window, with the
+liquid parcels leaving the exit as elements and a `ledger::Band` on Isp, c* and eta whose settling part comes from
+the scatter of the period means. Not designed or written tonight. What it will need, from what was read tonight:
+- one function taking a `Measurements` period mean and the exit's cells, for a single `Flow` (as `ofChamber`) and for
+  the composite (`Amr::measurements()` and each level's owned exit cells, `Flow::isOwned`);
+- the spray's outflow as elements needs the parcels' mass, momentum and enthalpy leaving the exit over the window:
+  `Spray::ledger()` has `outflowMass`, `outflowEnergy` and `outflowMomentum` as totals, so their change over the
+  window gives one liquid element (the spray worker's file is not touched);
+- the settling contribution: the batch means the settle judge already forms over the window (`settle()` in the
+  driver) give the scatter; the other three sources' slots stay named and empty.
+
+## The implicit worker's note on the port (via the lead, about 22:45 CST)
+
+Its passing branch (steps over the sample spacing) interpolates point values between step ends, so a mean since the
+last call would lag by half a step there. `sample()` therefore keeps the step end's own rates when the implicit step
+may pass samples (`s.implicitDt > kSample`), bit for bit as before (pm (d)), and takes period means otherwise. The
+implicit worker takes its own period means from the composite's integrals, which hold every rate `sample()` reports.
