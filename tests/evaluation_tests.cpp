@@ -16,9 +16,9 @@ using namespace crucible;
 
 namespace {
 int failures = 0;
-void check(const char* name, double value, double bar) {
+void check(const char* name, double value, double bar, const char* tag = "E2") {
   const bool ok = value <= bar;  // NaN fails
-  std::printf("%s E2 %-66s %.3e (bar %.0e)\n", ok ? "PASS" : "FAIL", name, value, bar);
+  std::printf("%s %-3s %-66s %.3e (bar %.0e)\n", ok ? "PASS" : "FAIL", tag, name, value, bar);
   if (!ok) ++failures;
 }
 // The larger of two, NaN if either is (std::max would drop a NaN in its second argument).
@@ -54,6 +54,7 @@ int main() {
   std::mt19937_64 rng(20261129);
   auto u = [&](double a, double b) { return std::uniform_real_distribution<double>(a, b)(rng); };
   double kinetic = 0, jet = 0, residual = 0, energy = 0, mass = 0, thrust = 0, same = 0, lowest = 0;
+  double massB = 0, thrustB = 0;  // E2b (registered after E2's first run): the reference on the records' own periods
   for (int set = 0; set < 200; ++set) {
     evaluation::Setup setup;
     setup.medium = &medium;
@@ -68,9 +69,12 @@ int main() {
     const int samples = std::min(50, 1 + static_cast<int>(u(0, 50)));
     std::vector<evaluation::Record> window;
     double massIntegral = 0, thrustIntegral = 0, energyIntegral = 0;
+    double massRecorded = 0, thrustRecorded = 0, previous = start.time;
     for (int k = 0; k < samples; ++k) {
       const double period = u(1e-6, 2e-5);
       totals.time += period;
+      const double recorded = totals.time - previous;  // the period as the evaluation takes it
+      previous = totals.time;
       totals.outletMass += u(0, 1) * period;
       totals.inletEnergy += u(0, 1e7) * period;
       totals.outletEnergy += u(0, 1e7) * period;
@@ -91,6 +95,8 @@ int main() {
         g.turbulentEnthalpy = u(0, 1e5);
         massIntegral += period * g.massFlow;
         thrustIntegral += period * (g.massFlow * g.axialVelocity + g.pressureForce);
+        massRecorded += recorded * g.massFlow;
+        thrustRecorded += recorded * (g.massFlow * g.axialVelocity + g.pressureForce);
         energyIntegral += period * g.massFlow *
                           (g.enthalpy + g.turbulentEnthalpy + 0.5 * (g.axialVelocity * g.axialVelocity + g.transverseSpeed * g.transverseSpeed));
         r.rings.push_back(g);
@@ -127,6 +133,9 @@ int main() {
     mass = worse(mass, std::fabs(l.massFlow / ((massIntegral + liquidOut) / span) - 1));
     thrust = worse(thrust, std::fabs(l.thrust - (thrustIntegral + liquidOut * ul) / span) /
                                   (std::fabs(thrustIntegral / span) + liquidOut * ul / span + 1));
+    massB = worse(massB, std::fabs(l.massFlow / ((massRecorded + liquidOut) / span) - 1));
+    thrustB = worse(thrustB, std::fabs(l.thrust - (thrustRecorded + liquidOut * ul) / span) /
+                                 (std::fabs(thrustRecorded / span) + liquidOut * ul / span + 1));
     lowest = -worse(worse(-lowest, -l.nonUniform / l.kineticPower), -l.transverse / l.kineticPower);
 
     // A window of identical samples gives the ledger of one sample.
@@ -152,6 +161,8 @@ int main() {
   check("totalEnergyFlow against the rings' weighted total energy plus the liquid's", energy, 1e-12);
   check("mass flow against the time mean of the samples' sums plus the liquid", mass, 1e-12);
   check("thrust against the time mean of the samples' sums plus the liquid", thrust, 1e-12);
+  check("mass flow, the reference on the records' own periods", massB, 1e-12, "E2b");
+  check("thrust, the reference on the records' own periods", thrustB, 1e-12, "E2b");
   check("identical samples against one sample, every line", same, 1e-12);
   check("lowest non-uniform or transverse, of the kinetic power (minus)", -lowest, 1e-12);
   std::printf("%d failed\n", failures);
