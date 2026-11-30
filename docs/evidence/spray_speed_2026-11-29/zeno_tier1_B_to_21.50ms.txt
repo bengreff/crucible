@@ -1,0 +1,63 @@
+  ring 1: V_L 6.0508 m/s, V_H2 176.917 m/s, J 2.680, (V_g - V_L) / (V_L MR) 5.028
+  ring 2: V_L 6.0508 m/s, V_H2 176.917 m/s, J 2.680, (V_g - V_L) / (V_L MR) 5.028
+  ring 3: V_L 6.0508 m/s, V_H2 176.917 m/s, J 2.680, (V_g - V_L) / (V_L MR) 5.028
+  ring 4: V_L 6.0508 m/s, V_H2 176.917 m/s, J 2.680, (V_g - V_L) / (V_L MR) 5.028
+  ring 5: V_L 6.0508 m/s, V_H2 176.917 m/s, J 2.680, (V_g - V_L) / (V_L MR) 5.028
+  ring 6: V_L 6.0508 m/s, V_H2 176.917 m/s, J 2.680, (V_g - V_L) / (V_L MR) 5.028
+  ring 7: V_L 6.0508 m/s, V_H2 176.917 m/s, J 2.680, (V_g - V_L) / (V_L MR) 5.028
+  ring 8: V_L 6.0508 m/s, V_H2 176.917 m/s, J 2.680, (V_g - V_L) / (V_L MR) 5.028
+  transpired: 2.0016 m/s; viscosity ratios from I 0.05: slots 137.2 to 2523 (L = 0.070 D_h, 0.0465 to 0.8546 mm), porous 525 (L = p, 15.7144 mm)
+  q 3.2073 (D30 / D-bar 0.455000), SMD / D-bar 0.8511; D-bar / D_L 0.1483: SMD 447.0 um central, 262.9 um low (curve / 1.7), 581.0 um high (curve x 1.3)
+  core length: LOX at 101.17 K: mu_l 0.0001484 Pa s, sigma 0.01045 N/m; Oh 0.0007409, M = J 2.680; Porcheron 6.84 mm (1.933 d_L, used), Lasheras-Hopfinger 12.97 mm (3.665 d_L)
+  supply         [inner, outer] mm        true mm2   rings  mesh mm2   A_mesh/A_true  J_mesh/J
+  porous 0     [   0.000,    3.677]      42.47      0       0.00     0.0000   -
+  H2 in 1      [   3.677,    9.781]     258.10      1     208.36     0.8073   1.5344
+  H2 out 1     [  15.106,   17.617]     258.10      0       0.00     0.0000   -
+  porous 1     [  17.617,   24.842]     963.83      1    1041.79     1.0809   0.8559
+  H2 in 2      [  24.842,   26.444]     258.10      0       0.00     0.0000   -
+  H2 out 2     [  29.872,   31.217]     258.10      0       0.00     0.0000   -
+  porous 2     [  31.217,   41.448]    2335.65      1    1875.23     0.8029   1.5513
+  H2 in 3      [  41.448,   42.428]     258.10      0       0.00     0.0000   -
+  H2 out 3     [  45.317,   46.215]     258.10      0       0.00     0.0000   -
+  porous 3     [  46.215,   57.560]    3698.67      1    2708.67     0.7323   1.8646
+  H2 in 4      [  57.560,   58.269]     258.10      0       0.00     0.0000   -
+  H2 out 4     [  60.905,   61.576]     258.10      1    3125.38    12.1093   0.0068
+  porous 4     [  61.576,   73.501]    5060.62      1    3542.10     0.6999   2.0412
+  H2 in 5      [  73.501,   74.058]     258.10      0       0.00     0.0000   -
+  H2 out 5     [  76.545,   77.080]     258.10      0       0.00     0.0000   -
+  porous 5     [  77.080,   89.362]    6422.30      2    8334.36     1.2977   0.5938
+  H2 in 6      [  89.362,   89.821]     258.10      0       0.00     0.0000   -
+  H2 out 6     [  92.211,   92.656]     258.10      0       0.00     0.0000   -
+  porous 6     [  92.656,  105.179]    7783.87      2   10001.23     1.2849   0.6057
+  H2 in 7      [ 105.179,  105.569]     258.10      0       0.00     0.0000   -
+  H2 out 7     [ 107.891,  108.271]     258.10      0       0.00     0.0000   -
+  porous 7     [ 108.271,  120.970]    9145.39      2   11668.10     1.2758   0.6143
+  H2 in 8      [ 120.970,  121.309]     258.10      0       0.00     0.0000   -
+  H2 out 8     [ 123.580,  123.912]     258.10      0       0.00     0.0000   -
+  porous 8     [ 123.912,  130.302]    5103.05      1    6459.13     1.2657   0.6242
+  merged band    [inner, outer] mm      slots mm2   cup mm2   rings  mesh mm2   J_mesh/J
+  ring 1       [   3.677,   17.617]     516.19    932.50      2     833.44   0.3836
+  ring 2       [  24.842,   31.217]     516.19   1122.65      1    1458.51   0.1253
+  ring 3       [  41.448,   46.215]     516.19   1312.79      1    2291.95   0.0507
+  ring 4       [  57.560,   61.576]     516.19   1502.93      1    3125.38   0.0273
+  ring 5       [  73.501,   77.080]     516.19   1693.08      0       0.00   -
+  ring 6       [  89.362,   92.656]     516.19   1883.22      0       0.00   -
+  ring 7       [ 105.179,  108.271]     516.19   2073.36      0       0.00   -
+  ring 8       [ 120.970,  123.912]     516.19   2263.51      0       0.00   -
+restart: from /dev/shm/n29_spray/case/ck.ckpt
+restart: t 21.18 ms, 2118 samples, 4750 base steps, 45210 parcels
+--- t 21.500 ms  [DEVELOPMENT (protocol §6): not the reported case]
+  F_vac 17386.5 N, Isp_vac 106.083 s (chamber flow) and 105.865 s (engine-inlet flow); outlet 4.3424 kg/s
+  p0 756459 Pa, face pressure 760154 Pa, c* 2154.11 m/s; hot-gas wall -535601 W, face -99.9879 W (gas to wall)
+  liquid 0.0075153 kg in 57571 parcels; within 6.84 mm of the face: T_max 230.9 K, 10111 parcels in 8 finest cells (1263.88 per cell)
+  implicit: 282 steps, 1.44 inner iterations per step (most 3), 0 unconverged (redone), 0 rejected (0 on the time error); the last: 2 iterations, defect 7.666e-06 from 1.758e-04, turbulence 3.185e-05, time error 1.554e-04, step 1.208e-06 s; explicit stable step 1.887e-07 s
+  budgets: (a) gas 5.08e-15, (b) liquid 1.52e-13, (c) whole system 5.84e-15 (limit 1e-11)
+  Table B, table / all updates: level 0: chamber 4452 / 644096, convergent 33557 / 2012800, divergent 42 / 9339392
+  chemistry skipped / integrated (ReactingFlow::setChemistrySkip): level 0: 10305653 / 1652584 (131181 cold since this process started)
+  fallback level 0: 512766 CVODES updates, 25.693 thread-s in CVODES; react() wall 26.155 s
+  exchange bound: smallest 1.11e-06 s since the last line; 773 base steps shortened by it so far; 851 flashes so far, 1.032e-06 kg flashed
+  state written: i10s_DEVELOPMENT_end_amr.bin and _spray.bin (for reading out; a restart is CRUCIBLE_CHECKPOINT's file)
+end [DEVELOPMENT (protocol §6): not the reported case]: 2150 samples, the grid to 4.34e-16 s; face area to 0 at worst; 0 non-finite values; 7 samples with p0 or c* undefined (no forward flux); worst budgets (a) 1.16e-13, (b) 1.52e-13, (c) 1.16e-13; 773 base steps shortened by the exchange bound; 851 flashes, 1.032e-06 kg flashed
+real 277.06
+exit 0
+end 2026-11-29 22:22:57, load 3.19

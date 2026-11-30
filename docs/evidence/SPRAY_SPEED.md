@@ -177,3 +177,10 @@ Built at 22:05 on the old disk. A and B differ in `core/spray.cpp` alone; both c
 - **Every other check line printed by A is the same on B** (`zeno_spray_tests_AB.diff`: 0 lines differ; A's log stops in F3).
   On B the only failures are the known S0(b) 1,245 J/kg, KH-RT's mass 1.044e-12 and the AMR spray's dt 1.087e-12.
   spray_transfer, face_inlet and chemistry_skip pass. Tier 1's selftest: 0 checks failed.
+- **Tier 1 from i10s's 21.18 ms checkpoint, B: PASS** (on the RAM disk; `zeno_tier1_B_to_21.50ms.txt`). It passes
+  21.19126 ms, where A stalls, and reaches **21.50 ms** in 282 implicit steps and 277 s of wall (one thread, a busy machine).
+  There is no throw, and budget (b) is 1.52e-13 at the 21.50 ms line (limit 1e-11). At 21.50 ms: 57,571 parcels, 0.00752 kg
+  of liquid.
+- Reported: the 21.19 ms row, A against B, differs at about 1e-9 relative (p0 667,816.47606 against 667,816.47651 Pa;
+  liquid 6.0597762e-3 against 6.0597761e-3 kg). So some retake below a quarter came before 21.19 ms (the probe counted 168
+  retakes in those steps).
