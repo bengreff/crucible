@@ -39,6 +39,7 @@ void check(bool ok, const char* what, double value, double limit) {
 }
 
 constexpr double kRtol = 1e-6, kAtol = 1e-12, kMultiple = 100;
+double gTighten = 1;  // --tighten f: route R at rtol / f, atol / f in R1 to R4 (reported only; the bars stay at kRtol, kAtol)
 constexpr double p0 = 101325;
 
 std::size_t index(const Medium& medium, const char* s) {
@@ -94,7 +95,7 @@ struct Integrators {
   thermo::StiffIntegrator stiff;
   thermo::ReactionStep ref, work;
   explicit Integrators(thermo::ReactionSource& s)
-      : source(s), stiff(s, kRtol, kAtol), ref(s, 1e-10, 1e-20), work(s, kRtol, kAtol) {}
+      : source(s), stiff(s, kRtol / gTighten, kAtol / gTighten), ref(s, 1e-10, 1e-20), work(s, kRtol, kAtol) {}
 };
 
 void compare(Integrators& in, double rho, const std::vector<double>& z0, double dt, Tally& t, const char* label) {
@@ -388,6 +389,11 @@ int main(int argc, char** argv) {
     if (argc > 1 && std::string(argv[1]) == "--diagnose") {
       diagnose(CRUCIBLE_SOURCE_DIR "/tools/mechanisms/h2o2_highT.yaml");
       return 0;
+    }
+    if (argc > 2 && std::string(argv[1]) == "--tighten") {
+      gTighten = std::stod(argv[2]);
+      std::printf("route R at rtol %.1e, atol %.1e (--tighten %g; reported only)\n", kRtol / gTighten, kAtol / gTighten, gTighten);
+      argv += 2, argc -= 2;
     }
     coefficients();
     const std::string tier1 = CRUCIBLE_SOURCE_DIR "/tools/mechanisms/h2o2_highT.yaml";
