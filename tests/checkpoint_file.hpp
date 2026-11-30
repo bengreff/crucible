@@ -159,9 +159,11 @@ private:
   // 2 (29 November 2026): Flow's implicit BDF2 history and tier 1's interpolant ends (IMPLICIT_TIER1.md, item 3);
   // 3 (the same night, part 2): the increment before the last and its step, for the second-order first iterate; also
   // the first version to carry tier 1's previous composite (runfail's period means, 4a4406a) and the energy flows'
-  // integrals, which changed the layout at version 2 without a bump.
+  // integrals, which changed the layout at version 2 without a bump;
+  // 4 (the same night, part 3): tier 1's passing samples' books (the last three sampled step ends' booked integrals and
+  // the spray's part of F_vac) and the last emitted sample's, for their period means (IMPLICIT_TIER1.md part 3).
   // An older file is refused by name.
-  static constexpr std::uint64_t kVersion = 3;
+  static constexpr std::uint64_t kVersion = 4;
   std::string stem_, restart_, signature_;
   double every_{1800};
   long everySteps_{0}, killAt_{0}, written_{0};
