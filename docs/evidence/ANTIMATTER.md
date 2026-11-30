@@ -205,7 +205,7 @@ D1's 1,000 pions (21.59 MeV, Bethe loss 49.26 MeV/m at 100 kg/m^3, declared air 
 
 **B1 (a measurement, no bar).** The fitted coils reproduce the profile to 6.8e-4 of 12 T over [0.2, 3.6] m. Outside it they have fringes: 11.99 T at z = 0, 13.14 T at z = -0.5 m behind the annihilation point (the fit's free region rises behind the peak), 0.019 T at the exit and -1.05 T at 4.5 m beyond it. On the same 4,000 draws, eta_n is 0.19881 in the fitted field against 0.19889 in the idealized one, a difference of -0.00008. Read with care: the central entry's control volume starts at z = 0 with the back face open, so a pion crossing z = 0 backward is booked as escaped before it can meet the field behind. B1 therefore tests the field's shape and fringe inside the nozzle and at the exit, and finds them negligible, but not a mirror behind the annihilation point. That would need the control volume extended behind z = 0, which is a change of the declared case, not of the field.
 
-## 11. The mirror rows: the fitted coils' own field behind the annihilation point (registered 29 November 2026, 23:15 CST; worker "compare")
+## 11. The mirror rows: the fitted coils' own field behind the annihilation point (registered 29 November 2026, committed in 64a9fa1 at 23:10 CST, first written here as 23:15 by mistake; worker "compare")
 
 Written before the code that runs these rows exists, and before any of them is run. The paper (Keane and Zhang, arXiv:1205.2281) has not been opened by this worker, and none of its result values has been looked up or read in any summary. Nothing in this section uses a value from it beyond section 5's brief.
 
