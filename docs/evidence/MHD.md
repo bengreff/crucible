@@ -342,3 +342,17 @@ docs/evidence/mhd_integration/flow_expose.patch applied to main at 4808504 (runf
 | I2, D2(b) on B | 1.73e-2 and 1.71, unchanged | as registered | FAIL, as before |
 
 So the gas step's explicit path is unchanged bit for bit on these five cases, the core suite's output is unchanged line for line, and the gas step and the MHD step now run one reconstruction. Of section 10's table, steps 1, 2 (the admissibility and normalisation; refresh's other energy is not yet shared), 4 (the species rule, through step 1), 5 (inlet and outlet public, not yet called by the MHD step) and 6 (BoundaryRates public, not yet used by it) are done; 3 (the face-flux policy), 7 and 8 remain.
+
+## 20. Dual energy for low beta (registered before the code, 29 November about 23:20 CST)
+
+Every magnetized low-beta failure tonight is a stage that is not admissible: C's first, stronger loop (about 2.7 T against 1e5 Pa) and the pulsed driver's front in a tenuous magnetized background (section 18). The spike found the same and fixed three of four such runs with a dual energy (docs/parked/MHD_SPIKE.md case 6). Its form, ported:
+
+- **The auxiliary variable.** Per cell rho s with s = p / rho^gamma (an entropy function), carried as its own conserved field with stages like the partial densities, advected with the mass flux at the upwind face's s = p / rho^gamma of the reconstructed face state, and given the Joule heating's share (gamma - 1) eta_m J^2 / rho^(gamma - 1). It needs one gamma for the whole medium, so it is offered only when every species is a constant-cp species of the same gamma (checked at construction; otherwise refused by name). Option `MhdDefinition::dualEnergy` (default off), threshold 1e-3 (the spike's).
+- **Pressure recovery.** Where the thermal energy from E is at most 1e-3 of E's own value (or below the floor), the pressure is taken from rho s instead, and the stage is admissible if rho s is positive.
+- **Synchronisation, booked.** After each accepted step, where E is reliable rho s is reset from it; elsewhere E is reset from rho s and the change is summed as the sync energy, a named line in the energy budget (Measurements' energy balance includes it, and it is reported), never hidden in the residual.
+
+Checks:
+- **DE1, off is unchanged.** With the option off, A and A2 bit for bit and the FD digests (Flow is untouched).
+- **DE2, on and unused is unchanged.** With the option on, Sod (A's case, no field, E reliable everywhere) is still bit for bit against Flow: the sync resets only rho s there.
+- **DE3, the strong loop.** C's case with the first loop amplitude (2e-4 T m^2), dual energy on: it advances 2,000 steps (it could not advance one without); the largest divergence at most 1e-13; mass and axial momentum balances at most 1e-12, the energy balance with the sync energy booked at most 1e-12; the sync energy and the share of cells on the entropy branch reported.
+- **DE4, the pulsed driver** with the 0.1 T coil and the 1e-6 kg/m^3 background, dual energy on: reported, not judged (how far it runs, the sync energy, the budgets).
