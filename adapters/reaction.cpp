@@ -7,6 +7,8 @@
 
 #include "adapters/thermo.hpp"
 #include "cantera/core.h"
+#include "cantera/kinetics/Arrhenius.h"
+#include "cantera/kinetics/Reaction.h"
 #include "cantera/thermo/MultiSpeciesThermo.h"
 #include "cantera/thermo/speciesThermoTypes.h"
 #include "cantera/ext/cvodes/cvodes.h"
@@ -61,6 +63,85 @@ std::vector<ReactionSource::ReactionSpecies> ReactionSource::reactionSpecies() c
     }
     out[i].reversible = kinetics.reaction(i)->reversible;
   }
+  return out;
+}
+
+ReactionSource::PairReactions ReactionSource::pairReactions(const std::string& molecule, const std::string& atom) const {
+  PairReactions out;
+  auto& kinetics = *impl_->kinetics;
+  auto& gas = *impl_->gas;
+  out.referencePressure = gas.refPressure();
+  const std::size_t ns = nSpecies(), m = gas.speciesIndex(molecule), a = gas.speciesIndex(atom);
+  if (m == Cantera::npos || a == Cantera::npos) {
+    out.why = "the mechanism has no " + molecule + " or no " + atom;
+    return out;
+  }
+  std::vector<bool> reactive(ns, false);
+  for (std::size_t i = 0; i < kinetics.nReactions(); ++i)
+    for (std::size_t k = 0; k < ns; ++k)
+      if (kinetics.productStoichCoeff(k, i) != kinetics.reactantStoichCoeff(k, i)) reactive[k] = true;
+  auto inPair = [&](std::size_t k) { return k == m || k == a || !reactive[k]; };
+  for (std::size_t i = 0; i < kinetics.nReactions(); ++i) {
+    const auto r = kinetics.reaction(i);
+    bool forward = true, reverse = r->reversible;
+    for (std::size_t k = 0; k < ns; ++k) {
+      if (kinetics.reactantStoichCoeff(k, i) != 0 && !inPair(k)) forward = false;
+      if (kinetics.productStoichCoeff(k, i) != 0 && !inPair(k)) reverse = false;
+    }
+    if (!forward && !reverse) continue;  // needs a species the pair's cells do not hold: its rate is zero there
+    const std::string equation = r->equation();
+    auto refuse = [&](const std::string& what) {
+      out.ok = false;
+      out.why = "reaction " + std::to_string(i) + " (" + equation + "): " + what;
+      out.reactions.clear();
+      return out;
+    };
+    for (std::size_t k = 0; k < ns; ++k) {
+      const double nu = kinetics.productStoichCoeff(k, i) - kinetics.reactantStoichCoeff(k, i);
+      if (nu != (k == a ? -2.0 : k == m ? 1.0 : 0.0)) return refuse("not 2 " + atom + " + M <=> " + molecule + " + M as written");
+    }
+    if (!r->reversible) return refuse("irreversible");
+    PairReaction p;
+    p.equation = equation;
+    // The spectators: the reactants but the two atoms.
+    std::size_t spectator = ns;
+    double spectators = 0;
+    for (std::size_t k = 0; k < ns; ++k) {
+      const double s = kinetics.reactantStoichCoeff(k, i) - (k == a ? 2.0 : 0.0);
+      if (s < 0) return refuse("fewer than 2 atoms as reactants");
+      if (s > 0) spectator = k, spectators += s;
+    }
+    if (r->usesThirdBody()) {
+      const auto body = r->thirdBody();
+      // An explicit collider (H + O2 + N2 style) may be among the reactants; the generic M is not.
+      if (spectators != 0 && !(body->name() != "M" && spectators == 1 && speciesName(spectator) == body->name()))
+        return refuse("a third body with other spectators");
+      p.efficiency.resize(ns);
+      bool any = false;
+      for (std::size_t k = 0; k < ns; ++k) {
+        p.efficiency[k] = body->efficiency(speciesName(k));
+        if (p.efficiency[k] != 0 && inPair(k)) any = true;
+      }
+      // A collider only species the pair's cells cannot hold (2 H + H2O <=> H2 + H2O, which Cantera takes as a
+      // three-body reaction with H2O the collider): its rate is zero there.
+      if (!any) continue;
+    } else if (spectators == 1) {
+      p.efficiency.assign(ns, 0.0);
+      p.efficiency[spectator] = 1;
+    } else if (spectators == 0) {
+      p.unit = true;
+    } else {
+      return refuse("more than one spectator");
+    }
+    const auto rate = std::dynamic_pointer_cast<Cantera::ArrheniusRate>(r->rate());
+    if (!rate || r->rate()->type() != "Arrhenius") return refuse("not an Arrhenius rate");
+    p.a = rate->preExponentialFactor();
+    p.b = rate->temperatureExponent();
+    p.ea = rate->activationEnergy();
+    out.reactions.push_back(std::move(p));
+  }
+  out.ok = !out.reactions.empty();
+  if (!out.ok) out.why = "no reaction of 2 " + atom + " + M <=> " + molecule + " + M";
   return out;
 }
 

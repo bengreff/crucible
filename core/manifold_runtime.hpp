@@ -96,4 +96,44 @@ class ManifoldRuntime {
   std::vector<double> baseU_[2];       // each branch's base u, decreasing from 1 to 0
 };
 
+// Route P (docs/evidence/TABLE_ALL.md, "Route P"): a cell whose species are a molecule X2, its atom X and inert
+// species, where the only chemistry is 2X + M_r <=> X2 + M_r. With x = [X] and A = 2[X2] + [X] (conserved),
+// dx/dt = -2 G (x^2 - [X2] / K_c), G = sum_r k_r(T) M_r; over a sub-step with G, K_c and T frozen this is a Riccati
+// equation solved exactly, and each sub-step is a predictor (at its start) and a corrector (at the predicted
+// midpoint), T from the fixed internal energy after each. No Cantera here: the caller passes the mechanism's rates;
+// K_c comes from the medium's NASA-7 data and the reference pressure.
+class PairRuntime {
+ public:
+  struct Reaction {
+    double a{}, b{}, ea{};           // the recombination's k = a T^b exp(-ea / (R T)), SI with kmol; ea [J/kmol]
+    bool unit{};                     // M_r = 1
+    std::vector<double> efficiency;  // M_r = sum_k efficiency_k [k], per medium species
+  };
+  PairRuntime(const Medium& medium, std::size_t molecule, std::size_t atom, std::vector<Reaction> reactions,
+              double referencePressure);
+  // The temperatures the route takes: at least 200 K and the two species' tLow, at most their tHigh.
+  [[nodiscard]] double lowTemperature() const { return tLo_; }
+  [[nodiscard]] double highTemperature() const { return tHi_; }
+  [[nodiscard]] std::size_t molecule() const { return m_; }
+  [[nodiscard]] std::size_t atom() const { return a_; }
+  // ln K_c [m^3/kmol] of 2X <=> X2 at T.
+  [[nodiscard]] double lnKc(double t) const;
+  struct Result {
+    bool ok{};       // false: the sub-step cap or the temperature range was left; y is untouched
+    long substeps{};
+    double t{};      // the end temperature
+  };
+  static constexpr long kSubstepCap = 100000;
+  static constexpr double kSubstepT = 2e-5;  // a sub-step's largest T change, relative
+  // Advances the cell over dt at fixed internal energy e [J/kg] and density: t is its temperature, y every medium
+  // species' Y (only X2 and X change).
+  Result advance(double e, double rho, double t, double* y, double dt) const;
+
+ private:
+  const Medium& medium_;
+  std::size_t m_, a_;
+  std::vector<Reaction> reactions_;
+  double pRef_, tLo_, tHi_;
+};
+
 }  // namespace crucible

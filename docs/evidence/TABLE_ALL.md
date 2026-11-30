@@ -107,3 +107,43 @@ One reaction substep of 1e-6 s with the routes on and one with them off, each on
 ## 4. Results
 
 (Filled in as measured, below this line; the sections above are not edited after this commit.)
+
+**Direction from Ben, 22:00 (through the lead):** no benchmarking tonight, because the machines are busy. Counts are reported, not wall shares. Gate runs go one at a time at no more than 2 threads, and builds at -j 4. P3(d) is left as a script, unlaunched (`docs/evidence/night_2026-11-29/tables_p3d_wall.sh`). Section 1's wall shares stand as measured under load. They are not a pace.
+
+**The 1-level before-run a1** (as a0, `CRUCIBLE_T1_LEVELS=1`; measured): the same two classes and no other.
+- Level 0: CVODES 1,233,578 updates. 650,164 are "no H or O" (T 300 to 369 K); 583,414 are f_H 1 (200 to 1,858 K, Y_H at most 1.4e-12).
+- Level 1: 3,621,561. 782,960 are "no H or O" (300 to 412 K); 2,838,601 are f_H 1 (200 to 2,345 K, Y_H at most 8.9e-12).
+
+### Run 1 of `chemistry_pair` (22:06 CST, backhouse; `tests/chemistry_pair_tests.cpp` as first built)
+
+h2o2.yaml only. The run stopped in the O2/O samples on "Temperature iteration did not converge", thrown by the medium's inversion inside route P.
+
+| Gate | Result | Verdict |
+|---|---|---|
+| I1(a), the counts | route I 32, route P 16, skipped 16, integrated 0; off: 16 and 48 | pass |
+| I1(b), columns 0-7 bit for bit | identical | pass |
+| P2(e), columns 8-11 | 2.3e-30 of the density (bar 1e-14) | pass |
+| P1, H2/H | 3 reactions found: the 2 expected, printed by Cantera as `2 H + M <=> H2 + M` and `2 H + H2 <=> H2 + H2`, and `2 H + H2O <=> H2 + H2O` | FAIL as worded |
+| P1, O2/O | `2 O + M <=> O2 + M` | pass |
+| P2(a), H2/H | 306 times the bar, at Y_H2 (1,600 K, rho 1, no N2, Y_H 1e-15, dt 1e-3 s) | FAIL |
+| P2(b), H2/H | 56 times the bar | FAIL |
+| P2(c), H2/H | inert species unmoved; atoms to 4.4e-16 | pass |
+| P2(d), H2/H | 11 of 1,800 samples not taken (cap or range); 9.4 million sub-steps, most 87,112 in one sample | FAIL |
+| Reported: tier 1's own CVODES (rtol 1e-6, atol 1e-12) on the same bars | **7,783** times (a) and **33** times (b) | |
+
+**The causes, as far as run 1 shows them:**
+- **P1.** Cantera 3.2 reads `2 H + H2O <=> H2 + H2O` as a three-body reaction whose collider is H2O alone, so H2O is not among its stoichiometric reactants. Its rate is k [H]² [H2O], zero in any cell route P takes. The extraction now drops a three-body reaction whose colliders are all species route P's cells cannot hold. The expected list in the test takes Cantera's printed form `2 H + H2 <=> H2 + H2`.
+- **P2(a).** The worst sample is Y_H2, not Y_H. The bar scales X2's error by Y_X (here about 1e-6, so the bar is about 1e-12), but the reference itself carries Y_H2 ≈ 1 only to its rtol 1e-10. A bar on X2 at 1e-12 absolute is below the reference's own resolution. In route P, X2's change is exactly minus X's (P2(c)), so X carries the comparison.
+- **P2(b) and (d).** The predictor-corrector is second order. At the 1e-4 T sub-step limit, its error in the largest dissociations is about 3e-5 of their change (derived: (1e-4 × d ln K_c/d ln T ≈ 52)² over the change). The sub-step's halving and doubling also wasted trials. The temperature inversion threw where a predictor at frozen T overshot into a composition the energy cannot carry.
+- **The registration's premise was wrong.** It took tier 1's CVODES at rtol 1e-6 to be within about 1e-6 of a tight reference. Measured, tier 1's CVODES misses (a) by 7,783 times and (b) by 33 times on these samples. A route held to (a) and (b) as written would have to beat the integrator it replaces by those factors.
+
+**Changes after run 1 (engineering, no bar touched):**
+- PairRuntime's sub-step limit is now 2e-5 T (was 1e-4), with the step's growth and cut set from the limits' ratio, and a failed inversion rejects the sub-step instead of throwing.
+- `pairReactions` drops a collider-only reaction whose rate is zero in the pair's cells.
+- The test prints P2(b)'s worst sample and the samples not taken.
+
+**P2', amended bars, stated before run 2 (22:10 CST).** P2 as registered stays on record, judged as written in every run. P2' is judged beside it.
+- **(a')** For X: |Y_X,route − Y_X,ref| ≤ max(1e-6 max(Y_X,ref, Y_X,start) + 1e-16, |Y_X,tier1 − Y_X,ref|) at every sample. That is P2(a)'s bar or tier 1's own error at that sample, whichever is larger. X2 then follows from (c).
+- **(b')** |T_route − T_ref| ≤ max(1e-6 T_ref, |T_tier1 − T_ref|) at every sample.
+- (c), (d) and (e) unchanged.
+- *Why:* route P replaces tier 1's CVODES. Its bar is "no worse than that integrator, or within P2's bar", sample by sample.

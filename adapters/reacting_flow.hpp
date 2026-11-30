@@ -91,6 +91,12 @@ class ReactingFlow {
     // ([y * kHOnlyTBins + t]). Not checkpointed: counted since this process started.
     std::array<Fallback, kFallbackReasons> fallback{};
     std::array<long, kHOnlyYBins * kHOnlyTBins> hOnly{};
+    // setPairRoutes (TABLE_ALL.md): updates taken by route I, by route P for H2/H and O2/O with their sub-steps and
+    // thread time [s], and route P's cells sent on to CVODES (its sub-step cap or temperature range). Not
+    // checkpointed: counted since this process started.
+    long routeInert = 0, routePairCap = 0;
+    std::array<long, 2> routePair{}, routePairSubsteps{};
+    double routePairSeconds = 0;
   };
   static const char* fallbackReasonName(std::size_t reason);
   // The fallback tally as text lines, each starting with indent; level names the AMR level.
@@ -151,6 +157,14 @@ class ReactingFlow {
   // barrier are nil, and the barrierless recombinations have only the radicals' traces to act on.
   static constexpr double kSkipTemperature = 500, kAtomTrace = 1e-14, kColdLimit = 200;
   void setChemistrySkip(bool on) { skip_ = on; }
+  // Routes I and P (docs/evidence/TABLE_ALL.md, section 2), off unless set: with FiniteRate and no PaSR closure, a
+  // cell the skip and the cold limit leave to CVODES is first taken by route I if its clipped composition holds no
+  // reactive species (set to that composition, exactly what CVODES gives back there), else by route P if it holds
+  // only H2 and H, or only O2 and O, besides inert species, within PairRuntime's temperatures: 2X + M <=> X2 + M
+  // integrated in closed form from the mechanism's own rates (ReactionSource::pairReactions). A pair whose reactions
+  // do not fit the form keeps CVODES; pairNote() says which and why.
+  void setPairRoutes(bool on);
+  const std::string& pairNote() const { return pairNote_; }
   void setColdLimit(double t) { coldLimit_ = t; }
   // A liquid spray (core/spray.hpp) inside the shared step: it moves after the flow step with the
   // same dt, before the second reaction half (docs/evidence/SPRAY.md, Coupling). Null: none.
@@ -187,6 +201,9 @@ class ReactingFlow {
   bool skip_ = true;
   double coldLimit_ = 0;
   std::size_t hIndex_ = 0;  // the H atom's medium index (the species count if none), for the fallback tally
+  bool routes_ = false;
+  std::array<std::unique_ptr<PairRuntime>, 2> pair_;  // route P: H2/H, O2/O (null: CVODES)
+  std::string pairNote_;
   void reactTable();
   template <class Self, class Io> static void checkpoint(Self& self, Io& io);
 };

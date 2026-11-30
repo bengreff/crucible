@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <limits>
 #include <stdexcept>
 #include <string>
 
@@ -392,6 +393,120 @@ ManifoldRuntime::Placement ManifoldRuntime::advance(double e, double rho, double
   r.tau = b == 0 ? 1 - u : 1 + u;
   bl.y(b, u, work.yb);
   for (std::size_t k = 0; k < reacting_.size(); ++k) y[reacting_[k]] = work.yb[k];
+  return r;
+}
+
+namespace {
+// g / (R T) of a species from the medium's NASA-7 data (tLow to tHigh: its low and high ranges).
+double gibbsOverRT(const Species& s, double t) {
+  const auto& a = t < s.tMid ? s.low : s.high;
+  const double h = a[0] + t * (a[1] / 2 + t * (a[2] / 3 + t * (a[3] / 4 + t * a[4] / 5))) + a[5] / t;
+  const double sr = a[0] * std::log(t) + t * (a[1] + t * (a[2] / 2 + t * (a[3] / 3 + t * a[4] / 4))) + a[6];
+  return h - sr;
+}
+constexpr std::size_t kPairReactionsMax = 8;
+}  // namespace
+
+PairRuntime::PairRuntime(const Medium& medium, std::size_t molecule, std::size_t atom, std::vector<Reaction> reactions,
+                         double referencePressure)
+    : medium_(medium), m_(molecule), a_(atom), reactions_(std::move(reactions)), pRef_(referencePressure) {
+  const auto& sp = medium_.species();
+  if (m_ >= sp.size() || a_ >= sp.size() || m_ == a_) throw std::invalid_argument("Route P: the pair's species.");
+  if (std::fabs(sp[m_].molarMass - 2 * sp[a_].molarMass) > 1e-12 * sp[m_].molarMass)
+    throw std::invalid_argument("Route P: the molecule is not two atoms.");
+  if (reactions_.empty() || reactions_.size() > kPairReactionsMax) throw std::invalid_argument("Route P: 1 to 8 reactions.");
+  for (const auto& r : reactions_)
+    if (!r.unit && r.efficiency.size() != sp.size()) throw std::invalid_argument("Route P: one efficiency per species.");
+  if (!(pRef_ > 0)) throw std::invalid_argument("Route P: the reference pressure.");
+  tLo_ = std::max({200.0, sp[m_].tLow, sp[a_].tLow});
+  tHi_ = std::min(sp[m_].tHigh, sp[a_].tHigh);
+}
+
+double PairRuntime::lnKc(double t) const {
+  const auto& sp = medium_.species();
+  return -(gibbsOverRT(sp[m_], t) - 2 * gibbsOverRT(sp[a_], t)) + std::log(Medium::universalGasConstant * t / pRef_);
+}
+
+PairRuntime::Result PairRuntime::advance(double e, double rho, double t, double* y, double dt) const {
+  Result r;
+  if (!(t >= tLo_ && t <= tHi_)) return r;
+  const auto& sp = medium_.species();
+  const double wm = sp[m_].molarMass, wa = sp[a_].molarMass;
+  const double y0m = y[m_], y0a = y[a_];
+  double x = rho * y0a / wa;                    // [X], kmol/m^3
+  const double atoms = 2 * rho * y0m / wm + x;  // A = 2 [X2] + [X]
+  // Each reaction's collider sum over the species other than X and X2 (fixed over the step).
+  std::array<double, kPairReactionsMax> inert{};
+  for (std::size_t q = 0; q < reactions_.size(); ++q) {
+    if (reactions_[q].unit) continue;
+    for (std::size_t k = 0; k < sp.size(); ++k)
+      if (k != m_ && k != a_ && y[k] > 0) inert[q] += reactions_[q].efficiency[k] * rho * y[k] / sp[k].molarMass;
+  }
+  auto rate = [&](double temp, double xx) {  // G = sum_r k_r M_r
+    const double cm = 0.5 * (atoms - xx);
+    double g = 0;
+    for (std::size_t q = 0; q < reactions_.size(); ++q) {
+      const auto& rq = reactions_[q];
+      const double mr = rq.unit ? 1.0 : inert[q] + rq.efficiency[a_] * xx + rq.efficiency[m_] * cm;
+      g += rq.a * std::pow(temp, rq.b) * std::exp(-rq.ea / (Medium::universalGasConstant * temp)) * mr;
+    }
+    return g;
+  };
+  // The exact solution over h with G and K_c frozen: x^2 + beta x - q = 0 at equilibrium, beta = 1/(2 K_c),
+  // q = A/(2 K_c); delta = x - x_eq obeys d delta/dt = -2 G delta (delta + d), d the roots' distance.
+  auto solve = [&](double x0, double g, double lnK, double h) {
+    const double inv = std::exp(-lnK);
+    const double beta = 0.5 * inv, q = 0.5 * atoms * inv;
+    const double d = std::sqrt(beta * beta + 4 * q);
+    if (!(d > 0)) return x0;
+    const double xeq = 2 * q / (beta + d);
+    const double d0 = x0 - xeq;
+    const double s = 2 * g * d * h;
+    const double delta = d0 == 0 ? 0.0 : d * d0 * std::exp(-s) / (d + d0 * -std::expm1(-s));
+    return std::clamp(xeq + delta, 0.0, atoms);
+  };
+  auto place = [&](double xx) {
+    y[a_] = xx * wa / rho;
+    y[m_] = 0.5 * (atoms - xx) * wm / rho;
+  };
+  auto fail = [&] {
+    y[m_] = y0m, y[a_] = y0a;
+    r.ok = false;
+    return r;
+  };
+  // T from the fixed energy; NaN if the inversion fails (a predictor at frozen T can overshoot into a composition
+  // the energy cannot carry), which rejects the sub-step.
+  auto temperatureOf = [&](double guess) {
+    try {
+      return medium_.temperature(e, y, guess);
+    } catch (const std::exception&) {
+      return std::numeric_limits<double>::quiet_NaN();
+    }
+  };
+  double temp = t, remaining = dt, h = dt;
+  while (remaining > 0) {
+    if (++r.substeps > kSubstepCap) return fail();
+    h = std::min(h, remaining);
+    const double xp = solve(x, rate(temp, x), lnKc(temp), h);
+    place(xp);
+    const double tp = temperatureOf(temp);
+    // The sub-step's size against its limits: T by kSubstepT of T, X by 1% of A.
+    const double ratio = std::max(std::fabs(tp - temp) / (kSubstepT * temp), std::fabs(xp - x) / (0.01 * atoms));
+    if (!(ratio <= 1)) {
+      h *= std::isfinite(ratio) ? std::max(0.1, 0.9 / ratio) : 0.25;
+      continue;
+    }
+    const double tm = 0.5 * (temp + tp), xm = 0.5 * (x + xp);
+    if (!(tm >= tLo_ && tm <= tHi_)) return fail();
+    x = solve(x, rate(tm, xm), lnKc(tm), h);
+    place(x);
+    temp = temperatureOf(tp);
+    if (!(temp >= tLo_ && temp <= tHi_)) return fail();
+    remaining -= h;
+    h *= ratio > 0 ? std::min(2.0, 0.9 / ratio) : 2.0;
+  }
+  r.ok = true;
+  r.t = temp;
   return r;
 }
 

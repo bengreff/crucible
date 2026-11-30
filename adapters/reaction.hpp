@@ -47,6 +47,25 @@ class ReactionSource {
   };
   std::vector<ReactionSpecies> reactionSpecies() const;
 
+  // Route P's reactions (docs/evidence/TABLE_ALL.md, "Route P"): every reaction with a direction that can start from
+  // the molecule, the atom and inert species (none that a reaction changes). Each must be 2 atom + M_r <=> molecule +
+  // M_r as written (the recombination forward), reversible, with an Arrhenius rate: M_r is the three-body collider
+  // (its efficiency per species), one named spectator (efficiency 1 for it alone), or none (unit, M_r = 1). ok is
+  // false, and why names the reaction, if one does not fit or none is found.
+  struct PairReaction {
+    std::string equation;
+    double a = 0, b = 0, ea = 0;     // k = a T^b exp(-ea / (R T)), SI with kmol; ea [J/kmol]
+    bool unit = false;               // M_r = 1
+    std::vector<double> efficiency;  // per species (empty if unit)
+  };
+  struct PairReactions {
+    bool ok = false;
+    std::string why;
+    std::vector<PairReaction> reactions;
+    double referencePressure = 0;  // the standard state's [Pa], for K_c
+  };
+  PairReactions pairReactions(const std::string& molecule, const std::string& atom) const;
+
   // dz/dt at fixed density: dY_k/dt = w_k W_k / rho, dT/dt = -sum(u_k w_k) / (rho cv).
   void rates(double rho, const double* z, double* dzdt);
   // The exact Jacobian of rates() at fixed density, column-major: jac[j * n + i] = d(dz_i/dt)/dz_j with

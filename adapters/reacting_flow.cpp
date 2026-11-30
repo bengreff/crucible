@@ -34,6 +34,9 @@ struct ReactingFlow::Worker {
   long partial = 0;
   // The chemistry skip's tallies of one reaction call.
   long skipped = 0, integrated = 0, cold = 0;
+  long routeInert = 0, routePairCap = 0;
+  std::array<long, 2> routePair{}, routePairSubsteps{};
+  double routePairSeconds = 0;
   std::array<ReactingFlow::Fallback, kFallbackReasons> fallback{};
   std::array<long, ReactingFlow::kHOnlyYBins * ReactingFlow::kHOnlyTBins> hOnly{};
   std::array<long, 5> frozenWeight{};
@@ -157,6 +160,41 @@ void ReactingFlow::useManifoldTable(const ManifoldTable& table) {
   stats_.manifoldFrozenNode.assign(table.nodes.size(), 0);
 }
 
+void ReactingFlow::setPairRoutes(bool on) {
+  routes_ = on;
+  if (!on || !pairNote_.empty()) return;
+  ReactionSource& source = workers_[0]->source;
+  const auto& mine = flow_.medium().species();
+  for (const auto& [molecule, atom, slot] : {std::tuple{"H2", "H", 0}, std::tuple{"O2", "O", 1}}) {
+    auto& note = pairNote_;
+    note += std::string(note.empty() ? "" : "; ") + "route P " + molecule + "/" + atom + ": ";
+    // The skip's closure check (constructor): every direction startable from the pair and inert species changes
+    // only the pair.
+    if (atom_[static_cast<std::size_t>(slot)] >= mine.size()) {
+      note += "off (the pair is not closed in the mechanism)";
+      continue;
+    }
+    const auto found = source.pairReactions(molecule, atom);
+    if (!found.ok) {
+      note += "off (" + found.why + ")";
+      continue;
+    }
+    std::vector<PairRuntime::Reaction> reactions;
+    for (const auto& r : found.reactions) {
+      reactions.push_back({r.a, r.b, r.ea, r.unit, r.efficiency});
+      note += (reactions.size() > 1 ? ", " : "") + r.equation;
+    }
+    std::size_t m = 0;
+    while (mine[m].name != molecule) ++m;
+    pair_[static_cast<std::size_t>(slot)] =
+        std::make_unique<PairRuntime>(flow_.medium(), m, atom_[static_cast<std::size_t>(slot)], std::move(reactions), found.referencePressure);
+    char range[96];
+    std::snprintf(range, sizeof range, " (%.0f to %.0f K)", pair_[static_cast<std::size_t>(slot)]->lowTemperature(),
+                  pair_[static_cast<std::size_t>(slot)]->highTemperature());
+    note += range;
+  }
+}
+
 void ReactingFlow::useEquilibriumTable(const EquilibriumTable& table, long audit) {
   if (chemistry_ != Chemistry::LocalEquilibrium)
     throw std::invalid_argument("An equilibrium table needs LocalEquilibrium chemistry.");
@@ -264,6 +302,9 @@ void ReactingFlow::react(double dt) {
     w->frozenWeight.fill(0);
     w->fallback.fill(Fallback{});
     w->hOnly.fill(0);
+    w->routeInert = w->routePairCap = 0;
+    w->routePair.fill(0), w->routePairSubsteps.fill(0);
+    w->routePairSeconds = 0;
     std::fill(w->frozenNode.begin(), w->frozenNode.end(), 0);
   }
   const std::size_t nt = manifold_ ? flow_.turbulence().size() / cells : 0;
@@ -323,6 +364,49 @@ void ReactingFlow::react(double dt) {
           ++worker.skipped, ++worker.cold;
           continue;
         }
+      }
+      if (routes_ && !equilibrium && !closure_) {
+        // Routes I and P (setPairRoutes; TABLE_ALL.md) on the clipped composition the CVODES path would take. The
+        // write-back is the CVODES path's: clipped at 0 and normalised.
+        auto writeBack = [&] {
+          double sum = 0;
+          for (std::size_t k = 0; k < ns; ++k) sum += y[k] = std::max(y[k], 0.0);
+          for (double& v : y) v /= sum;
+          flow_.setMassFractions(q, y.data());
+        };
+        bool reactive = false;
+        std::array<bool, 2> only{pair_[0] != nullptr, pair_[1] != nullptr};
+        for (std::size_t k = 0; k < ns; ++k) {
+          if (!(y[k] > 0) || !skipClass_[k]) continue;
+          reactive = true;
+          for (std::size_t p = 0; p < 2; ++p)
+            if (only[p] && k != pair_[p]->molecule() && k != pair_[p]->atom()) only[p] = false;
+        }
+        if (!reactive) {
+          ++worker.routeInert;
+          writeBack();
+          continue;
+        }
+        bool taken = false;
+        for (std::size_t p = 0; p < 2 && !taken; ++p) {
+          if (!only[p]) continue;
+          const auto& u = flow_.state()[q];
+          const double eCell =
+              (u[3] - (u[1] * u[1] + u[2] * u[2]) / (2 * rho)) / rho - (flow_.turbulence().size() ? flow_.turbulence()[q * (flow_.turbulence().size() / cells)] / rho : 0.0);
+          const auto clock2 = std::chrono::steady_clock::now();
+          const auto res = pair_[p]->advance(eCell, rho, flow_.temperature(q), y.data(), dt);
+          worker.routePairSeconds += std::chrono::duration<double>(std::chrono::steady_clock::now() - clock2).count();
+          if (!res.ok) {
+            ++worker.routePairCap;
+            break;
+          }
+          ++worker.routePair[p];
+          worker.routePairSubsteps[p] += res.substeps;
+          writeBack();
+          worker.mismatch = std::max(worker.mismatch, std::abs(flow_.temperature(q) - res.t));
+          taken = true;
+        }
+        if (taken) continue;
       }
       if (!equilibrium) ++worker.integrated;
       worker.z[0] = flow_.temperature(q);
@@ -393,6 +477,10 @@ void ReactingFlow::react(double dt) {
     stats_.skippedCells += w->skipped;
     stats_.coldCells += w->cold;
     stats_.integratedCells += w->integrated;
+    stats_.routeInert += w->routeInert;
+    stats_.routePairCap += w->routePairCap;
+    for (std::size_t p = 0; p < 2; ++p) stats_.routePair[p] += w->routePair[p], stats_.routePairSubsteps[p] += w->routePairSubsteps[p];
+    stats_.routePairSeconds += w->routePairSeconds;
     for (std::size_t r = 0; r < kFallbackReasons; ++r) stats_.fallback[r].add(w->fallback[r]);
     for (std::size_t b = 0; b < w->hOnly.size(); ++b) stats_.hOnly[b] += w->hOnly[b];
   }
@@ -436,6 +524,14 @@ std::string ReactingFlow::fallbackReport(int level, const char* indent) const {
   std::snprintf(line, sizeof line, "%sfallback level %d: %ld CVODES updates, %.3f thread-s in CVODES; react() wall %.3f s\n", indent,
                 level, total, seconds, st.reactWall);
   out += line;
+  if (routes_) {
+    std::snprintf(line, sizeof line,
+                  "%s  routes (TABLE_ALL.md): inert %ld; pair H2/H %ld (%ld sub-steps), O2/O %ld (%ld sub-steps), %.3f thread-s; "
+                  "pair sent to CVODES %ld\n",
+                  indent, st.routeInert, st.routePair[0], st.routePairSubsteps[0], st.routePair[1], st.routePairSubsteps[1],
+                  st.routePairSeconds, st.routePairCap);
+    out += line;
+  }
   for (std::size_t r = 0; r < kFallbackReasons; ++r) {
     const auto& f = st.fallback[r];
     if (f.count == 0) continue;
