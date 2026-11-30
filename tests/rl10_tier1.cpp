@@ -18,7 +18,8 @@
 // tolerance the step its time error chooses; docs/evidence/SPEED_PLAN.md, section 7, and IMPLICIT_TIER1.md: the BDF2
 // history is checkpointed, and with dt over the 10 us sample spacing a step longer than the spacing passes samples, read
 // from the step's interpolant), _TIME_TURBULENCE (0, the implicit time error on the bulk alone; 1: with rho k and rho
-// omega, IMPLICIT_TIER1.md item 2, which stalled the lead), _COLDEST (1: the coldest base cell per sample, to
+// omega per cell, IMPLICIT_TIER1.md item 2, which stalled the lead; 2: in the inner loop's norm, part 2's F2), part 2's
+// _PSEUDO_MAX (0), _PREDICTOR (1) and _SMOOTHER (lusgs; rb[:sweeps], jacobi[:sweeps]), _COLDEST (1: the coldest base cell per sample, to
 // <out>_coldest.csv). Restart (tests/checkpoint_file.hpp, docs/evidence/RESTART.md): CRUCIBLE_CHECKPOINT=<stem> writes
 // checkpoints and CRUCIBLE_RESTART=auto continues from the latest, bit for bit the uninterrupted run; _THREADS may
 // change and _END be extended across a restart. On any exit the run writes <out>_done ("exit N"), <out> being
@@ -648,6 +649,13 @@ int runCase(const Setup& s) {
                   st.lastTurbulenceDefect, st.lastTimeError, amr.level(0).measurements().dt, st.lastExplicitDt);
       std::printf("  the time error's parts: bulk %.3e, turbulence %.3e (the last step); %llu steps set by the turbulence's\n",
                   st.lastBulkTimeError, st.lastTurbulenceTimeError, static_cast<unsigned long long>(st.turbulenceLimited));
+      // IMPLICIT_TIER1.md part 2: the work (accepted and rejected attempts' inner iterations) and check P's probe.
+      const auto& pr = amr.level(0).implicitProbe();
+      std::printf("  inner iterations: %llu accepted, %llu on rejected attempts; the last step's first turbulence defect %.3e; "
+                  "probe: cell %zu, %.3f of the cell norm's sum, volume %.3e of the mean, rho omega %.3e of the RMS, %s a "
+                  "wall-function cell\n",
+                  static_cast<unsigned long long>(st.iterations), static_cast<unsigned long long>(st.rejectedIterations),
+                  pr.firstTurbulenceDefect, pr.cell, pr.share, pr.volumeRatio, pr.omegaRatio, pr.besidePrescribed ? "beside" : "not beside");
     }
     if (stepped)
       std::printf("  budgets: (a) gas %.2e, (b) liquid %.2e, (c) whole system %.2e (limit 1e-11)\n", b[0], b[1], b[2]);
@@ -1549,14 +1557,41 @@ int main(int argc, char** argv) {
         setup.implicit.pseudoCfl = pseudo;
         setup.implicit.extrapolate = extrapolate != 0;
         setup.implicit.timeTolerance = timeTolerance;
-        setup.implicit.turbulenceTimeError = env("CRUCIBLE_T1_TIME_TURBULENCE", 0) != 0;
+        // IMPLICIT_TIER1.md: _TIME_TURBULENCE 0 off, 1 the per-cell norm (stalled the lead), 2 the inner loop's norm (F2);
+        // part 2's switches, all off by default: _PSEUDO_MAX (I1), _PREDICTOR (I2), _SMOOTHER lusgs|rb[:n]|jacobi[:n] (S).
+        const int turbulenceMode = static_cast<int>(env("CRUCIBLE_T1_TIME_TURBULENCE", 0));
+        if (turbulenceMode < 0 || turbulenceMode > 2) throw std::invalid_argument("CRUCIBLE_T1_TIME_TURBULENCE: 0, 1 or 2");
+        setup.implicit.turbulenceTimeError = turbulenceMode == 1   ? Flow::TurbulenceTimeError::Cell
+                                             : turbulenceMode == 2 ? Flow::TurbulenceTimeError::Rms
+                                                                   : Flow::TurbulenceTimeError::Off;
+        setup.implicit.pseudoCflMax = env("CRUCIBLE_T1_PSEUDO_MAX", 0);
+        setup.implicit.predictorOrder = static_cast<int>(env("CRUCIBLE_T1_PREDICTOR", 1));
+        if (setup.implicit.predictorOrder != 1 && setup.implicit.predictorOrder != 2)
+          throw std::invalid_argument("CRUCIBLE_T1_PREDICTOR: 1 or 2");
+        if (const char* sm = std::getenv("CRUCIBLE_T1_SMOOTHER")) {
+          const std::string text(sm), name = text.substr(0, text.find(':'));
+          const int sweeps = text.find(':') == std::string::npos ? 0 : std::atoi(text.c_str() + text.find(':') + 1);
+          if (name == "lusgs") setup.implicit.smoother = Flow::Smoother::LuSgs;
+          else if (name == "rb") setup.implicit.smoother = Flow::Smoother::RedBlack, setup.implicit.smootherSweeps = sweeps > 0 ? sweeps : 2;
+          else if (name == "jacobi") setup.implicit.smoother = Flow::Smoother::Jacobi, setup.implicit.smootherSweeps = sweeps > 0 ? sweeps : 4;
+          else throw std::invalid_argument("CRUCIBLE_T1_SMOOTHER: lusgs, rb[:sweeps] or jacobi[:sweeps]");
+        }
         std::printf("implicit (development): BDF2 at most %.4g s a step, inner tolerance %.4g, at most %d inner iterations, pseudo CFL "
                     "%.3g, extrapolated first iterate %s, time tolerance %.4g%s; the base alone\n", dt, tolerance,
                     setup.implicit.maxIterations, pseudo, setup.implicit.extrapolate ? "on" : "off", timeTolerance,
                     timeTolerance > 0 ? "" : " (off: the step is the cap)");
-        std::printf("  the time error %s rho k and rho omega; %s\n", setup.implicit.turbulenceTimeError ? "with" : "without (the bulk alone)",
+        std::printf("  the time error %s; %s\n",
+                    turbulenceMode == 1   ? "with rho k and rho omega per cell (mode 1)"
+                    : turbulenceMode == 2 ? "with rho k and rho omega in the inner loop's norm (mode 2)"
+                                          : "without rho k and rho omega (the bulk alone)",
                     dt > kSample ? "a step longer than the 10 us sample spacing passes samples, read from its interpolant"
                                  : "every step ends on the next sample");
+        std::printf("  pseudo CFL schedule %s; first iterate order %d; smoother %s\n",
+                    setup.implicit.pseudoCflMax > 0 ? strf("up to %.3g", setup.implicit.pseudoCflMax).c_str() : "off",
+                    setup.implicit.predictorOrder,
+                    setup.implicit.smoother == Flow::Smoother::LuSgs      ? "LU-SGS"
+                    : setup.implicit.smoother == Flow::Smoother::RedBlack ? strf("red-black, %d sweeps", setup.implicit.smootherSweeps).c_str()
+                                                                         : strf("Jacobi, %d sweeps", setup.implicit.smootherSweeps).c_str());
       }
     } else {
       setup.end = setup.lead + 85e-3;

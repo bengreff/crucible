@@ -44,7 +44,13 @@ void fluxChange(const Primitive& w, double a, double energy, const double* y, st
 // cell's own at a boundary face): l_v on the diagonal, 2 l_v / pseudoCfl more on it for the pseudo-time step (stableDt's
 // diffusive rate), and -l_v dU_p off it.
 // On entry implicitDelta_ holds the right-hand side -V d / (a dt); on return the update.
-void Flow::implicitSweeps(double diagonalTime,double pseudoCfl) {
+// The other smoothers (IMPLICIT_TIER1.md part 2, check S; not yet built or checked) solve the same block system
+// D dU_q + sum_p A_qp dU_p = b_q, A_qp dU_p = (J_S(U_p) dU_p - l dU_p) / 2 - l_v dU_p with S the face's area vector out
+// of q, which LU-SGS's two sweeps factor approximately: RedBlack takes `sweeps` passes of a red then a black colour
+// ((i + j) even, then odd), each cell from all four neighbours' current increments (a colour's cells depend only on the
+// other colour's, so on a device all of a colour at once); Jacobi takes `sweeps` passes, every cell from its neighbours'
+// increments of the pass before. Both start from dU = 0.
+void Flow::implicitSweeps(double diagonalTime,double pseudoCfl,Smoother smoother,int sweeps) {
     const auto& m=mesh_;const int nz=m.nz,nr=m.nr;const std::size_t nv=4+ns_+nt_;
     const bool viscous=medium_.hasTransport();
     auto rate=[&](std::size_t q,double sz,double sr) {
@@ -97,13 +103,44 @@ void Flow::implicitSweeps(double diagonalTime,double pseudoCfl) {
         if(viscous) implicitDiagonal_[q]+=(1+2/pseudoCfl)*(axialViscous(i,j)+axialViscous(i+1,j)+radialViscous(i,j)+radialViscous(i,j+1));
     }
     std::vector<double> change(nv),upper(nv);
-    // acc += sign ((J_S(U_p) du - l du) / 2 - l_v du).
-    auto offDiagonal=[&](std::size_t p,double sz,double sr,double l,double lv,double sign,double* acc) {
-        const double* du=implicitDelta_.data()+p*nv;
+    // acc += sign ((J_S(U_p) du - l du) / 2 - l_v du), du the increment of cell p in `from`.
+    auto offDiagonalFrom=[&](const std::vector<double>& from,std::size_t p,double sz,double sr,double l,double lv,double sign,double* acc) {
+        const double* du=from.data()+p*nv;
         fluxChange(primitives_[p],sound_[p],stage_[p][3],fractions_.data()+p*nw_,ns_,turbulenceStage_.data()+p*nt_,nt_,du,sz,sr,change.data());
         if(!viscous) { for(std::size_t k=0;k<nv;++k) acc[k]+=sign*0.5*(change[k]-l*du[k]); }
         else for(std::size_t k=0;k<nv;++k) acc[k]+=sign*(0.5*(change[k]-l*du[k])-lv*du[k]);
     };
+    auto offDiagonal=[&](std::size_t p,double sz,double sr,double l,double lv,double sign,double* acc) {
+        offDiagonalFrom(implicitDelta_,p,sz,sr,l,lv,sign,acc);
+    };
+    if(smoother!=Smoother::LuSgs) {
+        // dU_q = (b_q - sum_p A_qp dU_p) / D_q over the four faces of q, the neighbours' increments read from `from`.
+        std::vector<double> sum(nv);
+        auto solveCell=[&](int i,int j,const std::vector<double>& from) {
+            const std::size_t q=m.index(i,j);
+            std::fill(sum.begin(),sum.end(),0.0);
+            if(i>0) offDiagonalFrom(from,m.index(i-1,j),-m.axialArea(i,j),0,axial(i,j),axialViscous(i,j),1,sum.data());
+            if(i<nz-1) offDiagonalFrom(from,m.index(i+1,j),m.axialArea(i+1,j),0,axial(i+1,j),axialViscous(i+1,j),1,sum.data());
+            if(j>0) { const auto s=m.radialAreaVector(i,j);offDiagonalFrom(from,m.index(i,j-1),-s[0],-s[1],radial(i,j),radialViscous(i,j),1,sum.data()); }
+            if(j<nr-1) { const auto s=m.radialAreaVector(i,j+1);offDiagonalFrom(from,m.index(i,j+1),s[0],s[1],radial(i,j+1),radialViscous(i,j+1),1,sum.data()); }
+            double* d=implicitDelta_.data()+q*nv;const double* b=implicitRhs_.data()+q*nv;
+            for(std::size_t k=0;k<nv;++k) d[k]=(b[k]-sum[k])/implicitDiagonal_[q];
+        };
+        implicitRhs_=implicitDelta_;
+        std::fill(implicitDelta_.begin(),implicitDelta_.end(),0.0);
+        const int passes=std::max(sweeps,1);
+        if(smoother==Smoother::RedBlack) {
+            // In place: a colour's cells read only the other colour's increments, so the pass order within it is free.
+            for(int s=0;s<passes;++s) for(int colour=0;colour<2;++colour)
+                for(int i=0;i<nz;++i) for(int j=(i+colour)%2;j<nr;j+=2) solveCell(i,j,implicitDelta_);
+        } else {
+            for(int s=0;s<passes;++s) {
+                implicitOld_=implicitDelta_;
+                for(int i=0;i<nz;++i) for(int j=0;j<nr;++j) solveCell(i,j,implicitOld_);
+            }
+        }
+        return;
+    }
     // Forward: (D + L) dU* = b, the lower neighbours (i - 1, j) and (i, j - 1) already swept.
     for(int i=0;i<nz;++i) for(int j=0;j<nr;++j) {
         const std::size_t q=m.index(i,j);double* d=implicitDelta_.data()+q*nv;
@@ -172,7 +209,7 @@ double Flow::implicitStep(double dt,const ImplicitControl& control) {
             why+=text;
         };
         int it=0;
-        double defect=0,first=0,turbulenceDefect=0;
+        double defect=0,first=0,turbulenceDefect=0,firstTurbulence=0;
         // The first half source, from the start's rho k and rho omega with the start's coefficients.
         if(nt_) {
             turbulence_=turbulenceStart_;
@@ -217,14 +254,35 @@ double Flow::implicitStep(double dt,const ImplicitControl& control) {
         if(nt_) turbulenceStage_=turbulence_;
         if(!failed && history && control.extrapolate) {
             const double w=dt/implicitPreviousDt_;
+            // predictorOrder 2 (IMPLICIT_TIER1.md part 2, I2): the quadratic through the last two increments, D_n (the last)
+            // and D_(n-1) (in implicitDelta_ since the last step's swap, intact until this attempt's first defect), in
+            // Newton's form U^n + w D_n + g (D_n / h_n - D_(n-1) / h_(n-1)), g = h (h + h_n) / (h_n + h_(n-1)). On a retry
+            // implicitDelta_ is the failed attempt's, so the linear predictor.
+            const bool quadratic=control.predictorOrder==2 && attempt==0 && implicitHistoryDepth_>=2 && implicitPreviousDt2_>0 &&
+                                 implicitDelta_.size()==n*nv;
+            const double g=quadratic?dt*(dt+implicitPreviousDt_)/(implicitPreviousDt_+implicitPreviousDt2_):0.0;
+            const auto older=[&](std::size_t q,std::size_t k) { return implicitDelta_[q*nv+k]; };
+            const auto curve=[&](std::size_t q,std::size_t k) {
+                return quadratic?g*(increment(q,k)/implicitPreviousDt_-older(q,k)/implicitPreviousDt2_):0.0;
+            };
             for(std::size_t q=0;q<n;++q) {
                 Conserved u{};
-                for(int k=0;k<4;++k) u[k]=start[q][k]+w*increment(q,k);
-                for(std::size_t k=0;k<ns_;++k) trial[k]=startSpecies[q*ns_+k]+w*increment(q,4+k);
-                for(std::size_t k=0;k<nt_;++k) trialTurbulence[k]=turbulence_[q*nt_+k]+w*increment(q,4+ns_+k);
-                if(!admissible(u,trial.data(),nt_?trialTurbulence.data():nullptr)) continue;
-                stage_[q]=u;std::copy(trial.begin(),trial.end(),speciesStage_.begin()+static_cast<std::ptrdiff_t>(q*ns_));
-                std::copy(trialTurbulence.begin(),trialTurbulence.end(),turbulenceStage_.begin()+static_cast<std::ptrdiff_t>(q*nt_));
+                for(int pass=0;pass<(quadratic?2:1);++pass) {
+                    // The quadratic first; where it is not admissible, the linear predictor; neither: U^n.
+                    // The linear predictor's arithmetic exactly as before when the quadratic is not taken.
+                    const bool second=quadratic && pass==0;
+                    for(int k=0;k<4;++k) { u[k]=start[q][k]+w*increment(q,k);if(second) u[k]+=curve(q,k); }
+                    for(std::size_t k=0;k<ns_;++k) { trial[k]=startSpecies[q*ns_+k]+w*increment(q,4+k);if(second) trial[k]+=curve(q,4+k); }
+                    for(std::size_t k=0;k<nt_;++k) {
+                        trialTurbulence[k]=turbulence_[q*nt_+k]+w*increment(q,4+ns_+k);
+                        if(second) trialTurbulence[k]+=curve(q,4+ns_+k);
+                    }
+                    if(admissible(u,trial.data(),nt_?trialTurbulence.data():nullptr)) {
+                        stage_[q]=u;std::copy(trial.begin(),trial.end(),speciesStage_.begin()+static_cast<std::ptrdiff_t>(q*ns_));
+                        std::copy(trialTurbulence.begin(),trialTurbulence.end(),turbulenceStage_.begin()+static_cast<std::ptrdiff_t>(q*nt_));
+                        break;
+                    }
+                }
             }
         }
         std::array<double,4> scale{};
@@ -269,14 +327,21 @@ double Flow::implicitStep(double dt,const ImplicitControl& control) {
                     const double d=std::sqrt(dt2[k]/total);
                     turbulenceDefect=std::max(turbulenceDefect,turbulenceScale[k]>0?d/turbulenceScale[k]:d);
                 }
-                if(it==0) first=defect;
+                if(it==0) { first=defect;firstTurbulence=turbulenceDefect; }
                 if(control.trace) {
                     if(nt_) std::printf("  implicit t %.6e attempt %d iteration %d defect %.4e turbulence %.4e\n",time_+dt,attempt,it,defect,turbulenceDefect);
                     else std::printf("  implicit t %.6e attempt %d iteration %d defect %.4e\n",time_+dt,attempt,it,defect);
                 }
                 if(!std::isfinite(defect) || !std::isfinite(turbulenceDefect)) { failed=true;fail("a non-finite defect",n);break; }
                 if(std::max(defect,turbulenceDefect)<=control.tolerance || it==control.maxIterations) break;
-                implicitSweeps(a*dt,control.pseudoCfl);
+                // pseudoCflMax (IMPLICIT_TIER1.md part 2, I1): the pseudo CFL grows as the defect falls (switched evolution
+                // relaxation); off, the run's pseudo CFL as before.
+                double pseudo=control.pseudoCfl;
+                if(control.pseudoCflMax>0) {
+                    const double d0=std::max(first,firstTurbulence),dm=std::max(defect,turbulenceDefect);
+                    if(dm>0 && d0>dm) pseudo=std::min(control.pseudoCflMax,control.pseudoCfl*d0/dm);
+                }
+                implicitSweeps(a*dt,pseudo,control.smoother,control.smootherSweeps);
                 // Each cell's update, damped until the cell is admissible (density and rho omega at most halved, rho k
                 // floored at 0 in the iterate; the final state's clip is booked).
                 for(std::size_t q=0;q<n;++q) {
@@ -372,10 +437,18 @@ double Flow::implicitStep(double dt,const ImplicitControl& control) {
             // prescribe, the increment less the predictor's over rho k + mu omega and over rho omega (mu the molecular
             // viscosity at the new state, as the second half source's refresh left it), as an RMS over those cells; the
             // error is the larger of the two RMS, so the bulk's is the same number as before and the step never longer.
+            // Mode Rms (F2, IMPLICIT_TIER1.md part 2, not yet checked) takes the turbulence's part in the stopping rule's
+            // norm instead: the volume-weighted RMS over the transported cells of the increment less the predictor, over
+            // turbulenceScale (the RMS of rho k and of rho omega there), the larger of the two. The per-cell norm's terms
+            // are summed in either mode for the probe (the cell with the largest share).
             double timeError=0,suggested=dt,bulkError=0,turbulenceError=0;
+            ImplicitProbe probe;
+            probe.firstTurbulenceDefect=firstTurbulence;
             if(ok && control.timeTolerance>0 && history) {
                 const double w=dt/implicitPreviousDt_;
-                double sum=0,turbulenceSum=0;
+                const bool turbulent=nt_ && control.turbulenceTimeError!=TurbulenceTimeError::Off;
+                double sum=0,turbulenceSum=0,largest=-1;
+                std::array<double,2> rms2{};
                 std::size_t transported=0;
                 for(std::size_t q=0;q<n;++q) {
                     const Conserved& u0=start[q];
@@ -391,20 +464,38 @@ double Flow::implicitStep(double dt,const ImplicitControl& control) {
                     const double em2=(sq(e[1]-p[1])+sq(e[2]-p[2]))/(sq(u0[1])+sq(u0[2])+u0[0]*t0);
                     const double et=(p[0]>0?thermal(e)-thermal(p):std::numeric_limits<double>::infinity())/t0;
                     sum+=er*er+em2+et*et;
-                    if(nt_ && control.turbulenceTimeError && !prescribed(q)) {
+                    if(turbulent && !prescribed(q)) {
                         const double* tu=turbulence_.data()+q*nt_;
-                        const double ek=(step[4+ns_]-w*increment(q,4+ns_))/(tu[0]+viscosity_[q]*tu[1]/u0[0]);
-                        const double ew=(step[4+ns_+1]-w*increment(q,4+ns_+1))/tu[1];
-                        turbulenceSum+=ek*ek+ew*ew;++transported;
+                        const double dk=step[4+ns_]-w*increment(q,4+ns_),dw=step[4+ns_+1]-w*increment(q,4+ns_+1);
+                        const double ek=dk/(tu[0]+viscosity_[q]*tu[1]/u0[0]);
+                        const double ew=dw/tu[1];
+                        const double term=ek*ek+ew*ew;
+                        turbulenceSum+=term;++transported;
+                        const double v=m.cells[q].volume;
+                        rms2[0]+=v*dk*dk;rms2[1]+=v*dw*dw;
+                        if(term>largest) { largest=term;probe.cell=q; }
                     }
                 }
                 timeError=std::sqrt(sum/(3.0*static_cast<double>(n)));
                 if(!std::isfinite(timeError)) timeError=std::numeric_limits<double>::infinity();
                 bulkError=timeError;
                 if(transported) {
-                    turbulenceError=std::sqrt(turbulenceSum/(2.0*static_cast<double>(transported)));
+                    if(control.turbulenceTimeError==TurbulenceTimeError::Cell)
+                        turbulenceError=std::sqrt(turbulenceSum/(2.0*static_cast<double>(transported)));
+                    else for(int k=0;k<2;++k) {
+                        const double d=std::sqrt(rms2[k]/total);
+                        turbulenceError=std::max(turbulenceError,turbulenceScale[k]>0?d/turbulenceScale[k]:d);
+                    }
                     if(!std::isfinite(turbulenceError)) turbulenceError=std::numeric_limits<double>::infinity();
                     timeError=std::max(timeError,turbulenceError);
+                    // The probe: the cell norm's largest term, its share of the sum, and the cell's place.
+                    const std::size_t q=probe.cell;
+                    probe.share=turbulenceSum>0?largest/turbulenceSum:0.0;
+                    probe.volumeRatio=m.cells[q].volume/(total/static_cast<double>(n));
+                    probe.omegaRatio=turbulenceScale[1]>0?turbulence_[q*nt_+1]/turbulenceScale[1]:0.0;
+                    const int i=static_cast<int>(q/static_cast<std::size_t>(m.nr)),j=static_cast<int>(q%static_cast<std::size_t>(m.nr));
+                    probe.besidePrescribed=(i>0 && prescribed(m.index(i-1,j))) || (i<m.nz-1 && prescribed(m.index(i+1,j))) ||
+                                           (j>0 && prescribed(m.index(i,j-1))) || (j<m.nr-1 && prescribed(m.index(i,j+1)));
                 }
                 suggested=dt*std::clamp(0.9*std::sqrt(control.timeTolerance/std::max(timeError,1e-300)),0.2,2.0);
                 if(timeError>control.timeTolerance) {
@@ -413,7 +504,11 @@ double Flow::implicitStep(double dt,const ImplicitControl& control) {
                 }
             }
             if(ok) {
+                // The history: the increment before the last moves to implicitDelta_ (predictorOrder 2 reads it), valid
+                // when this step had a history itself.
+                implicitHistoryDepth_=history?2:1;implicitPreviousDt2_=history?implicitPreviousDt_:0.0;
                 implicitPreviousIncrement_.swap(implicitDelta_);implicitPreviousDt_=dt;
+                implicitProbe_=probe;
                 state_.swap(next_);species_.swap(speciesNext_);
                 if(nt_) turbulence_.swap(turbulenceNext_);
                 time_+=dt;dt_=dt;++steps_;

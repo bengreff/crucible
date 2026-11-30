@@ -7,6 +7,8 @@
 // With a time tolerance (check K1, docs/evidence/IMPLICIT_TIER1.md, item 2): case P marched under the time error
 // alone (the step its error chooses, at most doubling, the first at acoustic CFL 1), with rho k and rho omega in the
 // error and without. The case is laminar, so the two must be the same run bit for bit.
+// A 5th argument (check S-P, IMPLICIT_TIER1.md part 2; the 4th then 0): the smoother, lusgs (the default), rb[:sweeps]
+// (red-black, 2) or jacobi[:sweeps] (4), for the criterion-1 ladder's fixed steps.
 #include "core/flow.hpp"
 #include <algorithm>
 #include <array>
@@ -15,6 +17,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <string>
 #include <vector>
 
 using namespace crucible;
@@ -74,6 +77,17 @@ int main(int argc, char** argv) {
   control.tolerance = argc > 2 ? std::atof(argv[2]) : 1e-11;
   control.maxIterations = 400;
   control.pseudoCfl = argc > 3 ? std::atof(argv[3]) : 1e6;
+  if (argc > 5) {
+    const std::string text(argv[5]), name = text.substr(0, text.find(':'));
+    const int sweeps = text.find(':') == std::string::npos ? 0 : std::atoi(text.c_str() + text.find(':') + 1);
+    if (name == "rb") control.smoother = Flow::Smoother::RedBlack, control.smootherSweeps = sweeps > 0 ? sweeps : 2;
+    else if (name == "jacobi") control.smoother = Flow::Smoother::Jacobi, control.smootherSweeps = sweeps > 0 ? sweeps : 4;
+    else if (name != "lusgs") {
+      std::fprintf(stderr, "smoother: lusgs, rb[:sweeps] or jacobi[:sweeps]\n");
+      return 2;
+    }
+    std::printf("smoother %s, %d sweeps (check S-P)\n", name.c_str(), control.smootherSweeps);
+  }
   constexpr double p0 = 1e5, t0 = 300, length = 1.8;
   Definition d;
   d.experiment = Case::UniformDuct;
@@ -95,7 +109,7 @@ int main(int argc, char** argv) {
       pulse.fill(f);
       Flow::ImplicitControl c = control;
       c.timeTolerance = std::atof(argv[4]);
-      c.turbulenceTimeError = on != 0;
+      c.turbulenceTimeError = on ? Flow::TurbulenceTimeError::Cell : Flow::TurbulenceTimeError::Off;
       double h = dz / a0;
       while (f.time() < end * (1 - 1e-14)) {
         const double step = f.implicitStep(std::min(h, end - f.time()), c);

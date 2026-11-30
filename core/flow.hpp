@@ -479,13 +479,37 @@ public:
     // over rho omega, as an RMS over those cells; the time error is the larger of the bulk's and theirs, so at the same
     // state the step is never longer than the bulk alone gives, and without turbulence it is the same number. Off: the bulk
     // alone. Off by default because on tier 1's lead this norm set 94% of the steps, took 3.2 times the steps of the same
-    // run without it to 8.5 ms, and then stalled (IMPLICIT_TIER1.md, K2); which cells set it is not yet probed.
+    // run without it to 8.5 ms, and then stalled (IMPLICIT_TIER1.md, K2). That is mode Cell. Mode Rms (F2, IMPLICIT_TIER1.md
+    // part 2, not yet checked) takes the turbulence's error in the inner loop's own norm instead: the volume-weighted RMS
+    // over the transported cells of the increment less the predictor, over the RMS of rho k and of rho omega there, the
+    // larger of the two; its floor is then about the inner tolerance, not a fraction of a thin cell's own rho omega.
+    // Part 2's switches (IMPLICIT_TIER1.md; off by default, so the default is the checked step): pseudoCflMax > 0 lets
+    // each inner iteration's pseudo CFL grow as pseudoCfl max(1, d_0 / d_m) up to it (switched evolution relaxation, d the
+    // larger of the bulk's and the turbulence's defects); predictorOrder 2 takes the first iterate from the quadratic
+    // through the last two increments where it is admissible (with extrapolate on; the linear one on a retry or with one
+    // step of history); smoother RedBlack or Jacobi replaces LU-SGS's two sequential sweeps by smootherSweeps passes of a
+    // two-colour Gauss-Seidel (each cell from all four neighbours' current increments, a colour's cells independent) or of
+    // Jacobi (every cell from its neighbours' previous increments), on the same per-cell block.
+    enum class TurbulenceTimeError { Off, Cell, Rms };
+    enum class Smoother { LuSgs, RedBlack, Jacobi };
     struct ImplicitControl {
         double tolerance{1e-6}; int maxIterations{100}; double pseudoCfl{1e6}; bool extrapolate{false}, trace{false};
         double timeTolerance{0};
-        bool turbulenceTimeError{false};
+        TurbulenceTimeError turbulenceTimeError{TurbulenceTimeError::Off};
+        double pseudoCflMax{0};
+        int predictorOrder{1};
+        Smoother smoother{Smoother::LuSgs};
+        int smootherSweeps{2};
         std::function<void()> project;
     };
+    // A print-only probe of the last accepted step (IMPLICIT_TIER1.md part 2, check P; not checkpointed, each step rewrites
+    // it): the cell with the largest share of the cell norm's turbulence sum (whatever the mode, when the turbulence is in
+    // the time error), its volume over the mean, its rho omega over the transported RMS, whether a face neighbour is a
+    // wall-function cell; and the turbulence's first defect.
+    struct ImplicitProbe {
+        std::size_t cell{}; double share{}, volumeRatio{}, omegaRatio{}, firstTurbulenceDefect{}; bool besidePrescribed{};
+    };
+    [[nodiscard]] const ImplicitProbe& implicitProbe() const { return implicitProbe_; }
     struct ImplicitStats {
         // unconverged: steps the inner iterations left over the tolerance (taken, or redone with the time error on);
         // rejectedIterations: spent on rejected attempts.
@@ -531,14 +555,19 @@ private:
     // step), its time and step count at the end of that step (a mismatch means something else stepped), the budgets'
     // increments of that step, and the sweeps' scratch. The history, the suggested step and the counts are in the
     // checkpoint (IMPLICIT_TIER1.md, item 3), so a restarted run's first step is BDF2's, as the uninterrupted run's.
+    // After an accepted step implicitDelta_ holds the increment before the last (the swap), which predictorOrder 2 reads
+    // with its step implicitPreviousDt2_; implicitHistoryDepth_ counts how many of the two are valid. All three are in the
+    // checkpoint (version 3), so a restart takes the same first iterate.
     std::vector<double> implicitPreviousIncrement_;
-    double implicitPreviousDt_{}, implicitEndTime_{-1}, implicitSuggestedDt_{};
-    std::uint64_t implicitEndSteps_{};
+    double implicitPreviousDt_{}, implicitEndTime_{-1}, implicitSuggestedDt_{}, implicitPreviousDt2_{};
+    std::uint64_t implicitEndSteps_{}, implicitHistoryDepth_{};
     std::array<double, 6> implicitIncrement_{};
     std::vector<double> implicitKnown_, implicitDelta_, implicitDiagonal_, implicitAxialRate_, implicitRadialRate_;
     std::vector<double> implicitNu_, implicitAxialViscous_, implicitRadialViscous_;
+    std::vector<double> implicitRhs_, implicitOld_;  // the red-black and Jacobi smoothers' right-hand side and last pass
     ImplicitStats implicitStats_;
-    void implicitSweeps(double diagonalTime, double pseudoCfl);
+    ImplicitProbe implicitProbe_;
+    void implicitSweeps(double diagonalTime, double pseudoCfl, Smoother smoother = Smoother::LuSgs, int sweeps = 2);
     friend class Amr;
     template<class Self, class Io> static void checkpoint(Self& self, Io& io);
     // The budget probe: its sums, the current right-hand side's terms and the attempt's (dt/2 per stage).

@@ -1691,6 +1691,9 @@ template<class Self,class Io> void Flow::checkpoint(Self& self,Io& io) {
     io.field(self.implicitPreviousIncrement_);io.field(self.implicitPreviousDt_);io.field(self.implicitEndTime_);
     io.field(self.implicitSuggestedDt_);io.field(self.implicitEndSteps_);io.field(self.implicitIncrement_);
     io.field(self.implicitStats_);
+    // The increment before the last, its step and the history's depth (IMPLICIT_TIER1.md part 2, I2's predictor;
+    // checkpoint version 3): implicitDelta_ is scratch inside a step but holds that increment between steps.
+    io.field(self.implicitDelta_);io.field(self.implicitPreviousDt2_);io.field(self.implicitHistoryDepth_);
 }
 void Flow::writeCheckpoint(CheckpointWriter& out) const { checkpoint(*this,out); }
 void Flow::readCheckpoint(CheckpointReader& in) {
