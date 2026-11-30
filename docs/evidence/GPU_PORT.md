@@ -387,6 +387,14 @@ Written and committed on 29 November 2026 at about 23:50 CST.
 - **G6b** on the FMA-off build: running from 23:56.
 - Not run by any check: a rejected attempt on the new path (none of the checks rejects a step). Covered by the registered argument only.
 
+## Check G8c: a forced rejection on G8b's path against the serial path (pre-registered before its code was written or run)
+
+Written and committed on 29 November 2026 at about 23:58 CST.
+
+**The test.** A test hook in `Solver` forces the first stage of attempt 0 of one chosen step to read as non-admissible (a one-thread kernel ORs the bit into that stage's status slot after its launches), and another selects the serial stages (G8's path) instead of G8b's. Two device solvers from the same setup, one on each path, both forced at step 5, march 20 steps each: G1's case (inviscid) and G3's (SST, which also restores k and omega at each attempt), at 128x32, FMA-off build. Each forced attempt is rejected and halved on both paths; on G8b's path the second stage has run behind the first and the temperature guesses are restored.
+
+**PASS if**, after each of the 20 steps, the two solvers' time, step and rejected counts are equal (1 rejection each from step 5), and after the 20th their conserved state, partial densities, k and omega, temperature guesses and the booked budgets (the integrated mass, energy and momentum fluxes) are equal bit for bit. It shows the deferred decision and the restore reproduce the serial path's rejection exactly; it does not exercise a genuinely non-admissible first stage (the forced stage's state is admissible), which the registered argument of G8b covers.
+
 ## The device step inside AMR: the plan (written 29 November, about 22:42 CST; nothing of it is built)
 
 `Amr` (core/amr.hpp, docs/evidence/AMR.md) holds levels 0..L as full-domain `Flow`s on (nz 2^l) x (nr 2^l) cells, ratio 2 in space and time, Berger and Colella's recursive subcycling with refluxing. In step B2, a level above the base runs its kernels over region lists, fills the children of its ghosts' parents from the level below before each stage, and keeps its other cells fixed. In step C, tags move the active cells with the flow. The device keeps that structure and Amr's arithmetic, so that each piece can be checked bit for bit against the CPU `Amr` with FMA off, as G1 to G5 were against `Flow`.
