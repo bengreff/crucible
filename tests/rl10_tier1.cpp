@@ -838,7 +838,7 @@ int runCase(const Setup& s) {
   // spacing, a step of at most kSample still ends on the next sample, and a longer one passes it. Every step end that
   // reaches a sample is then sampled (ends: the last three, oldest first), and a sample a step passes is read from the
   // quadratic through them: BDF2's own interpolant (the quadratic through U^(n-1), U^n and U^(n+1)) taken on each sampled
-  // quantity. The rates are the step's booked rates at its end, as a landed sample's are, so the series keeps its meaning.
+  // quantity. The rates are then replaced by period means of the interpolated integrals (books, below; part 3).
   const bool passing = s.implicitDt > kSample;
   std::vector<Sample> ends;
   bool passReported = false;  // the first step over the spacing, printed once
@@ -864,6 +864,64 @@ int runCase(const Setup& s) {
     x.cstar = x.mdot > 0 ? x.p0 * at / x.mdot : std::nan("");
     return x;
   };
+  // The passing samples' rates as period means (IMPLICIT_TIER1.md part 3): each sampled step end also keeps the
+  // composite's booked integrals and the spray's part of F_vac (books, beside ends); each emitted sample's rates are
+  // periodMean(now, lastEmitted), now being the step end's books when the step ended on the sample, or the quadratic
+  // through the last three books at t_s when it passed it. The rate columns are then each period's mean to the
+  // interpolant's order, their sum over the periods telescopes to the booked integrals, and a landed sample after a
+  // landed sample takes periodMean of the same two composites as a landed run's sample(), so the same numbers.
+  struct Books {
+    double time{}, sprayThrust{};
+    Measurements::Integrals integrals;
+  };
+  std::vector<Books> books;
+  Books lastEmitted;
+  auto booksNow = [&] {
+    return Books{amr.time(), spray.ledger().injectionThrust + spray.ledger().wallThrust, amr.measurements().integrals};
+  };
+  auto interpolatedBooks = [&](double ts) {
+    const std::size_t n = books.size();
+    const Books &b = books[n - 2], &c = books[n - 1];
+    double wa = 0, wb = (c.time - ts) / (c.time - b.time), wc = (ts - b.time) / (c.time - b.time);
+    if (n >= 3) {
+      const Books& a = books[n - 3];
+      wa = (ts - b.time) * (ts - c.time) / ((a.time - b.time) * (a.time - c.time));
+      wb = (ts - a.time) * (ts - c.time) / ((b.time - a.time) * (b.time - c.time));
+      wc = (ts - a.time) * (ts - b.time) / ((c.time - a.time) * (c.time - b.time));
+    }
+    auto mix = [&](auto get) { return (n >= 3 ? wa * get(books[n - 3]) : 0.0) + wb * get(b) + wc * get(c); };
+    Books x;
+    x.time = ts;
+    x.sprayThrust = mix([](const Books& y) { return y.sprayThrust; });
+    auto& i = x.integrals;
+    i.inletMass = mix([](const Books& y) { return y.integrals.inletMass; });
+    i.outletMass = mix([](const Books& y) { return y.integrals.outletMass; });
+    i.inletMomentum = mix([](const Books& y) { return y.integrals.inletMomentum; });
+    i.outletMomentum = mix([](const Books& y) { return y.integrals.outletMomentum; });
+    i.wallAxial = mix([](const Books& y) { return y.integrals.wallAxial; });
+    i.bodyAxial = mix([](const Books& y) { return y.integrals.bodyAxial; });
+    i.wallHeat = mix([](const Books& y) { return y.integrals.wallHeat; });
+    i.plateHeat = mix([](const Books& y) { return y.integrals.plateHeat; });
+    i.inletEnergy = mix([](const Books& y) { return y.integrals.inletEnergy; });
+    i.outletEnergy = mix([](const Books& y) { return y.integrals.outletEnergy; });
+    return x;
+  };
+  // x's rate columns from the books now against the last emitted sample's, as sample() derives them.
+  auto periodRates = [&](Sample& x, const Books& now) {
+    Measurements a, b;
+    a.time = now.time, a.integrals = now.integrals;
+    b.time = lastEmitted.time, b.integrals = lastEmitted.integrals;
+    const Measurements mean = periodMean(a, b);
+    x.mdot = mean.outletMassFlow;
+    x.fvac = mean.inletMomentumFlux + mean.wallAxialForce + mean.bodyAxialForce;
+    x.fvac += now.sprayThrust;
+    x.ispChamber = x.fvac / (kG0 * s.chamberFlow);
+    x.ispInlet = x.fvac / (kG0 * (kEngineFuel + kOxidizer));
+    x.cstar = x.mdot > 0 ? x.p0 * at / x.mdot : std::nan("");
+    x.qWall = -(mean.wallHeatFlow - mean.plateHeatFlow);
+    x.qFace = -mean.plateHeatFlow;
+    lastEmitted = now;
+  };
   // Restart (tests/checkpoint_file.hpp, docs/evidence/RESTART.md): the engine's objects and this loop's state; the
   // series file is cut back to its length at the checkpoint and appended.
   CheckpointFile checkpoint(s.argc, s.argv);
@@ -888,6 +946,7 @@ int runCase(const Setup& s) {
       io.field(previousComposite.time), io.field(i.inletMass), io.field(i.outletMass), io.field(i.inletMomentum);
       io.field(i.outletMomentum), io.field(i.wallAxial), io.field(i.bodyAxial), io.field(i.wallHeat), io.field(i.plateHeat);
     }
+    io.field(books), io.field(lastEmitted);  // the passing samples' period means (IMPLICIT_TIER1.md part 3)
   };
   if (checkpoint.read([&](CheckpointReader& in) { fields(in); })) {
     csv = reopenAt(s.out + "_series.csv", csvSize);
@@ -899,7 +958,11 @@ int runCase(const Setup& s) {
     std::fprintf(csv, "# %s\nt_s,mdot_kg_s,fvac_N,isp_chamber_s,isp_inlet_s,p0_Pa,pface_Pa,cstar_m_s,qwall_W,qface_W,liquid_kg,parcels\n",
                  label.c_str());
     const Sample x0 = sample();
-    if (passing) ends.push_back(x0);
+    if (passing) {
+      ends.push_back(x0);
+      books.push_back(booksNow());
+      lastEmitted = books.back();
+    }
     takeRecord(x0);
     print(x0);
   }
@@ -942,6 +1005,8 @@ int runCase(const Setup& s) {
         if (amr.time() >= next - 1e-13) {
           ends.push_back(sample());
           if (ends.size() > 3) ends.erase(ends.begin());
+          books.push_back(booksNow());
+          if (books.size() > 3) books.erase(books.begin());
         }
         if (dt > kSample && !passReported) {
           passReported = true;
@@ -971,7 +1036,10 @@ int runCase(const Setup& s) {
     // A sample the step ended on is the step end's own (sample() as before, or the end the passing step sampled); one
     // it passed is the interpolant's.
     const double ts = static_cast<double>(k) * kSample;
-    const Sample x = !passing ? sample() : amr.time() - ts <= 1e-13 ? ends.back() : interpolated(ts);
+    const bool landed = amr.time() - ts <= 1e-13;
+    Sample x = !passing ? sample() : landed ? ends.back() : interpolated(ts);
+    // Passing: the rates as period means since the last emitted sample (IMPLICIT_TIER1.md part 3).
+    if (passing) periodRates(x, landed ? books.back() : interpolatedBooks(ts));
     worstGrid = std::max(worstGrid, std::abs(x.t - static_cast<double>(k) * kSample));
     worstArea = std::max(worstArea, x.areaError);
     const double row[] = {x.mdot, x.fvac, x.ispChamber, x.ispInlet, x.pFace, x.qWall, x.qFace, x.liquid};
@@ -1079,7 +1147,9 @@ int runCase(const Setup& s) {
   {
     // P2 (night_2026-11-29/runfail.md): the series' period means, summed over the sample periods, are the booked
     // integrals: the outlet's mass and the hot-gas wall's heat (q_wall is minus the wall's less the plate's). Exact to
-    // round-off when every sample is a step end; with samples interpolated between step ends (passing) only close.
+    // round-off when every sample is a step end; with samples interpolated between step ends (passing), their rates are
+    // period means of the interpolated integrals (IMPLICIT_TIER1.md part 3), so the sum telescopes to the last sample's
+    // integrals, the booked ones when the run ends on a step end (check P2').
     double outlet = 0, heat = 0, before = 0;
     for (const Sample& x : series) {
       outlet += x.mdot * (x.t - before);
