@@ -267,3 +267,34 @@ Why: runfail's port (branch `worktree-agent-acde165d63993f6b9`, 4a4406a, not bui
 - **The references move to main's own build.** Since tonight's checks main has gained changes that move tier 1's series by design: the chemistry routes I and P on by default in tier 1 (16ef4c3) and the transport floor below 300 K (cc91307), both acting in the lead's cold gas. So a part-2 build with every switch off cannot equal x40 (f2780444) as text, for reasons that are not part 2's.
 - **So:** the reference build "m" is main at 8b3a6cb, the commit part 2 is rebased on, built beside it. Every part-2 comparison registered against x40, b40 or b10 is made against m's run at the same settings instead: **m40** (cap 40 μs, the turbulence off) in place of x40, and **m10** (cap 10 μs) in place of b10 and b40 (a landed run). I0 is then p40 against m40 and p10 against m10, `cmp`-identical. K2'(c) and check I's series bars are against m10 and m40 as before. The bars do not change.
 - x40 on f2780444 is still run, as a report: how far main's changes since tonight's checks have moved the n40x series (against m40).
+
+## Part 2's results (backhouse's RAM disk after the all-clear, from 22:59 CST; one run at a time, one thread; measured unless labelled)
+
+Builds at -j 4, no warnings: part 2 (this branch on main 8b3a6cb) tier 1 md5 1bdaadc2; main's reference 6caa5e61; x40's f2780444 (tonight's second build, on the old disk).
+
+### I0, every switch off is the checked path: PASS
+
+- p40 against m40 (cap 40 μs, the turbulence off): the series identical (1,002 lines), the implicit line at 10 ms identical (2,117 steps, 5.32 inner iterations a step, 87 redone).
+- p10 against m10 (cap 10 μs): the series identical (1,002 lines).
+- Reported: x40 (tonight's binary) against m40 over [0.5, 10] ms, so what main's changes since tonight's checks did to the n40x series: first difference at sample 9 (0.09 ms); RMS at most 5.95e-5 (mdot), largest 8.40e-4 (mdot at 3.13 ms); q_face 5.2e-4 / 4.0e-3.
+- The work baseline on p40, to 10 ms: 11,257 inner iterations on accepted steps and 479 on rejected attempts. Its last step's first turbulence defect was 0.131 against the inner tolerance 8.975e-5, 3.2 decades to converge (derived).
+
+### Check P, the probe's prediction: FAIL, so the diagnosis D is wrong as stated
+
+- pP (mode cell, cap 40 μs, to 8.5 ms) on the 8 progress lines from 5.0 to 8.5 ms (registered bar: on every line, the probed cell's rho omega under 1e-2 of the RMS or its volume under 1e-2 of the mean):
+
+  | t (ms) | probed cell (i, j) | share of the sum | volume / mean | rho omega / RMS | beside a wall-function cell |
+  |---|---|---|---|---|---|
+  | 5.0 | 586 (36, 10) | 0.269 | 0.102 | 1.01 | no |
+  | 5.5 | 602 (37, 10) | 0.192 | 0.117 | 0.815 | no |
+  | 6.0 | 618 (38, 10) | 0.091 | 0.134 | 0.651 | no |
+  | 6.5 | 602 (37, 10) | 0.192 | 0.117 | 0.809 | no |
+  | 7.0 | 602 (37, 10) | 0.205 | 0.117 | 0.814 | no |
+  | 7.5 | 602 (37, 10) | 0.256 | 0.117 | 0.818 | no |
+  | 8.0 | 586 (36, 10) | 0.197 | 0.102 | 1.02 | no |
+  | 8.5 | 3 (0, 3) | 0.110 | 0.078 | 25.6 | no |
+
+  (i, j) derived from the cell index, q = 16 i + j. **No line meets the bar.** The cells that set the per-cell error are ordinary in volume and in rho omega, away from the walls, and no single cell dominates (shares 0.09 to 0.27). So the thin-cell floor of D's step 3 is not what sets the error, and K2' below is not read as F2's proof.
+- What the probe does show (measured): from 5 to 8 ms the error sits in one place, cells (36 to 38, 10) at mid radius about a quarter of the way down the chamber's columns, and the turbulence's error stays at 1.8e-4 to 7.2e-4 while the bulk's is 1.6e-6 to 1.1e-5. Inferred, not checked: a turbulence feature there (a shear layer or a k-omega front) whose transport increments are not smooth from step to step.
+- The cost (measured on pP's lines): by 8.5 ms 18,781 inner iterations went into rejected attempts, against 10,912 on accepted steps; 536 steps were redone on the time error.
+- On this build pP passed 8.5 ms's line normally (its end), where tonight's n40 stalled on f2780444; whether it stalls after 8.5 ms is not tested here (pP ends at 8.5 ms).
