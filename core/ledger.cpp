@@ -41,6 +41,7 @@ Sums sums(const std::vector<Element>& elements,bool relativistic) {
         s.unmixed+=e.massFlow*e.unmixedEnthalpy;
         s.bound+=e.massFlow*e.boundEnthalpy;
         s.thermal+=e.massFlow*e.thermalEnthalpy;
+        s.turbulent+=e.massFlow*e.turbulentEnthalpy;
         s.transverse+=0.5*e.massFlow*e.transverseSpeed*e.transverseSpeed;
         s.axialKinetic+=0.5*e.massFlow*e.axialVelocity*e.axialVelocity;
     }
@@ -55,6 +56,7 @@ Ledger fromSums(const Sums& s,const Inputs& inputs) {
     out.unmixed=s.unmixed;
     out.bound=s.bound;
     out.thermal=s.thermal;
+    out.turbulent=s.turbulent;
     out.transverse=s.transverse;
     out.scalarMomentumFlow=s.scalarMomentum;
     const double axialKinetic=s.axialKinetic;
@@ -103,6 +105,8 @@ Ledger fromSums(const Sums& s,const Inputs& inputs) {
     out.efficiency=inputs.availablePower>0?out.jetPower/inputs.availablePower:0;
     out.residual=inputs.availablePower-out.jetPower
         -(out.unmixed+out.bound+out.thermal+out.transverse+out.nonUniform+out.wallHeat+out.storage)+out.pressureCredit;
+    // The turbulent line (check L4c), subtracted apart so that a ledger without it keeps its residual bit for bit.
+    if(out.turbulent!=0) out.residual-=out.turbulent;
     out.thrustRatio=out.limitSpeed>0?out.thrust/(out.massFlow*out.limitSpeed):0;
     out.axialFraction=out.scalarMomentumFlow>0?out.momentumFlow/out.scalarMomentumFlow:0;
     return out;
@@ -223,6 +227,14 @@ Pulse::State Pulse::initialState(const Mesh& mesh,int subdivisions) const {
     return out;
 }
 
+double totalEnergyFlow(const Inputs& inputs) {
+    if(inputs.relativistic) throw std::runtime_error("Ledger: totalEnergyFlow is not for relativistic elements");
+    double sum=0;
+    for(const Element& e:inputs.elements)
+        sum+=e.massFlow*(inputs.enthalpyZero+e.unmixedEnthalpy+e.boundEnthalpy+e.thermalEnthalpy+e.turbulentEnthalpy
+                         +0.5*(e.axialVelocity*e.axialVelocity+e.transverseSpeed*e.transverseSpeed));
+    return sum;
+}
 std::string table(const Ledger& l) {
     char line[160];
     std::string out;
@@ -239,6 +251,7 @@ std::string table(const Ledger& l) {
     row("unmixed",l.unmixed);
     row("bound",l.bound);
     row("thermal",l.thermal);
+    if(l.turbulent!=0) row("turbulent",l.turbulent);
     row("transverse",l.transverse);
     row("non-uniform",l.nonUniform);
     row("wall heat",l.wallHeat);
@@ -342,6 +355,7 @@ Inputs ofChamber(const Flow& flow,const Measurements& mean,double storage,bool a
     const double hDeadIn=zeroEnthalpy(medium,deadIn.data());
     Inputs out;
     out.availablePower=power-supplied*hDeadIn;
+    out.enthalpyZero=hDeadIn;
     out.wallHeat=-mean.wallHeatFlow;
     out.storage=storage;
     const int i=mesh.nz-1;
@@ -350,6 +364,10 @@ Inputs ofChamber(const Flow& flow,const Measurements& mean,double storage,bool a
         Primitive w=flow.cellPrimitive(cell);
         std::vector<double> y=flow.massFractions(cell);
         double t=flow.temperature(cell);
+        // rho k (Flow::turbulence holds rho k and rho omega per cell with turbulence on, else nothing).
+        const std::vector<double>& turbulence=flow.turbulence();
+        const bool turbulent=turbulence.size()==2*mesh.cells.size();
+        double rhoK=turbulent?turbulence[2*cell]:0.0;
         if(atFace&&i>0) {
             const std::size_t inner=mesh.index(i-1,j);
             const Primitive v=flow.cellPrimitive(inner);
@@ -357,6 +375,7 @@ Inputs ofChamber(const Flow& flow,const Measurements& mean,double storage,bool a
             auto face=[](double last,double before) { return 1.5*last-0.5*before; };
             w.rho=face(w.rho,v.rho);w.uz=face(w.uz,v.uz);w.ur=face(w.ur,v.ur);w.p=face(w.p,v.p);
             t=face(t,flow.temperature(inner));
+            if(turbulent) rhoK=std::fmax(0.0,face(rhoK,turbulence[2*inner]));
             double sum=0;
             for(std::size_t k=0;k<n;++k) { y[k]=std::fmax(0.0,face(y[k],yInner[k]));sum+=y[k]; }
             for(double& v2:y) v2/=sum;
@@ -372,6 +391,7 @@ Inputs ofChamber(const Flow& flow,const Measurements& mean,double storage,bool a
         e.unmixedEnthalpy=hDead-hDeadIn;
         e.boundEnthalpy=h0-hDead;
         e.thermalEnthalpy=medium.enthalpy(t,y.data())-h0;
+        e.turbulentEnthalpy=w.rho>0?5.0/3*rhoK/w.rho:0.0;
         out.elements.push_back(e);
     }
     return out;

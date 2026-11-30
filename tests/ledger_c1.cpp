@@ -55,7 +55,8 @@ int main(int argc, char** argv) {
   int failures = 0;
   // L4 (cell values, kept for the record, not judged again) and L4b (extrapolated to the exit face, judged).
   for (const bool atFace : {false, true}) {
-    const ledger::Inputs in = ledger::ofChamber(flow, mean, storage, atFace);
+    ledger::Inputs in = ledger::ofChamber(flow, mean, storage, atFace);
+    for (ledger::Element& e : in.elements) e.turbulentEnthalpy = 0;  // L4 and L4b as they were registered: no turbulent line
     const ledger::Ledger l = ledger::evaluate(in);
     const char* tag = atFace ? "L4b" : "L4";
     std::printf("--- elements %s\n", atFace ? "at the exit face (L4b)" : "at the last cells (L4)");
@@ -69,6 +70,39 @@ int main(int argc, char** argv) {
     check("mass flow, elements against the booked outlet", std::fabs(l.massFlow / mean.outletMassFlow - 1));
     check("vacuum thrust at the exit, elements against booked", std::fabs(l.thrust / mean.outletMomentumFlux - 1));
     check("residual over the available power", std::fabs(l.residual / l.availablePower));
+  }
+  // L4c (LEDGER.md, registered 29 November before this was written): the exit-face elements with the turbulent line,
+  // and the elements' total energy flow against the engine's booked outlet energy flow.
+  {
+    const ledger::Inputs in = ledger::ofChamber(flow, mean, storage, true);
+    const ledger::Ledger l = ledger::evaluate(in);
+    const double span = now.time - before.time, available = l.availablePower;
+    const double efflux = ledger::totalEnergyFlow(in);
+    const double igniter = (now.igniterEnergy - before.igniterEnergy) / span;
+    // The power in as the ledger takes it (the supplies' total enthalpy flow at their present opening, and the igniter).
+    const double supplied = available + mean.supplyMassFlow * in.enthalpyZero;
+    std::printf("--- elements at the exit face with the turbulent line (L4c)\n");
+    std::fputs(ledger::table(l).c_str(), stdout);
+    std::printf("eta %.6f; turbulent line %.6e W (%.4f %% of the available power)\n", l.efficiency, l.turbulent, 100 * l.turbulent / available);
+    std::printf("energy flows over the window [W]: the elements' total %.9e, booked outlet %.9e; booked inlet %.9e + igniter %.6e, "
+                "the ledger's power in %.9e; wall heat into the gas %.6e; storage %.6e\n",
+                efflux, mean.outletEnergyFlow, mean.inletEnergyFlow, igniter, supplied, mean.wallHeatFlow, storage);
+    std::printf("reported, over the available power: the supply side (booked inlet + igniter - the ledger's power in) %.4e; the booked "
+                "budget's closure (inlet + igniter + wall heat - outlet - storage) %.4e\n",
+                (mean.inletEnergyFlow + igniter - supplied) / available,
+                (mean.inletEnergyFlow + igniter + mean.wallHeatFlow - mean.outletEnergyFlow - storage) / available);
+    std::printf("booked sources as mean powers over the window [W]: turbulence correction %.6e, clipped rho k %.6e, prescribed rho k %.6e\n",
+                (now.correctionEnergy - before.correctionEnergy) / span, (now.clippedTurbulentEnergy - before.clippedTurbulentEnergy) / span,
+                (now.prescribedTurbulentEnergy - before.prescribedTurbulentEnergy) / span);
+    auto check = [&](const char* name, double value) {
+      const bool ok = value <= 0.01;
+      std::printf("%s L4c %-64s %.4e (bar 1.0e-02)\n", ok ? "PASS" : "FAIL", name, value);
+      if (!ok) ++failures;
+    };
+    check("mass flow, elements against the booked outlet", std::fabs(l.massFlow / mean.outletMassFlow - 1));
+    check("vacuum thrust at the exit, elements against booked", std::fabs(l.thrust / mean.outletMomentumFlux - 1));
+    check("total energy flow, elements less booked outlet, over the available", std::fabs(efflux - mean.outletEnergyFlow) / available);
+    check("residual over the available power, with the turbulent line", std::fabs(l.residual / available));
   }
   std::printf("%d failed\n", failures);
   return failures ? 1 : 0;

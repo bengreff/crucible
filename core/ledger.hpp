@@ -22,6 +22,9 @@ inline constexpr double kStandardGravity=9.80665;  // m/s^2, for Isp
 struct Element {
     double massFlow{}, axialVelocity{}, transverseSpeed{}, pressureForce{};
     double unmixedEnthalpy{}, boundEnthalpy{}, thermalEnthalpy{};
+    // 5/3 k [J/kg], the turbulent part of the engine's total enthalpy h + u^2 / 2 + 5/3 k (LEDGER.md, check L4c);
+    // zero where the flow carries no modelled turbulence. Not used by the relativistic elements.
+    double turbulentEnthalpy{};
 };
 // availablePower: the power in less the supplied mass flow times the supply's dead-state enthalpy [W].
 // wallHeat: net heat leaving the medium through walls [W]. storage: dE/dt of the medium inside [W].
@@ -34,6 +37,9 @@ struct Inputs {
     // momentum flow [N], added to the thrust; both only with `relativistic`.
     bool relativistic{false};
     double radiated{}, radiatedMomentum{};
+    // The supply's dead-state enthalpy on the medium's own zero [J/kg] (ofChamber sets it): the elements' three
+    // enthalpies are above it, so totalEnergyFlow can be compared with an engine's booked outlet energy flow.
+    double enthalpyZero{};
 };
 struct Ledger {
     double massFlow{}, momentumFlow{}, pressureForce{}, thrust{};
@@ -46,11 +52,16 @@ struct Ledger {
     // radiated line [W], and whether the elements were relativistic.
     double scalarMomentumFlow{}, axialFraction{}, thrustRatio{}, radiated{};
     bool relativistic{false};
+    // The turbulent kinetic energy's loss line [W], the sum of dm times 5/3 k (check L4c); in the residual.
+    double turbulent{};
 };
 Ledger evaluate(const Inputs& inputs);
 // evaluate() in its two steps (docs/evidence/PULSE.md, section 1): the element sums every line is formed from, and
 // the lines formed from the sums and the inputs' powers (fromSums does not read inputs.elements).
-struct Sums { double mass{}, momentum{}, pressure{}, unmixed{}, bound{}, thermal{}, transverse{}, axialKinetic{}, scalarMomentum{}; };
+struct Sums {
+    double mass{}, momentum{}, pressure{}, unmixed{}, bound{}, thermal{}, transverse{}, axialKinetic{}, scalarMomentum{};
+    double turbulent{};  // the sum of dm times 5/3 k (check L4c); not formed for relativistic elements
+};
 Sums sums(const std::vector<Element>& elements,bool relativistic);
 Ledger fromSums(const Sums& sums,const Inputs& inputs);
 
@@ -105,6 +116,9 @@ struct Pulse {
     // The frozen ionization carried out by an expelled mass (min(1, expelled / mass) of it).
     [[nodiscard]] double frozenIonization(double expelled) const { return ionization*std::fmin(1.0,expelled/mass); }
 };
+// The efflux's total energy flow on the medium's enthalpy zero [W]: the sum over the elements of
+// dm (enthalpyZero + unmixed + bound + thermal + turbulent + (u_a^2 + u_t^2) / 2). Not for relativistic elements.
+double totalEnergyFlow(const Inputs& inputs);
 // The lines as fractions of the available power, one per row, for a log.
 std::string table(const Ledger& ledger);
 
