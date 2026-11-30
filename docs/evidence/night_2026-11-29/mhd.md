@@ -18,14 +18,20 @@ Goal: the first working piece of milestone M: the MHD step as a module beside `F
 - 22:40 section 12 registered (on main): checks H (z-pinch equilibrium) and I (Ferraro isorotation) for the hoop terms, which A to G never exercise.
 - 22:43 section 11 addendum (docs): with a conducting wall the coil also pushes on the wall's induced sheet, so the coil's own force is minus the open ends' cross stress (Field::coilForce); device thrust unchanged.
 - 22:46 section 13 registered: species in the MHD step and check A2 (two-species Sod against Flow).
-- NOT BUILT, on the branch only (main takes them after a build): boundEnthalpy, unlimitedAxialSlopes, checks b2 and d2; checks h and i; Field::coilForce; the driver's storage; species with check a2.
+- The commits marked NOT BUILT (boundEnthalpy, unlimitedAxialSlopes, b2, d2, h, i, coilForce, the driver's storage, species with a2) were built and run at 22:58 (section 16).
+- 22:57 all-clear: tree re-sent to /dev/shm/n29_mhd; the branch tip (all the formerly unbuilt commits) built with no warnings; every check run (MHD.md section 16): A2 bit for bit, B2, D2(a), H PASS; D2(b), I FAIL (I mis-designed: line-tied wall), I2 registered and run (largest 1.7e-2 against 1e-2 FAIL, converging); the nozzle driver ran 3,000 steps.
+- 23:04 section 17 registered (upwinded EMF, check K); 23:06 K FAILS with the upwinded EMF (more dissipative than the mean); the default stays the mean.
+- 23:09 to 23:11 the pulsed driver (section 18): with a coil field and a tenuous background it stops at step about 200 (low-beta positivity); without the field, 4,000 steps, budgets at round-off; the pulse ledger needs the plume fraction.
+- 23:13 to 23:17 the core/flow integration (section 19): the patch applied to main 4808504, core/mhd on the shared reconstruction; FD digests identical, the core suite's output identical, A and A2 bit for bit.
 - Candidate for the plan's "magnetic-nozzle limit check" (not registered): the low-beta paraxial limit, where a supersonic plasma follows its flux tube, A proportional to 1/B, and the on-axis Mach number follows the area-Mach relation. It needs the plasma-vacuum treatment: with the wall on the flux tube the wall, not the field, would do the confining, so the check would not test the field.
 
 ## Running on backhouse (PIDs)
 
-- none (every run was a foreground ssh that returned; backhouse closed from 22:45 for the disk repair)
+- none (every run is a foreground ssh that returned). Scratch on the RAM disk: /dev/shm/n29_mhd/src, build, srcA, buildA, tmp (safe to clear).
 
 ## Next
 
-1. After the lead's all-clear (and if this session's permission allows ssh to backhouse again): send the branch tip, build, run a0 a a2 f s c e b2 d2 h i b d g and the driver (`crucible_mhd_nozzle 3000 60 12`) one at a time (script prepared), fix any compile error in the unbuilt commits, record results in MHD.md, send "ready".
-2. MHD.md section 8, in order.
+1. Dual energy (section 8, item 5): the blocker for every magnetized low-beta case (C's strong loop, the pulsed driver with a field).
+2. The elements carry the plume fraction, and the pulse ledger takes the pulse's share (section 18).
+3. Section 10's steps 3, 7, 8 (the face-flux policy, stableDt's hooks, the field as a block of Flow's state).
+4. MHD.md section 8, the rest in order.
