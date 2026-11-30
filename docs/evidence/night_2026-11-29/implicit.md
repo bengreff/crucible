@@ -42,3 +42,9 @@ Brief: SPEED_PLAN.md section 5, item 6: samples from BDF2's interpolant, k and o
 4. **The timing run** on a quiet machine: `docs/evidence/implicit_tier1/timing.sh` (prepared, never launched).
 5. **Item 5** (a cheaper p0 sample): proposed with its check in IMPLICIT_TIER1.md, not built; worth it only once the gas step is on the GPU.
 6. **The device smoother:** red-black Gauss-Seidel matches LU-SGS's iterations on tier 1 (S-T); the GPU worker's wavefront-versus-red-black choice can start from it.
+
+## implicit2 (the next owner, from 23:27 CST)
+
+- 23:27: fast-forwarded this worktree to main ade40d4. Part 3's eba334c cherry-picked onto it with no conflict (f8b5d08). Its two new driver fields (`books`, `lastEmitted`) change tier 1's checkpoint layout, so the checkpoint is now **version 4** (7f86dca), with R4 (Anderson's restart, on the part-3 build, so the books restart too) and A (Anderson on by default) registered in IMPLICIT_TIER1.md before any build or run.
+- Anderson's history needs no checkpoint field (derived from the code: `andersonX_`, `andersonG_` and `andersonWeight_` are assigned afresh at each attempt's start in `Flow::implicitStep`); R4 tests it.
+- 23:32: `implicit_tier1/part3b.sh` started on backhouse's RAM disk `/dev/shm/n29_implicit2/p3` (nothing on the Linux disk), attached from a Mac background ssh (its shell pid 24578 in `p3/started`). Builds: rf (main ade40d4) tier 1 md5 4eb4fa15, pm (this branch) faf8703a, no warnings. Runs one at a time: pm40, pm10, rf10, a40, a40b (killed, then resumed), rf40, pmx.
