@@ -356,3 +356,16 @@ Checks:
 - **DE2, on and unused is unchanged.** With the option on, Sod (A's case, no field, E reliable everywhere) is still bit for bit against Flow: the sync resets only rho s there.
 - **DE3, the strong loop.** C's case with the first loop amplitude (2e-4 T m^2), dual energy on: it advances 2,000 steps (it could not advance one without); the largest divergence at most 1e-13; mass and axial momentum balances at most 1e-12, the energy balance with the sync energy booked at most 1e-12; the sync energy and the share of cells on the entropy branch reported.
 - **DE4, the pulsed driver** with the 0.1 T coil and the 1e-6 kg/m^3 background, dual energy on: reported, not judged (how far it runs, the sync energy, the budgets).
+
+**Results** (backhouse, RAM disk, one thread, 23:20 CST; measured):
+
+| Check | Measured | Bar | Verdict |
+|---|---|---|---|
+| DE1 off: A, A2 bit for bit; FD digests | 1,600 and 2,400 of all values; the five digests as in section 19 | identical | PASS |
+| DE2 on and unused: A, A2 against Flow | bit for bit (1,600 and 2,400) | 1e-12 | PASS |
+| DE3 the strong loop, steps advanced | 2,000 (none without) | 2,000 | PASS |
+| DE3 largest divergence | 5.9e-17 | 1e-13 | PASS |
+| DE3 mass, axial momentum balance | 1.7e-15, 1.0e-16 | 1e-12 | PASS |
+| DE3 energy balance with the sync booked | 6.5e-16 (sync energy 0.548 J of the content's 345 J) | 1e-12 | PASS |
+
+DE4, the pulsed driver with the 0.1 T coil and dual energy on (reported, not judged): with the 1e-6 kg/m^3, 1 Pa background it now runs all 4,000 steps (it stopped at 188 without) to t = 1.06e-5 s, budgets at most 1.6e-14, div B at most 2.2e-17, min beta 5e-6, sync energy 0.40 J, 4,706 HLL fallbacks, no pulse mass at the exit yet; with 1e-4 kg/m^3 at 100 Pa all 4,000 steps (stopped at 218 without) to t = 1.08e-4 s, budgets at most 7.9e-15, sync 0.085 J, 82 fallbacks, expelled pulse 2.2e-7 kg and background 5.8e-7 kg. So the low-beta positivity that stopped both magnetized pulsed runs is lifted by the dual energy with its synchronisation booked, and the conservation budgets stay at round-off. The many HLL fallbacks in the tenuous case say the star states are often inadmissible there; that, the pulse ledger's plume fraction (section 18) and the background's influence (V4) remain before any pulsed number means anything. The default stays off until the nozzle and pulse cases are re-registered with it.
