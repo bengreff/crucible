@@ -1,6 +1,8 @@
 // Checks C0 to C5 (the applied field, core/coil) and P1 to P7 (the energetic particles, core/energetic), as
 // pre-registered in docs/evidence/ANTIMATTER.md, section 4.
 #include "core/coil.hpp"
+#include "core/energetic.hpp"
+#include "core/ledger.hpp"
 
 #include <algorithm>
 #include <cmath>
@@ -143,6 +145,252 @@ void reaction() {
     const double error=std::fabs(onSecond+onFirst)/std::fabs(onSecond);
     check(error<=1e-12,"C5 the two loops' forces equal and opposite",error,1e-12);
 }
+
+using energetic::Particle;
+using energetic::Population;
+constexpr double kC=energetic::kLightSpeed;
+const double kBeta=0.81,kGamma=1/std::sqrt(1-kBeta*kBeta),kU=kGamma*kBeta*kC;  // the pions of the brief
+double omega(double b,double gamma) { return energetic::kElementaryCharge*b/(gamma*energetic::kPionMass); }
+
+// P1: gyration in a uniform field, the orbit through the axis.
+void gyration() {
+    const double b=2;
+    const field::Uniform uniform(b);
+    const double w=omega(b,kGamma),dt=0.01/w;
+    const double rg=kGamma*energetic::kPionMass*kBeta*kC/(energetic::kElementaryCharge*b);
+    Particle p=energetic::pion(1,kU,0,0);
+    const int steps=static_cast<int>(std::lround(10*2*kPi/0.01));
+    double worstRadius=0,angle=0.5*kPi,unwrapped=0;
+    for(int n=0;n<steps;++n) {
+        Population::push(p,uniform,dt);
+        const double dx=p.x,dy=p.y+rg;  // the centre is at (0, -r_g) for a positive charge in +z
+        worstRadius=std::max(worstRadius,std::fabs(std::hypot(dx,dy)/rg-1));
+        const double next=std::atan2(dy,dx);
+        double d=next-angle;
+        if(d>kPi) d-=2*kPi;
+        if(d<-kPi) d+=2*kPi;
+        unwrapped+=d;
+        angle=next;
+    }
+    const double perStep=-unwrapped/steps,expected=2*std::atan(0.005);
+    const double periodError=(2*kPi*dt/perStep)/(2*kPi/w)-1,predicted=0.01*0.01/12;
+    std::printf("P1 r_g %.9e m, %d steps, phase per step %.15e (2 atan(Omega dt / 2) %.15e), period error %.6e\n",rg,steps,
+                perStep,expected,periodError);
+    check(worstRadius<=1e-10,"P1 every position on the analytic gyro-circle",worstRadius,1e-10);
+    check(std::fabs(perStep/expected-1)<=1e-10,"P1 phase per step against 2 atan(Omega dt / 2)",std::fabs(perStep/expected-1),1e-10);
+    check(std::fabs(periodError)<=1e-4,"P1 period against 2 pi gamma m / (e B)",std::fabs(periodError),1e-4);
+    check(std::fabs(periodError/predicted-1)<=1e-2,"P1 period error against (Omega dt)^2 / 12",std::fabs(periodError/predicted-1),1e-2);
+}
+
+// P2: energy over 1e6 steps in a two-loop bottle.
+void energy() {
+    field::Coils bottle;
+    bottle.addLoop(1.5,-1.5,2e7);
+    bottle.addLoop(1.5,1.5,2e7);
+    const double b0=bottle.at(0.05,0).z,dt=0.05/omega(b0,kGamma);
+    const double pitch=85*kPi/180;
+    Particle p=energetic::pion(1,0,kU*std::sin(pitch),kU*std::cos(pitch));
+    p.x=0.05;
+    const double k0=p.gamma()-1;
+    double worst=0,zMin=0,zMax=0,rMax=0;
+    for(int n=0;n<1000000;++n) {
+        Population::push(p,bottle,dt);
+        // gamma - 1 = u^2 / (c^2 (gamma + 1)), without cancellation.
+        const double u2=p.ux*p.ux+p.uy*p.uy+p.uz*p.uz,k=u2/(kC*kC*(std::sqrt(1+u2/(kC*kC))+1));
+        worst=std::max(worst,std::fabs(k/k0-1));
+        zMin=std::min(zMin,p.z);zMax=std::max(zMax,p.z);rMax=std::max(rMax,p.r());
+    }
+    std::printf("P2 B at birth %.4f T, dt %.4e s; over 1e6 steps z in [%.4f, %.4f] m, r up to %.4f m (%s)\n",b0,dt,zMin,zMax,rMax,
+                zMax<1.5&&zMin>-1.5?"trapped":"left the bottle");
+    check(worst<=1e-10,"P2 largest relative change of gamma - 1 over 1e6 steps",worst,1e-10);
+}
+
+// P3: the magnetic moment and the mirror in a slowly converging field.
+void mirror() {
+    const double b0=10,l=50;
+    const field::LinearParaxial converging(-10,40,b0*(1-10/l),b0*(1+40/l),1e3);
+    const double dt=0.05/omega(b0,kGamma),pitch=60*kPi/180;
+    Particle p=energetic::pion(1,kU*std::sin(pitch),0,kU*std::cos(pitch));
+    auto moment=[&](const Particle& q) {
+        const field::Vector b=converging.at(q.r(),q.z);
+        const double r=q.r(),bx=r>0?b.r*q.x/r:0,by=r>0?b.r*q.y/r:0,mag=std::sqrt(bx*bx+by*by+b.z*b.z);
+        const double along=(q.ux*bx+q.uy*by+q.uz*b.z)/mag;
+        return (q.ux*q.ux+q.uy*q.uy+q.uz*q.uz-along*along)/mag;
+    };
+    const double mu0=moment(p),uz0=p.uz;
+    double zTop=0,worstMoment=0;
+    long n=0;
+    while(n<10000000) {
+        Population::push(p,converging,dt);
+        ++n;
+        zTop=std::max(zTop,p.z);
+        worstMoment=std::max(worstMoment,std::fabs(moment(p)/mu0-1));
+        if(p.z<0&&p.uz<0) break;
+    }
+    const double zMirror=l*(1/(std::sin(pitch)*std::sin(pitch))-1);
+    std::printf("P3 %ld steps; turned at z %.6f m (guiding centre %.6f m); back at z = 0 with u_z / u_z0 %.6f\n",n,zTop,zMirror,p.uz/uz0);
+    check(std::fabs(zTop/zMirror-1)<=1e-2,"P3 the turning point against l (1 / sin^2 - 1)",std::fabs(zTop/zMirror-1),1e-2);
+    check(worstMoment<=1e-2,"P3 the magnetic moment's largest excursion",worstMoment,1e-2);
+    check(std::fabs(p.uz/uz0+1)<=1e-2,"P3 p_z back at z = 0 against minus its start",std::fabs(p.uz/uz0+1),1e-2);
+}
+
+// P4: second order in the step.
+void convergence() {
+    const field::Coils coils=threeLoops();
+    Particle start=energetic::pion(1,0.3*kU,0.8*kU,0.52*kU);
+    const double norm=std::sqrt(0.3*0.3+0.8*0.8+0.52*0.52);
+    start.ux/=norm;start.uy/=norm;start.uz/=norm;
+    start.x=0.2;start.z=0.3;
+    const double b=std::hypot(coils.at(0.2,0.3).r,coils.at(0.2,0.3).z),w=omega(b,kGamma);
+    const double total=20*2*kPi/w;
+    auto run=[&](int steps) {
+        Particle p=start;
+        const double dt=total/steps;
+        for(int n=0;n<steps;++n) Population::push(p,coils,dt);
+        return p;
+    };
+    const int base=628;  // Omega dt = 0.2 at birth
+    const Particle ref=run(base*64),a=run(base),b2=run(2*base),c4=run(4*base);
+    auto error=[&](const Particle& p) { return std::sqrt((p.x-ref.x)*(p.x-ref.x)+(p.y-ref.y)*(p.y-ref.y)+(p.z-ref.z)*(p.z-ref.z)); };
+    std::printf("P4 B at birth %.4f T; position errors at Omega dt 0.2, 0.1, 0.05: %.4e %.4e %.4e m\n",b,error(a),error(b2),error(c4));
+    within("P4 error ratio, Omega dt 0.2 over 0.1",error(a)/error(b2),3.5,4.5);
+    within("P4 error ratio, Omega dt 0.1 over 0.05",error(b2)/error(c4),3.5,4.5);
+    // P4b: the same in P2's bottle, where the orbit stays trapped and the field bounded along it.
+    field::Coils bottle;
+    bottle.addLoop(1.5,-1.5,2e7);
+    bottle.addLoop(1.5,1.5,2e7);
+    const double pitch=85*kPi/180,bb=bottle.at(0.05,0).z,total2=20*2*kPi/omega(bb,kGamma);
+    auto trapped=[&](int steps) {
+        Particle p=energetic::pion(1,0,kU*std::sin(pitch),kU*std::cos(pitch));
+        p.x=0.05;
+        const double dt=total2/steps;
+        for(int n=0;n<steps;++n) Population::push(p,bottle,dt);
+        return p;
+    };
+    const Particle ref2=trapped(base*64),a2=trapped(base),b3=trapped(2*base),c5=trapped(4*base);
+    auto error2=[&](const Particle& p) { return std::sqrt((p.x-ref2.x)*(p.x-ref2.x)+(p.y-ref2.y)*(p.y-ref2.y)+(p.z-ref2.z)*(p.z-ref2.z)); };
+    std::printf("P4b bottle, B at birth %.4f T; position errors at Omega dt 0.2, 0.1, 0.05: %.4e %.4e %.4e m\n",bb,error2(a2),error2(b3),error2(c5));
+    within("P4b error ratio, Omega dt 0.2 over 0.1",error2(a2)/error2(b3),3.5,4.5);
+    within("P4b error ratio, Omega dt 0.1 over 0.05",error2(b3)/error2(c5),3.5,4.5);
+}
+
+// Isotropic directions in antithetic pairs.
+void isotropicPairs(Population& population,int count,std::uint64_t seed,double u,double z=0) {
+    std::uint64_t state=seed;
+    for(int k=0;k<count/2;++k) {
+        const double c=2*energetic::uniform(state)-1,phi=2*kPi*energetic::uniform(state),s=std::sqrt(std::fmax(0.0,1-c*c));
+        for(int sign:{1,-1}) {
+            Particle p=energetic::pion(1,sign*u*s*std::cos(phi),sign*u*s*std::sin(phi),sign*u*c);
+            p.z=z;
+            population.add(p);
+        }
+    }
+}
+
+// P5: the zero-field source.
+void zeroField() {
+    const field::Uniform none(0);
+    const int count=100000;
+    {
+        energetic::Settings settings;
+        settings.boundary.zMin=-1;settings.boundary.zMax=1;settings.boundary.radius=1;
+        Population population(none,settings);
+        isotropicPairs(population,count,5,kU);
+        population.run(2e-10,1e-6);
+        const double net=std::fabs(population.tally().escapedMomentum)/population.tally().escapedScalarMomentum;
+        check(net<=1e-14&&population.particles().empty(),"P5a all faces open: net axial momentum, of sum |p|",net,1e-14);
+    }
+    energetic::Settings settings;
+    settings.boundary.zMin=0;settings.boundary.zMax=1;settings.boundary.radius=1;
+    settings.boundary.back=energetic::Boundary::Face::Absorbing;
+    Population population(none,settings);
+    isotropicPairs(population,count,6,kU);
+    population.run(2e-10,1e-6);
+    const ledger::Ledger l=ledger::evaluate(population.efflux(1.0));
+    const double eta=l.momentumFlow/population.tally().bornScalarMomentum,sigma=std::sqrt(1.0/(24*count));
+    std::printf("P5b eta_n %.6f (1/4, sigma %.2e): %.2f sigma\n",eta,sigma,(eta-0.25)/sigma);
+    check(std::fabs(eta-0.25)<=4*sigma,"P5b back face absorbing: eta_n against 1/4",std::fabs(eta-0.25),4*sigma);
+    const double cross=std::fabs(population.deviceImpulse()-l.thrust)/population.tally().bornScalarMomentum;
+    check(cross<=1e-12,"P5c device-side thrust against the ledger's F",cross,1e-12);
+}
+
+// P6: decay statistics and kinematics.
+void decays() {
+    const field::Uniform none(0);
+    const int count=100000;
+    const double gt=kGamma*energetic::kPionLifetime,dt=1e-3*gt;
+    for(bool dilation:{true,false}) {
+        energetic::Settings settings;
+        settings.decay=true;
+        settings.dilation=dilation;
+        settings.seed=dilation?7:8;
+        Population population(none,settings);
+        for(int k=0;k<count;++k) population.add(energetic::pion(1,0,0,kU));
+        int step=0;
+        for(int mark:{500,1000,2000}) {
+            while(step<mark) { population.advance(dt);++step; }
+            double alive=0;
+            for(const Particle& p:population.particles()) alive+=p.species==energetic::Species::PionPlus;
+            const double t=mark*dt,expected=std::exp(-t/(dilation?gt:energetic::kPionLifetime));
+            const double s=alive/count,sigma=std::sqrt(expected*(1-expected)/count);
+            char name[96];
+            std::snprintf(name,sizeof name,"P6 survival at %.1f gamma tau, dilation %s (%.5f, expected %.5f)",t/gt,dilation?"on":"off",s,expected);
+            check(std::fabs(s-expected)<=4*sigma,name,std::fabs(s-expected),4*sigma);
+        }
+    }
+    std::uint64_t state=9;
+    double worstP=0,worstE=0,worstMass=0;
+    for(int k=0;k<1000;++k) {
+        const double beta=0.99*energetic::uniform(state),g=1/std::sqrt(1-beta*beta),u=g*beta*kC;
+        const double c=2*energetic::uniform(state)-1,phi=2*kPi*energetic::uniform(state),s=std::sqrt(1-c*c);
+        const Particle pi=energetic::pion(1,u*s*std::cos(phi),u*s*std::sin(phi),u*c);
+        const Population::Decay d=Population::decay(pi,2*energetic::uniform(state)-1,2*kPi*energetic::uniform(state));
+        const double m=energetic::kPionMass,mm=energetic::kMuonMass;
+        const double pStar=(m*m-mm*mm)*kC/(2*m);
+        const double dx=m*pi.ux-(mm*d.muon.ux+d.nx),dy=m*pi.uy-(mm*d.muon.uy+d.ny),dz=m*pi.uz-(mm*d.muon.uz+d.nz);
+        worstP=std::max(worstP,std::sqrt(dx*dx+dy*dy+dz*dz)/(m*u+pStar));
+        const double e=pi.gamma()*m*kC*kC;
+        worstE=std::max(worstE,std::fabs(e-d.muonEnergy-d.neutrinoEnergy)/e);
+        const double p2=mm*mm*(d.muon.ux*d.muon.ux+d.muon.uy*d.muon.uy+d.muon.uz*d.muon.uz);
+        const double invariant=std::sqrt(std::fmax(0.0,d.muonEnergy*d.muonEnergy-p2*kC*kC))/(kC*kC);
+        worstMass=std::max(worstMass,std::fabs(invariant/mm-1));
+    }
+    check(worstP<=1e-12,"P6 decays conserve momentum (worst of 1,000)",worstP,1e-12);
+    check(worstE<=1e-12,"P6 decays conserve energy (worst of 1,000)",worstE,1e-12);
+    check(worstMass<=1e-12,"P6 the muon's invariant mass (worst of 1,000)",worstMass,1e-12);
+}
+
+// P7: the ledger on the escaped population of the idealized nozzle (central case: born at the peak, all faces open).
+void ledgerOnEscapes() {
+    const double length=3.8,radius=1.5,peak=12;
+    const field::LinearParaxial nozzle(0,length,peak,0,radius);
+    const double dt=0.05/omega(peak,kGamma);
+    for(bool decay:{false,true}) {
+        energetic::Settings settings;
+        settings.boundary.zMin=0;settings.boundary.zMax=length;settings.boundary.radius=radius;
+        settings.decay=decay;
+        settings.seed=10;
+        Population population(nozzle,settings);
+        isotropicPairs(population,10000,decay?12:11,kU);
+        population.run(dt,1e-5);
+        const energetic::Tally& t=population.tally();
+        const ledger::Ledger l=ledger::evaluate(population.efflux(1.0));
+        std::printf("P7 decay %s: %zu escapes, %.0f decays, %ld particle steps, %zu left\n%s",decay?"on":"off",
+                    population.escaped().size(),t.decays,t.steps,population.particles().size(),ledger::table(l).c_str());
+        if(!decay) {
+            const double a=std::fabs(l.massFlow/t.escapedMass-1),b=std::fabs(l.momentumFlow-t.escapedMomentum)/t.escapedScalarMomentum;
+            const double k=std::fabs(l.kineticPower/t.escapedEnergy-1);
+            std::printf("P7a mdot %.3e, M %.3e, kinetic %.3e; born against escaped kinetic energy %.3e\n",a,b,k,
+                        std::fabs(t.bornEnergy/t.escapedEnergy-1));
+            check(std::max({a,b,k})<=1e-13,"P7a ledger mdot, M and kinetic power against the tallies",std::max({a,b,k}),1e-13);
+            check(std::fabs(l.residual)/l.availablePower<=1e-10,"P7b decay off: the residual, of P_av",std::fabs(l.residual)/l.availablePower,1e-10);
+            const double cross=std::fabs(population.deviceImpulse()-l.thrust)/t.bornScalarMomentum;
+            check(cross<=1e-10,"P7c device-side thrust against the ledger's F",cross,1e-10);
+        } else {
+            check(std::fabs(l.residual)/l.availablePower<=1e-10,"P7d decay on: the residual, of P_av",std::fabs(l.residual)/l.availablePower,1e-10);
+        }
+    }
+}
 } // namespace
 
 int main(int argc,char** argv) {
@@ -152,7 +400,15 @@ int main(int argc,char** argv) {
     curlAndDivergence();
     farField();
     reaction();
-    (void)fieldOnly;
+    if(!fieldOnly) {
+        gyration();
+        energy();
+        mirror();
+        convergence();
+        zeroField();
+        decays();
+        ledgerOnEscapes();
+    }
     std::printf("%d failed\n",failures);
     return failures?1:0;
 }

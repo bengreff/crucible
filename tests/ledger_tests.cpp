@@ -142,6 +142,150 @@ void bandRule() {
     near("L5 model subtotal below",band.below(ledger::Source::Model),5);
     near("L5 model subtotal above",band.above(ledger::Source::Model),4);
 }
+
+// L6: the relativistic extension (LEDGER.md, Relativistic elements).
+void relativisticExtension() {
+    constexpr double c=299792458.0;
+    // (a) The low-speed limit on L1's sets (the same seed and draws).
+    {
+        std::mt19937_64 rng(20261129);
+        std::uniform_real_distribution<double> unit(0.0,1.0);
+        double worst=0,worstEta=0,fastestJet=0,worstCold=0,worstColdEta=0;
+        for(int set=0;set<1000;++set) {
+            ledger::Inputs in;
+            const int count=1+static_cast<int>(unit(rng)*40);
+            double kinetic=0;
+            for(int k=0;k<count;++k) {
+                ledger::Element e;
+                e.massFlow=1e-3+unit(rng)*10;
+                e.axialVelocity=(2*unit(rng)-1)*5000;
+                e.transverseSpeed=unit(rng)*2000;
+                e.pressureForce=unit(rng)*1e4;
+                e.unmixedEnthalpy=unit(rng)*1e6;
+                e.boundEnthalpy=unit(rng)*5e6;
+                e.thermalEnthalpy=unit(rng)*5e6;
+                kinetic+=0.5*e.massFlow*(e.axialVelocity*e.axialVelocity+e.transverseSpeed*e.transverseSpeed);
+                in.elements.push_back(e);
+            }
+            in.availablePower=1e6+unit(rng)*1e9;
+            in.wallHeat=(2*unit(rng)-1)*1e7;
+            in.storage=(2*unit(rng)-1)*1e7;
+            const ledger::Ledger a=ledger::evaluate(in);
+            in.relativistic=true;
+            const ledger::Ledger b=ledger::evaluate(in);
+            const double scale=std::max({in.availablePower,kinetic,a.jetPower,a.bound+a.thermal+a.unmixed});
+            const double pairs[][2]={{a.momentumFlow,b.momentumFlow},{a.thrust,b.thrust},{a.kineticPower,b.kineticPower},
+                                     {a.transverse,b.transverse},{a.nonUniform,b.nonUniform},{a.jetPower,b.jetPower},
+                                     {a.pressureCredit,b.pressureCredit},{a.residual,b.residual},{a.unmixed,b.unmixed},
+                                     {a.bound,b.bound},{a.thermal,b.thermal},{a.wallHeat,b.wallHeat},{a.storage,b.storage}};
+            for(const auto& p:pairs) worst=std::max(worst,std::fabs(p[0]-p[1])/scale);
+            worst=std::max(worst,std::fabs(a.massFlow-b.massFlow)/a.massFlow);
+            worstEta=std::max(worstEta,std::fabs(a.efficiency-b.efficiency)/std::max(1.0,a.efficiency));
+            const double uF=a.thrust/a.massFlow;
+            fastestJet=std::max(fastestJet,uF*uF/(c*c));
+            // L6e: the same set without its pressure forces, so every speed is at most 5.4 km/s.
+            ledger::Inputs cold=in;
+            cold.relativistic=false;
+            for(auto& e:cold.elements) e.pressureForce=0;
+            const ledger::Ledger a0=ledger::evaluate(cold);
+            cold.relativistic=true;
+            const ledger::Ledger b0=ledger::evaluate(cold);
+            const double scale0=std::max({in.availablePower,kinetic,a0.jetPower,a0.bound+a0.thermal+a0.unmixed});
+            const double pairs0[][2]={{a0.momentumFlow,b0.momentumFlow},{a0.thrust,b0.thrust},{a0.kineticPower,b0.kineticPower},
+                                      {a0.transverse,b0.transverse},{a0.nonUniform,b0.nonUniform},{a0.jetPower,b0.jetPower},
+                                      {a0.pressureCredit,b0.pressureCredit},{a0.residual,b0.residual}};
+            for(const auto& p:pairs0) worstCold=std::max(worstCold,std::fabs(p[0]-p[1])/scale0);
+            worstColdEta=std::max(worstColdEta,std::fabs(a0.efficiency-b0.efficiency)/std::max(1.0,a0.efficiency));
+        }
+        check(worst<=1e-9,"L6a low-speed limit, every line, of the scale",worst,1e-9);
+        check(worstEta<=1e-9,"L6a low-speed limit, eta",worstEta,1e-9);
+        std::printf("L6a the fastest jet speed F / mdot in the sets: (u_F / c)^2 = %.3e\n",fastestJet);
+        check(worstCold<=1e-9,"L6e low-speed limit without pressure, every line",worstCold,1e-9);
+        check(worstColdEta<=1e-9,"L6e low-speed limit without pressure, eta",worstColdEta,1e-9);
+    }
+    // (b) The identities on relativistic sets.
+    {
+        std::mt19937_64 rng(20261130);
+        std::uniform_real_distribution<double> unit(0.0,1.0);
+        double worstKinetic=0,worstJet=0,worstResidual=0,lowestNonUniform=0,lowestTransverse=0;
+        for(int set=0;set<1000;++set) {
+            ledger::Inputs in;
+            in.relativistic=true;
+            const int count=1+static_cast<int>(unit(rng)*40);
+            for(int k=0;k<count;++k) {
+                ledger::Element e;
+                e.massFlow=1e-3+unit(rng)*10;
+                e.axialVelocity=(2*unit(rng)-1)*10*c;
+                e.transverseSpeed=unit(rng)*10*c;
+                e.pressureForce=unit(rng)*1e4;
+                e.unmixedEnthalpy=unit(rng)*1e6;
+                e.boundEnthalpy=unit(rng)*5e6;
+                e.thermalEnthalpy=unit(rng)*5e6;
+                in.elements.push_back(e);
+            }
+            double kinetic=0;
+            for(const auto& e:in.elements) {
+                const double u2=e.axialVelocity*e.axialVelocity+e.transverseSpeed*e.transverseSpeed;
+                kinetic+=e.massFlow*u2/(std::sqrt(1+u2/(c*c))+1);
+            }
+            in.availablePower=unit(rng)*2*kinetic;
+            in.wallHeat=(2*unit(rng)-1)*1e-2*kinetic;
+            in.storage=(2*unit(rng)-1)*1e-2*kinetic;
+            in.radiated=unit(rng)*1e-2*kinetic;
+            in.radiatedMomentum=(2*unit(rng)-1)*1e-2*kinetic/c;
+            const ledger::Ledger l=ledger::evaluate(in);
+            const double u=l.momentumFlow/l.massFlow;
+            const double momentumPower=l.massFlow*u*u/(std::sqrt(1+u*u/(c*c))+1);
+            const double scale=std::max({in.availablePower,kinetic,l.jetPower});
+            worstKinetic=std::max(worstKinetic,std::fabs(kinetic-(momentumPower+l.nonUniform+l.transverse))/scale);
+            worstJet=std::max(worstJet,std::fabs(l.jetPower-(momentumPower+l.pressureCredit))/scale);
+            const double lines=l.unmixed+l.bound+l.thermal+l.transverse+l.nonUniform+l.wallHeat+l.storage+l.radiated;
+            worstResidual=std::max(worstResidual,std::fabs(l.residual-(in.availablePower-l.jetPower-lines+l.pressureCredit))/scale);
+            lowestNonUniform=std::min(lowestNonUniform,l.nonUniform/kinetic);
+            lowestTransverse=std::min(lowestTransverse,l.transverse/kinetic);
+        }
+        check(worstKinetic<=1e-12,"L6b kinetic = momentum + non-uniform + transverse",worstKinetic,1e-12);
+        check(worstJet<=1e-12,"L6b jet = momentum + pressure credit",worstJet,1e-12);
+        check(worstResidual<=1e-12,"L6b residual closes the lines",worstResidual,1e-12);
+        check(lowestNonUniform>=-1e-12,"L6b non-uniform never negative (lowest, of kinetic)",lowestNonUniform,-1e-12);
+        check(lowestTransverse>=-1e-12,"L6b transverse never negative (lowest, of kinetic)",lowestTransverse,-1e-12);
+    }
+    // (c) The relativistic cone.
+    {
+        const double alpha=15*std::numbers::pi/180,beta=0.81,gamma=1/std::sqrt(1-beta*beta),u=gamma*beta*c;
+        const double lambda=0.5*(1+std::cos(alpha)),gammaF=std::sqrt(1+(lambda*u/c)*(lambda*u/c));
+        const double eta=(gammaF-1)/(gamma-1);
+        struct Out { double axial,ratio,eta; };
+        auto cone=[&](int n) {
+            ledger::Inputs in;
+            in.relativistic=true;
+            double kinetic=0;
+            for(int k=0;k<n;++k) {
+                const double a=alpha*k/n,b=alpha*(k+1)/n,theta=0.5*(a+b);
+                ledger::Element e;
+                e.massFlow=std::cos(a)-std::cos(b);
+                e.axialVelocity=u*std::cos(theta);
+                e.transverseSpeed=u*std::sin(theta);
+                kinetic+=e.massFlow*(gamma-1)*c*c;
+                in.elements.push_back(e);
+            }
+            in.availablePower=kinetic;
+            const ledger::Ledger l=ledger::evaluate(in);
+            return Out{l.axialFraction,l.thrustRatio,l.efficiency};
+        };
+        const Out c100=cone(100),c200=cone(200),c400=cone(400);
+        std::printf("L6c analytic: lambda %.9f eta %.9f (gamma %.6f, gamma_F %.6f)\n",lambda,eta,gamma,gammaF);
+        check(std::fabs(c400.axial-lambda)<=1e-5,"L6c axial fraction at N = 400",std::fabs(c400.axial-lambda),1e-5);
+        check(std::fabs(c400.ratio-lambda)<=1e-5,"L6c thrust ratio at N = 400",std::fabs(c400.ratio-lambda),1e-5);
+        check(std::fabs(c400.eta-eta)<=1e-5,"L6c eta at N = 400",std::fabs(c400.eta-eta),1e-5);
+        const double r1=std::fabs(c100.axial-lambda)/std::fabs(c200.axial-lambda);
+        const double r2=std::fabs(c100.ratio-lambda)/std::fabs(c200.ratio-lambda);
+        const double r3=std::fabs(c100.eta-eta)/std::fabs(c200.eta-eta);
+        check(r1>=3.5,"L6c axial fraction error ratio, N = 100 over 200",r1,3.5);
+        check(r2>=3.5,"L6c thrust ratio error ratio, N = 100 over 200",r2,3.5);
+        check(r3>=3.5,"L6c eta error ratio, N = 100 over 200",r3,3.5);
+    }
+}
 } // namespace
 
 int main() {
@@ -149,6 +293,7 @@ int main() {
     coneFlow();
     idealNozzle();
     bandRule();
+    relativisticExtension();
     std::printf("%d failed\n",failures);
     return failures?1:0;
 }

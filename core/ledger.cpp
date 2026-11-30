@@ -7,10 +7,62 @@
 #include <stdexcept>
 
 namespace crucible::ledger {
+namespace {
+// The relativistic lines (LEDGER.md, Relativistic elements): kinetic energy per rest mass u^2 / (gamma + 1), each
+// line formed without cancellation at low speed, so it becomes the nonrelativistic one as u / c -> 0.
+Ledger relativistic(const Inputs& inputs) {
+    constexpr double c=299792458.0,c2=c*c;
+    Ledger out;
+    out.relativistic=true;
+    double axialKinetic=0;
+    for(const Element& e:inputs.elements) {
+        const double uz=e.axialVelocity,ut=e.transverseSpeed,u2=uz*uz+ut*ut;
+        const double g=std::sqrt(1+u2/c2),gz=std::sqrt(1+uz*uz/c2);
+        out.massFlow+=e.massFlow;
+        out.momentumFlow+=e.massFlow*uz;
+        out.pressureForce+=e.pressureForce;
+        out.unmixed+=e.massFlow*e.unmixedEnthalpy;
+        out.bound+=e.massFlow*e.boundEnthalpy;
+        out.thermal+=e.massFlow*e.thermalEnthalpy;
+        out.transverse+=e.massFlow*ut*ut/(g+gz);
+        axialKinetic+=e.massFlow*uz*uz/(gz+1);
+        out.scalarMomentumFlow+=e.massFlow*std::sqrt(u2);
+    }
+    if(!(out.massFlow>0)) throw std::runtime_error("Ledger: the efflux carries no mass");
+    out.thrust=out.momentumFlow+out.pressureForce+inputs.radiatedMomentum;
+    out.exhaustSpeed=out.thrust/out.massFlow;
+    out.specificImpulse=out.exhaustSpeed/kStandardGravity;
+    out.availablePower=inputs.availablePower;
+    // The ideal collimated beam with the available power: gamma* - 1 = x = P_av / (mdot c^2), u* = c sqrt(x (x + 2)).
+    const double x=inputs.availablePower/(out.massFlow*c2);
+    out.limitSpeed=inputs.availablePower>0?std::sqrt(inputs.availablePower/out.massFlow*(x+2)):0;
+    auto beam=[&](double flow) { const double u=flow/out.massFlow;return out.massFlow*u*u/(std::sqrt(1+u*u/c2)+1); };
+    out.jetPower=beam(out.thrust);
+    const double momentumPower=beam(out.momentumFlow);
+    out.nonUniform=axialKinetic-momentumPower;
+    out.kineticPower=axialKinetic+out.transverse;
+    out.pressureCredit=out.jetPower-momentumPower;
+    out.wallHeat=inputs.wallHeat;
+    out.storage=inputs.storage;
+    out.radiated=inputs.radiated;
+    out.efficiency=inputs.availablePower>0?out.jetPower/inputs.availablePower:0;
+    out.thrustRatio=out.limitSpeed>0?out.thrust/(out.massFlow*out.limitSpeed):0;
+    out.axialFraction=out.scalarMomentumFlow>0?out.momentumFlow/out.scalarMomentumFlow:0;
+    out.residual=inputs.availablePower-out.jetPower
+        -(out.unmixed+out.bound+out.thermal+out.transverse+out.nonUniform+out.wallHeat+out.storage+out.radiated)
+        +out.pressureCredit;
+    return out;
+}
+} // namespace
+
 Ledger evaluate(const Inputs& inputs) {
+    if(inputs.relativistic) return relativistic(inputs);
+    if(inputs.radiated!=0||inputs.radiatedMomentum!=0)
+        throw std::runtime_error("Ledger: massless products need relativistic elements");
     Ledger out;
     double axialKinetic=0;
     for(const Element& e:inputs.elements) {
+        out.scalarMomentumFlow+=e.massFlow*std::hypot(e.axialVelocity,e.transverseSpeed);
         out.massFlow+=e.massFlow;
         out.momentumFlow+=e.massFlow*e.axialVelocity;
         out.pressureForce+=e.pressureForce;
@@ -36,6 +88,8 @@ Ledger evaluate(const Inputs& inputs) {
     out.efficiency=inputs.availablePower>0?out.jetPower/inputs.availablePower:0;
     out.residual=inputs.availablePower-out.jetPower
         -(out.unmixed+out.bound+out.thermal+out.transverse+out.nonUniform+out.wallHeat+out.storage)+out.pressureCredit;
+    out.thrustRatio=out.limitSpeed>0?out.thrust/(out.massFlow*out.limitSpeed):0;
+    out.axialFraction=out.scalarMomentumFlow>0?out.momentumFlow/out.scalarMomentumFlow:0;
     return out;
 }
 
@@ -61,6 +115,12 @@ std::string table(const Ledger& l) {
     row("storage",l.storage);
     row("pressure credit",-l.pressureCredit);
     row("residual",l.residual);
+    if(l.relativistic) {
+        row("radiated",l.radiated);
+        std::snprintf(line,sizeof line,"  relativistic: thrust ratio %.6f  axial fraction %.6f  sum dm|u| %.6e N\n",
+                      l.thrustRatio,l.axialFraction,l.scalarMomentumFlow);
+        out+=line;
+    }
     return out;
 }
 

@@ -25,6 +25,12 @@ struct Element {
 struct Inputs {
     std::vector<Element> elements;
     double availablePower{}, wallHeat{}, storage{};
+    // Relativistic elements (LEDGER.md, Relativistic elements; check L6): when set, each element's axialVelocity and
+    // transverseSpeed are its momentum per rest mass, gamma v, its massFlow its rest-mass flow, and every kinetic line
+    // uses (gamma - 1) c^2. radiated: the energy flow leaving in massless products [W], radiatedMomentum their axial
+    // momentum flow [N], added to the thrust; both only with `relativistic`.
+    bool relativistic{false};
+    double radiated{}, radiatedMomentum{};
 };
 struct Ledger {
     double massFlow{}, momentumFlow{}, pressureForce{}, thrust{};
@@ -32,6 +38,11 @@ struct Ledger {
     double availablePower{}, jetPower{}, kineticPower{}, efficiency{};
     // The loss lines [W]; pressureCredit subtracts from them. residual closes the sum.
     double unmixed{}, bound{}, thermal{}, transverse{}, nonUniform{}, wallHeat{}, storage{}, pressureCredit{}, residual{};
+    // Added with the relativistic extension, in every regime: sum dm |u| [N], momentumFlow over it, the thrust over
+    // that of the ideal collimated beam with the same energy flow and mass flow (sqrt(eta) at low speed), the
+    // radiated line [W], and whether the elements were relativistic.
+    double scalarMomentumFlow{}, axialFraction{}, thrustRatio{}, radiated{};
+    bool relativistic{false};
 };
 Ledger evaluate(const Inputs& inputs);
 // The lines as fractions of the available power, one per row, for a log.

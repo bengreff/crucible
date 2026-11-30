@@ -12,7 +12,7 @@ option(CRUCIBLE_SANITIZERS "Enable address/undefined sanitizers" OFF)
 include(CTest)
 find_package(Threads REQUIRED)
 find_package(Eigen3 NO_MODULE)
-add_library(crucible_core core/amr.cpp core/coil.cpp core/contour.cpp core/equilibrium_table.cpp core/flow.cpp core/flow_implicit.cpp core/ledger.cpp core/manifold_runtime.cpp core/manifold_table.cpp
+add_library(crucible_core core/amr.cpp core/coil.cpp core/contour.cpp core/energetic.cpp core/equilibrium_table.cpp core/flow.cpp core/flow_implicit.cpp core/ledger.cpp core/manifold_runtime.cpp core/manifold_table.cpp
   core/medium.cpp core/mhd.cpp core/pool.cpp core/session.cpp core/spray.cpp core/transport.cpp core/walls.cpp)
 target_include_directories(crucible_core PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
 target_link_libraries(crucible_core PUBLIC Threads::Threads)
@@ -49,6 +49,8 @@ if(BUILD_TESTING)
   # The first nozzle-like MHD case, a driver (MHD.md, section 6); not a ctest.
   add_executable(crucible_mhd_nozzle tests/mhd_nozzle.cpp)
   target_link_libraries(crucible_mhd_nozzle PRIVATE crucible_core)
+  add_executable(crucible_beamed_core tests/beamed_core.cpp)
+  target_link_libraries(crucible_beamed_core PRIVATE crucible_core)
   add_executable(crucible_amr_tests tests/amr_tests.cpp)
   target_link_libraries(crucible_amr_tests PRIVATE crucible_core)
   target_compile_definitions(crucible_amr_tests PRIVATE CRUCIBLE_SOURCE_DIR="${CMAKE_CURRENT_SOURCE_DIR}")
