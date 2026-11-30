@@ -78,3 +78,17 @@ By class: (a) 4 tests, 12 lines (amr 3, amr_subcycling 5, transport 2, spray 2);
 **Outside ctest:** the same as pass 1 line for line: MHD B, D, D2(b), I, I2 and K fail as registered with the same digits (8 lines); c, e, g, b2, h, a2 and fd pass; the two MHD drivers and the beamed core exit 0; `crucible_energetic_tests --field` 0 failed; tier 1's selftest 0 check(s) failed; G1 to G5 pass on both kernel builds (12 runs, 24 s), G5 now on the 5 October Table A (`gpu/checks.sh` no longer rebuilds the table, so the builder's criterion-1 line is gone from this pass).
 
 **One slip of mine, reported:** when pass 2's GPU checks started (23:48:21) the gpu worker's run `crucible_gpu_bench_nofma c1 64 12 6e-3` (PID 40489, 76 s old) was on the card. My script printed it and went on; it should have waited. The 12 checks shared the card with it for 24 s. Sharing the card does not change either program's numbers (no timing was taken by me); if that run reported a time, the time is not clean. The final pass waits for the card or skips the GPU checks.
+
+## Pass 3 (interim): main at 6c8ae92 (23:50 to 00:03 CST)
+
+The evaluation (core/evaluation.*, `evaluation_verification`, tier 1's driver, `ledger_c1`'s E3), the pulsed MHD driver's closed end and the ledger's liquid line landed after pass 2; full rebuild again.
+
+**Builds: yes, both.** Default: exit 0, 0 warnings, 51 executables, 24 tests (21 fast). GPU: exit 0, the same 2 warnings.
+
+**Fast ctest: 12 of 21 pass, 9 fail.** Pass 2's failing lines repeat with the same digits, and one test is new in the list:
+
+- **evaluation_verification, class (b), owner evaluate:** E2's mass flow 3.620e-12 and thrust 5.032e-12 against 1e-12. Both are on record as failing (EVALUATION.md section 9: 3.6e-12 and 5.0e-12, "in the test's reference, as E2b shows").
+
+By class: (a) 4 tests (amr, amr_subcycling, transport, spray); (b) 4 tests (ledger, energetic, chemistry_pair, evaluation); (c) 1 test, low_temperature_verification, still aborting at this SHA. Its fix (c4fad39, by the worker the lead gave it to) landed on main after 6c8ae92 and is judged in the final pass.
+
+**Outside ctest:** as pass 2 line for line (MHD B, D, D2(b), I, I2, K as registered; the rest pass; drivers exit 0; tier 1's selftest 0 failed). G1 to G5 pass on both kernel builds; this time the script waited about 50 s for the card to be free before it started them.
