@@ -324,7 +324,7 @@ Work = inner iterations over [0.5, 10] ms, accepted plus rejected attempts, from
 | pI4b, the same over-relaxed at 1.5 (reported) | 8,376 | 0.836 | 2,110 | 1.1e-4 / 9.4e-4 (mdot) | 8.7e-14 | (reported) |
 
 - **pI4 is m40 to the bit:** with a relaxation of 1 the separate damping gives the joint damping's numbers wherever no damping binds (derived from the code), so in this run the damping never bound. The slow turbulence convergence is therefore not the damping's: it is LU-SGS's contraction on rho k and rho omega.
-- **Anderson cuts the work a third** at no visible cost to the series. Its mix applies to every transported field; I1 and I1 with I3 together were not run.
+- **Anderson cuts the work a third** at no visible cost to the series. Its mix applies to every transported field; I1 and I3 together were not run.
 - All five reached 10 ms with no non-finite sample in the window.
 
 ### R3, the restart with the second-order first iterate: PASS
