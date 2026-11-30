@@ -25,6 +25,10 @@ struct Element {
     // 5/3 k [J/kg], the turbulent part of the engine's total enthalpy h + u^2 / 2 + 5/3 k (LEDGER.md, check L4c);
     // zero where the flow carries no modelled turbulence. Not used by the relativistic elements.
     double turbulentEnthalpy{};
+    // A liquid element (docs/evidence/EVALUATION.md, section 2): its energy above the supply's dead state less its
+    // axial kinetic energy [J/kg], on the line `liquid`; its three gas enthalpies are then zero. Unevaporated liquid
+    // is neither thermal nor bound gas energy. Not used by the relativistic elements.
+    double liquidEnthalpy{};
 };
 // availablePower: the power in less the supplied mass flow times the supply's dead-state enthalpy [W].
 // wallHeat: net heat leaving the medium through walls [W]. storage: dE/dt of the medium inside [W].
@@ -54,6 +58,8 @@ struct Ledger {
     bool relativistic{false};
     // The turbulent kinetic energy's loss line [W], the sum of dm times 5/3 k (check L4c); in the residual.
     double turbulent{};
+    // The liquid leaving unevaporated [W], the sum of dm times liquidEnthalpy (EVALUATION.md); in the residual.
+    double liquid{};
 };
 Ledger evaluate(const Inputs& inputs);
 // evaluate() in its two steps (docs/evidence/PULSE.md, section 1): the element sums every line is formed from, and
@@ -61,6 +67,7 @@ Ledger evaluate(const Inputs& inputs);
 struct Sums {
     double mass{}, momentum{}, pressure{}, unmixed{}, bound{}, thermal{}, transverse{}, axialKinetic{}, scalarMomentum{};
     double turbulent{};  // the sum of dm times 5/3 k (check L4c); not formed for relativistic elements
+    double liquid{};     // the sum of dm times liquidEnthalpy (EVALUATION.md); not formed for relativistic elements
 };
 Sums sums(const std::vector<Element>& elements,bool relativistic);
 Ledger fromSums(const Sums& sums,const Inputs& inputs);
@@ -117,7 +124,8 @@ struct Pulse {
     [[nodiscard]] double frozenIonization(double expelled) const { return ionization*std::fmin(1.0,expelled/mass); }
 };
 // The efflux's total energy flow on the medium's enthalpy zero [W]: the sum over the elements of
-// dm (enthalpyZero + unmixed + bound + thermal + turbulent + (u_a^2 + u_t^2) / 2). Not for relativistic elements.
+// dm (enthalpyZero + unmixed + bound + thermal + turbulent + liquid + (u_a^2 + u_t^2) / 2). Not for relativistic
+// elements.
 double totalEnergyFlow(const Inputs& inputs);
 // The lines as fractions of the available power, one per row, for a log.
 std::string table(const Ledger& ledger);

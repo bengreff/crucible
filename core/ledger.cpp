@@ -42,6 +42,7 @@ Sums sums(const std::vector<Element>& elements,bool relativistic) {
         s.bound+=e.massFlow*e.boundEnthalpy;
         s.thermal+=e.massFlow*e.thermalEnthalpy;
         s.turbulent+=e.massFlow*e.turbulentEnthalpy;
+        s.liquid+=e.massFlow*e.liquidEnthalpy;
         s.transverse+=0.5*e.massFlow*e.transverseSpeed*e.transverseSpeed;
         s.axialKinetic+=0.5*e.massFlow*e.axialVelocity*e.axialVelocity;
     }
@@ -57,6 +58,7 @@ Ledger fromSums(const Sums& s,const Inputs& inputs) {
     out.bound=s.bound;
     out.thermal=s.thermal;
     out.turbulent=s.turbulent;
+    out.liquid=s.liquid;
     out.transverse=s.transverse;
     out.scalarMomentumFlow=s.scalarMomentum;
     const double axialKinetic=s.axialKinetic;
@@ -107,6 +109,8 @@ Ledger fromSums(const Sums& s,const Inputs& inputs) {
         -(out.unmixed+out.bound+out.thermal+out.transverse+out.nonUniform+out.wallHeat+out.storage)+out.pressureCredit;
     // The turbulent line (check L4c), subtracted apart so that a ledger without it keeps its residual bit for bit.
     if(out.turbulent!=0) out.residual-=out.turbulent;
+    // The liquid line (EVALUATION.md), likewise apart.
+    if(out.liquid!=0) out.residual-=out.liquid;
     out.thrustRatio=out.limitSpeed>0?out.thrust/(out.massFlow*out.limitSpeed):0;
     out.axialFraction=out.scalarMomentumFlow>0?out.momentumFlow/out.scalarMomentumFlow:0;
     return out;
@@ -232,7 +236,7 @@ double totalEnergyFlow(const Inputs& inputs) {
     double sum=0;
     for(const Element& e:inputs.elements)
         sum+=e.massFlow*(inputs.enthalpyZero+e.unmixedEnthalpy+e.boundEnthalpy+e.thermalEnthalpy+e.turbulentEnthalpy
-                         +0.5*(e.axialVelocity*e.axialVelocity+e.transverseSpeed*e.transverseSpeed));
+                         +e.liquidEnthalpy+0.5*(e.axialVelocity*e.axialVelocity+e.transverseSpeed*e.transverseSpeed));
     return sum;
 }
 std::string table(const Ledger& l) {
@@ -252,6 +256,7 @@ std::string table(const Ledger& l) {
     row("bound",l.bound);
     row("thermal",l.thermal);
     if(l.turbulent!=0) row("turbulent",l.turbulent);
+    if(l.liquid!=0) row("liquid",l.liquid);
     row("transverse",l.transverse);
     row("non-uniform",l.nonUniform);
     row("wall heat",l.wallHeat);
