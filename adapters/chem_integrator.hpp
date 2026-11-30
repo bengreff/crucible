@@ -59,8 +59,9 @@ struct Result {
   bool ok() const { return refusal == Refusal::None; }
 };
 
-// The element mass-fraction matrix B (ne x ns, row-major: b[m * ns + k] = n_mk W_m / W_k) and the LU of B B^T, for the
-// projection Y <- Y + B^T (B B^T)^-1 (Z0 - B Y). ne = 0: no element projection.
+// The element mass-fraction matrix B (ne x ns, row-major: b[m * ns + k] = n_mk W_m / W_k) for the projection
+// Y <- Y + W B^T (B W B^T)^-1 (Z0 - B Y) (amendment A1), and the LU of B B^T (its rows' independence, checked once).
+// ne = 0: no element projection.
 struct Elements {
   std::size_t ne = 0, ns = 0;
   double b[kMaxElements * (kMaxN - 1)] = {};
@@ -73,6 +74,8 @@ struct Work {
   double jac[kMaxN * kMaxN], m[kMaxN * kMaxN];
   int piv[kMaxN];
   double z0e[kMaxElements], r[kMaxElements];
+  double wk[kMaxN], bw[kMaxElements * kMaxElements];  // amendment A1's weights and B W B^T
+  int bpiv[kMaxElements];
 };
 
 // In-place LU with partial pivoting of the row-major n x n matrix a. False on a zero pivot.
@@ -222,13 +225,24 @@ Result integrate(System& sys, std::size_t n, double* z, double dt, const Control
     // Accepted: project the elements, then T onto the held energy.
     for (std::size_t i = 0; i < n; ++i) z[i] = w.zn[i];
     if (elements.ne && c.projectElements) {
+      // Amendment A1 (CHEM_INTEGRATOR.md): Y <- Y + W B^T (B W B^T)^-1 (Z0 - B Y), W = diag(|Y_k| + atol), so each
+      // species takes a share in proportion to its amount (the unweighted form moved trace species by the major ones' drift).
+      const std::size_t ne = elements.ne, ns = elements.ns;
       elementFractions(elements, z + 1, w.r);
-      for (std::size_t m = 0; m < elements.ne; ++m) w.r[m] = w.z0e[m] - w.r[m];
-      luSolve(elements.lu, elements.piv, elements.ne, w.r);
-      for (std::size_t k = 0; k < elements.ns; ++k) {
+      for (std::size_t m = 0; m < ne; ++m) w.r[m] = w.z0e[m] - w.r[m];
+      for (std::size_t k = 0; k < ns; ++k) w.wk[k] = std::fabs(z[k + 1]) + c.atol;
+      for (std::size_t i = 0; i < ne; ++i)
+        for (std::size_t j = 0; j < ne; ++j) {
+          double s = 0;
+          for (std::size_t k = 0; k < ns; ++k) s += elements.b[i * ns + k] * w.wk[k] * elements.b[j * ns + k];
+          w.bw[i * ne + j] = s;
+        }
+      if (!luFactor(w.bw, w.bpiv, ne)) return refuse(Refusal::ZeroPivot);
+      luSolve(w.bw, w.bpiv, ne, w.r);
+      for (std::size_t k = 0; k < ns; ++k) {
         double s = 0;
-        for (std::size_t m = 0; m < elements.ne; ++m) s += elements.b[m * elements.ns + k] * w.r[m];
-        z[k + 1] += s;
+        for (std::size_t m = 0; m < ne; ++m) s += elements.b[m * ns + k] * w.r[m];
+        z[k + 1] += w.wk[k] * s;
       }
     }
     if (c.projectEnergy) {
