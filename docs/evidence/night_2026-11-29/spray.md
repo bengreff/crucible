@@ -43,11 +43,11 @@ results come back by ssh and are committed at once).
   by its process group (44447) at 22:13.
 - **After 22:10, on the RAM disk:** everything else (zeno2, cheap2).
 
-| Job | PID (process group) | Log | Done-file |
-|---|---|---|---|
-| zeno2 (B's other spray tests, face_inlet, chemistry_skip, selftest; tier 1 B to 21.50 ms, A to 21.19 ms) | 53733 | `/dev/shm/n29_spray/zeno2.out` | `/dev/shm/n29_spray/zeno2.done` |
+**None running (22:31).** zeno2 and f4 finished (done-files); cheap2 stopped by its group (56550) at 22:25; the floor checks
+were not launched. All results are committed on the Mac. **Backhouse is off limits from 22:45 until the lead's all-clear**
+(Ben's other project runs `wsl --shutdown` and e2fsck; /dev/shm will be wiped). No ssh at all until then.
 
-Prepared, waiting for zeno2: `/dev/shm/n29_spray/cheap2.sh` (change 2's build and checks, then the probe on C).
+Not built (written on the Mac after 22:30): the film transport floor (SPRAY_SPEED.md 6), the exponential heating v2.
 
 Since 22:03 (Ben via the lead): no benchmarking tonight; runs one at a time, at most 2 threads, builds at -j 4; sub-step
 counts instead of walls. Merge protocol: rebase on main and send the lead "ready: ..."; the lead fast-forwards main.

@@ -360,8 +360,9 @@ void dropModel(thermo::ReactionSource& source) {
     }
   check(worstBoil < 1e-12, "(b) boiling at saturation: Nu*, B_T, mdot, Q against the paper's forms", worstBoil, 1e-12);
 
-  // (c) The film's lean transport against Medium::transport: 10,000 states, T 60 to 3,500 K, p 0.1 to
-  // 5 MPa, O2 with random amounts of the other species (each absent with probability 1/2), and pure O2.
+  // (c) The film's lean transport against Medium::transport: 10,000 states, T 50 to 3,500 K (60 K before 29 November,
+  // when both took the fits' floor; SPRAY_SPEED.md 6), p 0.1 to 5 MPa, O2 with random amounts of the other species (each
+  // absent with probability 1/2), and pure O2.
   {
     std::uint64_t state = 7;
     auto uniform = [&] {  // splitmix64 on [0, 1)
@@ -380,7 +381,7 @@ void dropModel(thermo::ReactionSource& source) {
       }
       if (!(total > 0)) y[o2] = total = 1;
       for (auto& v : y) v /= total;
-      const double t = 60 * std::pow(3500.0 / 60, uniform()), p = 1e5 * std::pow(50.0, uniform());
+      const double t = 50 * std::pow(3500.0 / 50, uniform()), p = 1e5 * std::pow(50.0, uniform());
       const auto full = medium.transport(t, p, y.data(), diffusion.data(), scratch);
       const auto lean = spray.filmTransport(t, p, y.data());
       worstT = std::max({worstT, relative(lean.conductivity, full.conductivity), relative(lean.r, medium.gasConstant(y.data())),
