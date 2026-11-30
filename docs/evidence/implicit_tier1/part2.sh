@@ -13,6 +13,7 @@ ROOT=${ROOT:-/home/greff/crucible_n29_implicit}
 P=$ROOT/p2
 OLD=/home/greff/crucible_n29_implicit/new/build/crucible_rl10_tier1   # f2780444, tonight's second build
 B10=/home/greff/crucible_n29_implicit/runs/b10/b10_DEVELOPMENT_series.csv
+B40=/home/greff/crucible_n29_implicit/runs/b40/b40_DEVELOPMENT_series.csv
 export TMPDIR=$P/tmp
 mkdir -p $P/runs $P/tmp
 cd $P/src || exit 1
@@ -65,10 +66,11 @@ work() { grep "inner iterations: " $P/runs/$1/$1.log | tail -1; grep -A14 "^--- 
 {
   echo "part 2 judged $(date '+%F %T %Z')"; cat $P/md5.txt
   echo "### I0"; cmp $(ser x40) $(ser p40) && echo "p40 = x40"; cmp $B10 $(ser p10) && echo "p10 = b10"
-  echo "### P"; grep -E "^--- t (5|5.5|6|6.5|7|7.5|8|8.5)00 ms" -A14 $P/runs/pP/pP.log | grep -E "^--- t|probe:"
-  echo "### K2'"; cat $P/runs/pK/done; grep "^end \[" $P/runs/pK/pK.log; python3 -B $C $(ser pK) $(ser x40) 0.5 10
+  echo "### P"; grep -E "^--- t (5\.0|5\.5|6\.0|6\.5|7\.0|7\.5|8\.0|8\.5)00 ms" -A14 $P/runs/pP/pP.log | grep -E "^--- t|probe:"
+  echo "### K2'"; cat $P/runs/pK/done; grep "^end \[" $P/runs/pK/pK.log; python3 -B $C $(ser pK) $B40 0.5 10
   grep -A12 "^--- t 10.000 ms" $P/runs/pK/pK.log | grep -E "implicit:|parts"
-  for r in x40 pI1 pI2 pI3 pI4 pI4b pS; do echo "### $r"; cat $P/runs/$r/done; work $r; [ $r != x40 ] && python3 -B $C $(ser $r) $(ser x40) 0.5 10; done
+  # The work baseline is p40 (x40's binary prints no inner-iteration line; p40 = x40 by I0); the series against x40.
+  for r in p40 pI1 pI2 pI3 pI4 pI4b pS; do echo "### $r"; cat $P/runs/$r/done; work $r; [ $r != p40 ] && python3 -B $C $(ser $r) $(ser x40) 0.5 10; done
   echo "### R3"; cat $P/runs/r3_K.txt 2>/dev/null
   cmp $P/runs/pI2/state.bin $P/runs/r3b/state.bin && echo "state identical"
   cmp $(ser pI2) $(ser r3b) && echo "series identical"
