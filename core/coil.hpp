@@ -1,4 +1,5 @@
 #pragma once
+#include <functional>
 #include <vector>
 
 // Applied magnetic fields in (r, z), axisymmetric, with no azimuthal component (docs/evidence/ANTIMATTER.md,
@@ -49,6 +50,12 @@ public:
     [[nodiscard]] Vector at(double r,double z) const override;
     [[nodiscard]] double potential(double r,double z) const override;
     [[nodiscard]] const std::vector<Loop>& loops() const { return loops_; }
+    // Loops whose on-axis field approaches a target profile b(z): `count` loops of `radius` at equal spacing from z1
+    // to z2, their currents by least squares on `points` axis points from za to zb, with a Tikhonov weight of
+    // `lambda` times the normal matrix's largest diagonal (ANTIMATTER.md, section 9). solverResidual, if given,
+    // receives |N x - rhs| / |rhs| of the normal equations.
+    static Coils fitAxial(double radius,double z1,double z2,int count,const std::function<double(double)>& target,double za,
+                          double zb,int points,double lambda,double* solverResidual=nullptr);
     // One loop's field and potential at (r, z) with z measured from the loop's plane.
     static void loop(double radius,double current,double r,double z,double& br,double& bz,double* a);
 private:

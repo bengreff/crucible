@@ -61,6 +61,67 @@ void Coils::addSolenoid(double radius,double z1,double z2,double ampereTurns,int
     for(int k=0;k<loops;++k) addLoop(radius,z1+(k+0.5)*h,ampereTurns/loops);
 }
 
+Coils Coils::fitAxial(double radius,double z1,double z2,int count,const std::function<double(double)>& target,double za,
+                      double zb,int points,double lambda,double* solverResidual) {
+    if(count<2||points<count) throw std::runtime_error("Coils::fitAxial: too few loops or points");
+    const std::size_t n=static_cast<std::size_t>(count);
+    std::vector<double> position(n);
+    for(std::size_t l=0;l<n;++l) position[l]=z1+(z2-z1)*static_cast<double>(l)/(count-1);
+    // Normal equations N x = rhs of the on-axis fit, a loop of unit current giving mu0 a^2 / (2 (a^2 + d^2)^(3/2)).
+    std::vector<double> normal(n*n,0.0),rhs(n,0.0),row(n);
+    for(int k=0;k<points;++k) {
+        const double z=za+(zb-za)*k/(points-1),b=target(z);
+        for(std::size_t l=0;l<n;++l) {
+            const double d=z-position[l],s=radius*radius+d*d;
+            row[l]=kMu0*radius*radius/(2*s*std::sqrt(s));
+        }
+        for(std::size_t i=0;i<n;++i) {
+            rhs[i]+=row[i]*b;
+            for(std::size_t j=0;j<n;++j) normal[i*n+j]+=row[i]*row[j];
+        }
+    }
+    double largest=0;
+    for(std::size_t i=0;i<n;++i) largest=std::fmax(largest,normal[i*n+i]);
+    std::vector<double> system=normal;
+    for(std::size_t i=0;i<n;++i) system[i*n+i]+=lambda*largest;
+    // Cholesky: system = L L^T, then two triangular solves.
+    std::vector<double> lower(n*n,0.0);
+    for(std::size_t i=0;i<n;++i) {
+        for(std::size_t j=0;j<=i;++j) {
+            double sum=system[i*n+j];
+            for(std::size_t k=0;k<j;++k) sum-=lower[i*n+k]*lower[j*n+k];
+            if(i==j) {
+                if(!(sum>0)) throw std::runtime_error("Coils::fitAxial: the normal matrix is not positive definite");
+                lower[i*n+i]=std::sqrt(sum);
+            } else lower[i*n+j]=sum/lower[j*n+j];
+        }
+    }
+    std::vector<double> y(n),x(n);
+    for(std::size_t i=0;i<n;++i) {
+        double sum=rhs[i];
+        for(std::size_t k=0;k<i;++k) sum-=lower[i*n+k]*y[k];
+        y[i]=sum/lower[i*n+i];
+    }
+    for(std::size_t i=n;i-->0;) {
+        double sum=y[i];
+        for(std::size_t k=i+1;k<n;++k) sum-=lower[k*n+i]*x[k];
+        x[i]=sum/lower[i*n+i];
+    }
+    if(solverResidual) {
+        double num=0,den=0;
+        for(std::size_t i=0;i<n;++i) {
+            double s=-rhs[i];
+            for(std::size_t j=0;j<n;++j) s+=system[i*n+j]*x[j];
+            num+=s*s;
+            den+=rhs[i]*rhs[i];
+        }
+        *solverResidual=std::sqrt(num/den);
+    }
+    Coils out;
+    for(std::size_t l=0;l<n;++l) out.addLoop(radius,position[l],x[l]);
+    return out;
+}
+
 Vector Coils::at(double r,double z) const {
     Vector out;
     for(const Loop& l:loops_) {

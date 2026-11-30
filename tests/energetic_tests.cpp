@@ -147,6 +147,23 @@ void reaction() {
     check(error<=1e-12,"C5 the two loops' forces equal and opposite",error,1e-12);
 }
 
+// C6: loops fitted to the beamed-core profile (ANTIMATTER.md, section 9).
+void fittedCoils() {
+    const double length=3.8,peak=12;
+    auto target=[&](double z) { return peak*(1-z/length); };
+    double residual=0;
+    const field::Coils coils=field::Coils::fitAxial(1.6,-1.2,4.0,48,target,0,length,191,1e-6,&residual);
+    double worst=0;
+    for(int k=0;k<=340;++k) {
+        const double z=0.2+3.4*k/340.0;
+        worst=std::max(worst,std::fabs(coils.at(0,z).z-target(z))/peak);
+    }
+    std::printf("C6 on-axis B_z at z = -0.5, 0, 3.8, 4.5 m: %.4f %.4f %.4f %.4f T\n",coils.at(0,-0.5).z,coils.at(0,0).z,coils.at(0,3.8).z,
+                coils.at(0,4.5).z);
+    check(worst<=2e-2,"C6 largest on-axis deviation over [0.2, 3.6] m, of 12 T",worst,2e-2);
+    check(residual<=1e-8,"C6 the normal equations' residual",residual,1e-8);
+}
+
 using energetic::Particle;
 using energetic::Population;
 constexpr double kC=energetic::kLightSpeed;
@@ -500,6 +517,7 @@ int main(int argc,char** argv) {
     curlAndDivergence();
     farField();
     reaction();
+    fittedCoils();
     if(!fieldOnly) {
         gyration();
         energy();

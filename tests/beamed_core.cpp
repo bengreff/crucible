@@ -7,6 +7,7 @@
 #include "core/ledger.hpp"
 
 #include <cmath>
+#include <memory>
 #include <cstdio>
 #include <numbers>
 #include <string>
@@ -20,6 +21,7 @@ namespace {
 struct Case {
     double length{3.8}, radius{1.5}, peak{12}, exitField{0}, birth{0};  // m, m, T, T, z of the annihilation point
     bool backOpen{true}, sideOpen{true}, decay{true};
+    bool fittedCoils{false};  // the field of loops fitted to the profile (ANTIMATTER.md, section 9) in place of the idealized one
     int spectrum{0};    // 0: every pion at beta 0.81 (the brief's mean); 1: synthetic, beta uniform with mean 0.81, sd 0.08
     double omegaDt{0.05};
     int count{40000};
@@ -28,7 +30,12 @@ struct Case {
 struct Result { double etaN{}, sigma{}, thrustRatio{}, eta{}, axialFraction{}, back{}, exit{}, side{}, absorbed{}; ledger::Ledger l; };
 
 Result run(const Case& c) {
-    const field::LinearParaxial nozzle(0,c.length,c.peak,c.exitField,c.radius);
+    std::unique_ptr<field::Field> owned;
+    if(c.fittedCoils) {
+        auto target=[&](double z) { return c.peak+(c.exitField-c.peak)*z/c.length; };
+        owned=std::make_unique<field::Coils>(field::Coils::fitAxial(1.6,-1.2,c.length+0.2,48,target,0,c.length,191,1e-6));
+    } else owned=std::make_unique<field::LinearParaxial>(0,c.length,c.peak,c.exitField,c.radius);
+    const field::Field& nozzle=*owned;
     energetic::Settings settings;
     settings.boundary.zMin=0;settings.boundary.zMax=c.length;settings.boundary.radius=c.radius;
     settings.boundary.back=c.backOpen?energetic::Boundary::Face::Open:energetic::Boundary::Face::Absorbing;
@@ -120,5 +127,14 @@ int main() {
     for(const auto& k:band.contributions) std::printf("  %-36s %+.5f %+.5f\n",k.name.c_str(),k.first,k.second);
     std::printf("eta_n %.4f, band [%.4f, %.4f] (quadrature %.4f below, %.4f above)\n",band.central,band.lower(),band.upper(),
                 band.quadratureBelow(),band.quadratureAbove());
+    // B1 (ANTIMATTER.md, section 9): the central entry in the fitted coils' field, after the prediction.
+    // The fitted field costs 48 loops per evaluation, so both fields take the same 4,000 draws (paired).
+    c=central;c.count=4000;
+    const Result idealSmall=run(c);
+    c.fittedCoils=true;
+    const Result fitted=run(c);
+    print("B1 central, idealized field, 4,000",idealSmall);
+    print("B1 central, fitted coils, 4,000",fitted);
+    std::printf("B1 eta_n, fitted coils minus idealized on the same draws: %+.5f\n",fitted.etaN-idealSmall.etaN);
     return 0;
 }
