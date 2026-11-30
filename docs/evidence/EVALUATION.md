@@ -98,3 +98,9 @@ What each failure would say: E1 a slip in how the judge's SE is turned into a co
 ## 8. Status
 
 Registered here; code to follow on the evaluate worker's branch, NOT BUILT. The build and check steps after the all-clear are in docs/evidence/night_2026-11-29/evaluate.md.
+
+**Clarifications made while writing the code** (29 November, about 23:08 CST; nothing built or run, so before any output; no bar changes):
+- The settle judge is applied only to a full 20 ms window of 2,000 samples, the length it is defined on. A shorter window (a development run, or a restart inside the window) leaves the settling slot empty, named "not judged", rather than calling the judge on fewer batches than it divides by.
+- The evaluation's records are not in the checkpoint. A restart inside the judged window makes the window shorter, and the label says so; the evaluation file is written at t_s as well as at the end, so a run stopped in its continuation keeps it.
+- In the implicit step's passing mode (development only) a record's rings and totals are the step end's, not the interpolated sample's.
+- E3b's comparison holds when the igniter is off, or firing through the whole last period: the evaluation takes the igniter's mean power over the window from its booked energy, `ofChamber` its present power. The line prints both.
