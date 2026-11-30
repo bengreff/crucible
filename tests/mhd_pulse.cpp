@@ -61,7 +61,7 @@ int main(int argc,char** argv) {
         double e=0;for(std::size_t q=0;q<mesh.cells.size();++q) e+=m.state()[q][3]*mesh.cells[q].volume;return e;
     };
     const double start=content(),pulseStart=pulseContent(),backgroundStart=totalContent()-pulseStart,w0=m.field().interactionEnergy;
-    double w=w0,expelledPulse=0,expelledBackground=0,pf1=0;
+    double w=w0,expelledPulse=0,expelledBackground=0,pf1=0,upstreamPulse=0,upstreamMass=0,upstreamEnergy=0,upstreamPulseEnergy=0;
     ledger::PulseAccumulator accumulator,pulseShare,backgroundShare;
     std::printf("background %.3e kg/m^3 at %.3e Pa; coil centre field %.3e T; dual energy %s\n",rhoBackground,pBackground,coilField,dual?"on":"off");
     // PF1: the pulse's and the background's element sums add to the mixture's.
@@ -93,6 +93,14 @@ int main(int argc,char** argv) {
             const auto q=mesh.index(mesh.nz-1,j);const auto c=m.cell(q);const double a=mesh.axialArea(mesh.nz,j);
             const double* partial=m.partialDensities().data()+2*q;
             expelledPulse+=partial[0]*c.uz*a*dt;expelledBackground+=partial[1]*c.uz*a*dt;
+        }
+        // Print only (MHD.md section 26): what crosses the upstream end z = 0, from the first column's cell values (the
+        // elements' rule), mass and the gas energy flow (E + p) u_z; positive outward (u_z < 0).
+        for(int j=0;j<mesh.nr;++j) {
+            const auto q=mesh.index(0,j);const auto c=m.cell(q);const double a=mesh.axialArea(0,j);
+            const double* partial=m.partialDensities().data()+2*q;const double yp=partial[0]/(partial[0]+partial[1]);
+            const double flow=-(m.state()[q][3]+c.p)*c.uz*a*dt;
+            upstreamPulse-=partial[0]*c.uz*a*dt;upstreamMass-=c.rho*c.uz*a*dt;upstreamEnergy+=flow;upstreamPulseEnergy+=yp*flow;
         }
         if(k%(steps/4>0?steps/4:1)==0 || k==steps) {
             const auto s=m.measurements();const auto f=m.field();
@@ -151,6 +159,10 @@ int main(int argc,char** argv) {
         std::printf("PF4 (reported): residual %.4e J (%.4g of E); the background's energy gain G %.4e J (%.4g of E: out %.4e, its share of E %.4e at t0, %.4e at t1); "
                     "residual less G %.4e J (%.4g of E); the pulse's share at t0 less E_th + E_dir %.4e J\n",p.ledger.residual,p.ledger.residual/e,gain,gain/e,
                     backgroundOut,backgroundStart,backgroundEnd,p.ledger.residual-gain,(p.ledger.residual-gain)/e,pulseStart-(pulse.thermal+pulse.directed));
+        std::printf("upstream end z = 0 (print only, cell values, positive outward): mass %.4e kg of which pulse %.4e kg; gas energy (E + p) u_z %.4e J "
+                    "of which the pulse's share %.4e J (%.4g of E); residual less G less all the upstream energy (G holds the exit only) %.4e J (%.4g of E)\n",
+                    upstreamMass,upstreamPulse,upstreamEnergy,upstreamPulseEnergy,upstreamPulseEnergy/e,p.ledger.residual-gain-upstreamEnergy,
+                    (p.ledger.residual-gain-upstreamEnergy)/e);
     }
     std::printf("%s\n",applicability.c_str());
     return 0;

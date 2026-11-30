@@ -447,6 +447,18 @@ std::array<double,2> isorotation2(int n) {
         largest=std::max(largest,b);sum+=b*b*v;volume+=v;
     }
     const double scale=omega*eps*k*0.5818652*std::sinh(k*0.5);
+    {   // Where the largest error sits (print only, MHD.md section 27): the axis row, the wall row, the end columns, the rest.
+        const auto& mesh=m.mesh();double part[4]={0,0,0,0};int at[2]={0,0};double top=-1;
+        for(int i=0;i<mesh.nz;++i) for(int j=0;j<mesh.nr;++j) {
+            const double b=std::abs(m.cell(mesh.index(i,j)).bt)/scale;
+            const int where=j==0?0:j==mesh.nr-1?1:(i==0 || i==mesh.nz-1)?2:3;
+            part[where]=std::max(part[where],b);
+            if(b>top) { top=b;at[0]=i;at[1]=j; }
+        }
+        const auto& c=mesh.cells[mesh.index(at[0],at[1])];
+        std::printf("I2 n %d where: largest at column %d of %d, ring %d of %d (z %.4f, r %.4f); largest over S on the axis row %.4e, "
+                    "wall row %.4e, end columns %.4e, interior %.4e\n",n,at[0],mesh.nz,at[1],mesh.nr,c.z,c.r,part[0],part[1],part[2],part[3]);
+    }
     const auto s=m.measurements();
     std::printf("I2 n %d: steps %llu, largest |b_theta| over S %.4e, RMS over S %.4e (S %.5f), mass %.2e, energy %.2e\n",n,
                 static_cast<unsigned long long>(s.steps),largest/scale,std::sqrt(sum/volume)/scale,scale,s.massBalanceError,s.energyBalanceError);
