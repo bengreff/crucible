@@ -493,6 +493,23 @@ Checks:
 - **CE2, the plate holds.** The pulsed driver (1e-4 kg/m^3, 100 Pa, 0.1 T, dual on, 4,000 steps) with the closed end: all 4,000 steps; the step's mass flow through z = 0 zero at every sample; mass, energy and momentum budgets at most 1e-12; div B at most 1e-13; PF1 to PF3 at their bars.
 - **CE3, the pulse ledger's residual with G as a line (reported, with a guessed bar).** The residual at most 5% of the available energy (section 26 left 1.9% with the upstream end open and estimated from cell values; the Poynting flux at the exit and the elements' half-cell offset remain). The impulse, the expelled pulse mass, I^2 / (2 m E), the coupling, the coil's lines and G are reported.
 
+**Results** (backhouse, RAM disk, gcc 13 Release, no warnings, one thread, 23:45 to 23:47 CST; measured; 1e-4 kg/m^3 at 100 Pa, 0.1 T, dual energy on, 80 x 20, 4,000 steps):
+
+| Check | Measured | Bar | Verdict |
+|---|---|---|---|
+| CE1 the open driver against its 23:39 output | identical, every line | identical | PASS |
+| CE1 A, A2; crucible_ledger_tests | bit for bit; U1 to U5 PASS, L1 to L5 PASS, L6a's registered FAIL unchanged (8.291e-7, LEDGER.md) | as before | PASS |
+| CE2 steps; largest mass flow through the plate over all steps | 4,000; 0 kg/s exactly | 4,000; 0 | PASS |
+| CE2 mass, energy, momentum budgets; div B | at most 4.9e-15, 6.7e-15, 2.4e-15; at most 1.2e-17 | 1e-12; 1e-13 | PASS |
+| CE2 PF1, PF2, PF3 | 5.1e-15, 1.1e-14, 1.2e-15 | 1e-12 | PASS |
+| CE3 the residual with the background's gain as its line, over E | 6.8e-3 (0.306 J of 44.99 J) | 5e-2 (guessed) | PASS |
+
+Regression on the default path (23:46): the nozzle driver's output identical to 23:33's; A0, C, E, F, G, H, S PASS. E's budgets print 8.1e-16, 4.4e-17, 6.1e-16 against section 16's 7.7e-16, 4.4e-17, 7.8e-16; tonight's mhd2 changes leave the default path unchanged by construction (and A, A2 and the nozzle are bit for bit), so the difference came with earlier commits (not traced).
+
+**The pulse ledger with the back closed (reported; a declared synthetic pulse in a declared background in a duct, over 1.32e-4 s; not a result about any device):** impulse 3.079e-3 N s; expelled pulse mass 4.496e-7 kg (0.450 of M; none can leave by the back now); available energy 44.99 J (the pulse's 45 J, coil in 7.8e-3 J, out 1.42e-2 J); I^2 / (2 m E) 0.234 and the coupling 0.234. Its lines: jet 10.55 J (23.4%), bound (frozen ionization out) 2.25 J (5.0%), thermal 11.36 J (25.2%), transverse 0.03 J, non-uniform 0.50 J (1.1%), storage 9.15 J (20.3%; the pulse's energy still inside, its frozen ionization included), pressure credit -8.29 J (as the table prints it), **background gain 19.15 J (42.6%)**, residual 0.31 J (0.68%). The plate's normal stress at the end is 25.3 N and the device thrust 12.8 N (the step's thrust ledger; reported only). The applicability report: every region "marginal" (the Coulomb logarithm at its floor in all 1,600 cells: a cold gas, section 25), d_i / L at most 0.022, Kn_e at most 7e-8.
+
+What it says: with the back closed and the background's gain as its own line, the pulse ledger closes to 0.68% of its available energy, so the pulse ledger's arithmetic, the plume fraction and the storage of section 26 hold on a control volume the pulse cannot leave by the back. The largest single loss in this window is the energy handed to the declared background (43%), the size of the background's influence that V4 is meant to measure; the coupling's value depends on that declared background and on the plate, so it is not a property of the pulse or the coil.
+
 ## 27. Where I2's largest error sits (a print-only diagnostic, written before it is run, 29 November about 23:38 CST)
 
 I2's verdicts are not changed (section 16: FAIL on the largest value, 1.73e-2 against 1e-2; PASS on both orders). The check now also prints, at each resolution, the cell holding the largest |b_theta| and the largest |b_theta| / S over four sets of cells: the axis row (j = 0), the wall row (j = nr - 1), the end columns (i = 0 and nz - 1, off those rows) and the interior. No bar. What would follow (stated before the run): if the largest value sits on one of the boundary sets and the interior's falls at second order, the first-order largest value is a boundary treatment's (the axis's hoop term, the line-tied wall's EMF, or the transmissive ends), and the interior converges as the RMS says.

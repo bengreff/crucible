@@ -50,7 +50,11 @@ Took over at the previous owner's context limit. Worktree rebased onto main (e6d
 - 23:34 found (derived): section 22's pulse-ledger storage counted the initially present pulse twice (residual 161%). Section 26 registered the amended storage before the code; then an addendum (upstream end) before the rerun.
 - 23:37 to 23:39 rebuilt and rerun: amended residual 64%; the background's gain 36.6%; the upstream end z = 0 carries 25.5% (more pulse mass leaves there than at the exit); the rest 1.9%. The driver's open duct is the wrong control volume for a pulse ledger.
 - 23:37 I2's location (print only, section 27): the largest error sits where the axis meets an end, but the interior's maximum is within 11% and also first order, so it is not one boundary row's; the wall row is second order.
-- Messages: "ready" sent to main after 9f7965d (rebased).
+- Messages: "ready" sent to main after 9f7965d and after f95e766 (rebased); the lead merged to f95e766.
+- 23:41 section 28 registered (book both ends); set aside unbuilt at the lead's instruction (close the back instead).
+- 23:44 section 29 registered: MhdDefinition::closedUpstream (a conducting end plate at z = 0) and the background's gain as its own pulse-ledger line; CE1 to CE3.
+- 23:45 to 23:47 built and run: CE1 PASS (open driver identical, A, A2 bit for bit, ledger tests as before with L6a's registered FAIL unchanged), CE2 PASS (plate mass flow 0, budgets at most 6.7e-15), CE3 PASS: residual 0.68% of E with the background's gain (42.6%) as its line. Impulse 3.08e-3 N s, 0.45 of the pulse expelled, coupling 0.234 (a declared case, not a result). Default-path regression (nozzle, A0, C, E, F, G, H, S) unchanged.
+- I2, left as recorded: first order in its largest value on the axis row, the end columns and the interior alike (0.95, 0.91, 0.86), second order only on the wall row, 1.66 in RMS. What it implies for the scheme (inferred): pointwise maxima of b_theta induced by rotation converge at first order wherever they sit, while volume integrals converge faster; a quantity read at a point (a local swirl or field maximum) should carry a first-order discretization band, an integral (torque, energy) a faster one. The cause is not located; the candidates are the minmod limiter (D's minmod order 1.5 to 1.7 and 2.0 without it), the cell-value hoop term near the axis, and the zero-gradient ends.
 
 ### Running on backhouse
 
@@ -58,8 +62,8 @@ Took over at the previous owner's context limit. Worktree rebased onto main (e6d
 
 ### Next (in order)
 
-1. The pulsed driver's control volume: close the upstream end (a reflecting pusher plate whose force is booked as the device's) or book both ends as efflux stations; register, then rerun the pulse ledger (its residual should then be about the background's gain plus about 2%).
+1. Done at 23:47 (section 29): the back closed. Remaining for the pulse ledger: V4 (the background's influence: rho_bg and rho_bg / 4), since the background's gain is 43% of the energy; and the plate's force line named in the thrust ledger (it now sits in the inlet momentum flux line).
 2. The applicability monitor's next rows: ionization equilibrium (Saha, so a cold "plasma" is reported outside), the ion gyroradius, the omitted Ohm's-law terms (VALIDITY_MONITOR.md rows 4 and 6), and the share of each reported integral from outside cells (the monitor's report rule, section 14) in place of tonight's mass shares.
 3. I2: print the interior maximum's location, then rerun with a changed end treatment to separate the ends from the axis.
-4. V4 (the background's influence) on the pulse ledger, since the pulse hands 37% of its energy to the 1e-4 kg/m^3 background in this window.
+4. The closed-back pulsed driver at 1e-6 kg/m^3 and 1 Pa (not run tonight; the open one had not expelled any pulse by 1.06e-5 s).
 5. The previous owner's items 4 and 5 (section 10's steps 3, 7, 8; the vacuum region V1 to V4; the insulating wall; Hall). Hall is what the nozzle driver's d_i / L says it needs.
