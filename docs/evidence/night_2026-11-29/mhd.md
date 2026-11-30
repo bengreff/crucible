@@ -19,7 +19,12 @@ Goal: the first working piece of milestone M: the MHD step as a module beside `F
 
 - none
 
+- 22:33 lead merged main to ae578ff (my three commits). Asked, while backhouse is down: diagnose B and D by reading, register their corrections; the integration plan; the exit station's elements with ionization as the bound line.
+- 22:35 MHD.md sections 9 to 11 committed (176d61c) before their code: B's station sits 7.9 cells of nz 800 into the contact's smeared tail (contact near z 0.560 from the reference's u_z 0.599, derived); D's order is minmod's h^1.5 at a smooth extremum (heuristic). Amended checks B2 (plateaus by a fixed flatness rule) and D2 ((a) unlimited slopes, order at least 1.9; (b) the minmod pair 400 to 800 predicted in [1.4, 1.6]) registered. Section 10: the integration plan (eight private pieces of Flow). Section 11: elements, ionization as the bound line via MhdDefinition::boundEnthalpy (hydrogen 1.516e9 J/kg, derived), the coil as the body line.
+- 22:37 the code for 9 and 11, NOT BUILT (8280401): boundEnthalpy in ledgerInputs, the test-only unlimitedAxialSlopes, checks b2 and d2, the driver's boundEnthalpy. Default path unchanged.
+- Candidate for the plan's "magnetic-nozzle limit check" (not registered): the low-beta paraxial limit, where a supersonic plasma follows its flux tube, A proportional to 1/B, and the on-axis Mach number follows the area-Mach relation. It needs the plasma-vacuum treatment: with the wall on the flux tube the wall, not the field, would do the confining, so the check would not test the field.
+
 ## Next
 
-1. After the lead's all-clear (and if the permission allows): rebuild, run the driver, rerun B (with its contact diagnostic), D, G.
+1. After the lead's all-clear (and if this session's permission allows ssh to backhouse again): rebuild; run b2, d2 and the driver (`crucible_mhd_nozzle 3000 60 12`); rerun B (its contact diagnostic), D and G on the build with core/coil's mu0.
 2. MHD.md section 8, in order.
