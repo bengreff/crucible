@@ -415,3 +415,16 @@ On the RAM disk (`/dev/shm/n29_runfail/pa`, a `git archive` of the branch at 299
   format changes stand (tier 1's checkpoint; every driver's, through `BoundaryRates`), and nothing written while
   backhouse was closed needed a correction from the compiler. One test bar was wrong (pm (b), above).
 - Not run: a restart of a tier 1 run on the new checkpoint format (RESTART.md's tier 1 case); L4c's run (next).
+
+**Rebased onto main 267fd4f and rebuilt (23:08 to 23:10 CST).** The rebase conflicted in `core/ledger.*`: main had
+split `evaluate()` into `sums()` and `fromSums()` (the pulse worker's). Resolved by keeping main's structure and
+adding the turbulent line to it: `Sums::turbulent`, formed in `sums()` for elements that are not relativistic,
+copied in `fromSums()`, subtracted from the residual and printed only when it is not zero; `totalEnergyFlow` beside
+`evaluate`. `PulseAccumulator` does not accumulate it (its totals name each field), so a pulse's ledger has no
+turbulent line: stated, not built.
+- On the rebased tree: all nine targets build with 0 warnings; pm (a) to (d), core, tier 1's selftest, P2 and
+  chemistry_skip give the same numbers as above to every digit printed; `crucible_ledger_tests` fails L6a alone at
+  8.291e-07 as before.
+- transport, reaction and turbulence were run on the tree before this rebase (main db76479) and not again; the
+  rebase changed nothing in the files they exercise except `core/ledger.*`, which they do not use (derived from the
+  conflict list, not rerun).
