@@ -1,0 +1,53 @@
+# The pulsed regime, first piece: the shared ledger over a pulse, and a declared supplied pulse
+
+Started 29 November 2026, 22:50 CST (worker "antimatter", at the lead's request). TECHNICAL_PLAN.md, *Dated plan to January*, row P: "a declared supplied pulse (mass, species, energy partition; from a published source, or labelled synthetic) expands through a pulsed magnetic nozzle; integrated impulse per pulse and coupling efficiency with the coil energy in the budget".
+
+This file defines the pulse ledger and the supplied pulse, and registers their checks before the code exists. The code (additive in core/ledger.*) is on the antimatter worker's branch and is NOT BUILT tonight, because backhouse is off limits for its disk repair. Results go in section 6 once measured.
+
+## 1. What is shared with the steady ledger
+
+Everything except the time integral. The control volume, the efflux elements, the dead-state rule, the loss lines and their definitions, the relativistic option, and the band rule (LEDGER.md sections 2, 3, 5) are unchanged. A steady run reports rates averaged over a sample period. A pulse reports totals over a window [t0, t1] that covers the whole pulse: each line is the time integral of the same rate, so masses are in kg, impulses in N s and every loss line is an energy per pulse in J.
+
+In code, the steady `evaluate` becomes two steps: the element sums (mass flow, momentum flow, pressure force, the three enthalpy flows, transverse and axial kinetic power, scalar momentum flow), then the lines formed from them. The pulse accumulator adds each step's element sums times dt and forms the lines from the totals with the same function. So the arithmetic of every line is the steady ledger's, and the only new operation is the sum over steps.
+
+## 2. The pulse ledger
+
+Totals over the window, with sums over the steps n and the elements e of each step:
+- expelled mass m = sum dm dt; momentum impulse I_M = sum dm u_z dt; pressure impulse sum p dA dt; **impulse** I = I_M + the pressure impulse (+ the radiated impulse with relativistic elements);
+- the loss lines as energies: unmixed, bound, thermal (sum dm h dt), transverse (sum dm u_t^2 / 2 dt), **non-uniform** (sum dm u_z^2 / 2 dt - I_M^2 / (2 m)), wall heat (sum of the wall heat flow times dt), storage (the energy still inside at t1 less that at t0, given by the regime), pressure credit (I^2 / (2 m) - I_M^2 / (2 m));
+- **jet energy** I^2 / (2 m), and the effective exhaust speed c = I / m (Isp = c / g0);
+- **the coil's lines**: the energy the coil's driver puts into the medium and field over the window, and the energy it takes back, each as its own line in J (the sums of the positive and negative parts of the coil's power times dt). With a prescribed coil current these are the work of the applied field's force on the medium as the regime books it (section 5);
+- **available energy** E = E_pulse + E_coil,in - E_coil,out, with E_pulse the supplied pulse's energy above its dead state (section 4);
+- **efficiency** eta = I^2 / (2 m E) = (jet energy) / E. For a steady efflux held for a time T, every total is the rate times T, so eta is the steady eta: the same definition. The **coupling efficiency** I^2 / (2 m E_pulse), against the pulse's own energy alone, is printed beside it;
+- residual = E - jet energy - (the seven losses) + credit, as in the steady ledger.
+
+The non-uniform line now also carries the cost of an exhaust speed that changes during the pulse: two equal masses leaving at u1 and then at u2 give a non-uniform energy of (m / 8) (u1 - u2)^2 (derived), which a steady ledger at either speed would not show.
+
+## 3. The supplied pulse (declared)
+
+`ledger::Pulse`: a uniform sphere of radius a centred on the axis at z0, of mass M of one working gas, its energy split into thermal E_th, directed E_dir and ionization E_ion, with a label ("synthetic" unless it names a published source). Tonight's gas is the calorically perfect gas of the mesh's `Definition` (gamma, R); a species medium is the next step.
+- The directed part is a self-similar expansion u = U s / a from the centre (s the distance from it), so its axial and radial components are U (z - z0) / a and U r / a; for the continuous sphere E_dir = 3 M U^2 / 10 (derived).
+- On the mesh, each cell's fraction of volume inside the sphere is taken from n x n sub-cells weighted by r (n = 8 by default). The cell's pulse density is M f / (sum of f V), so the mesh holds exactly M. The cell takes the mass-weighted mixture of pulse and background in density, momentum and pressure. U is then scaled so the mesh's directed kinetic energy is exactly E_dir, and the pulse pressure so its internal energy is exactly E_th.
+- **The background.** MHD cannot hold a vacuum, and an unreported floor would be a hidden assumption (TECHNICAL_PLAN section 5). The background's density and pressure are declared inputs, reported with the state, and the background's own mass and energy are reported. The pulse's energies above are the pulse's alone: the background's internal energy is subtracted when E_th is set.
+- **Ionization.** The working gas has no ionization model yet, so E_ion never enters the flow. It is held as frozen ionization and booked in the pulse ledger's bound line in proportion to the expelled mass, E_ion min(1, m / M), with the rest in storage. That is exact only if the expelled mass is the pulse's own; a passive tracer of the pulse's material (section 5) makes it exact.
+- The state is what `Mhd::setInitialState` takes: per-cell primitives (rho, u_z, u_r, p), swirl 0, b_theta 0, and no induced flux (the pulse is unmagnetized at t0; the coil field threads it).
+
+## 4. The available energy
+
+E_pulse = E_th + E_dir + E_ion: the supplied pulse's energy above its dead state. For a perfect gas the dead state is that gas at T = 0 at rest, so E_th is all thermal. The background's energy is not part of E_pulse, and its share of the efflux is reported by mass.
+
+## 5. What the pulsed regime needs from core/mhd (core/mhd.* is the mhd worker's; nothing here edits it)
+
+1. Per step, the exit face's elements as rates. `Mhd::ledgerInputs` exists; for a pulse, call it every step and pass it to the accumulator with the step's dt.
+2. **The coil's power per step** [W]: the rate at which the applied field's circuit gives energy to the medium and the induced field, positive in, negative out, booked consistently with the mhd step's energy budget (the work of the J1 x b0 force on the gas and the rate of change of the interaction energy, as that worker's split defines them). The accumulator sums its positive and negative parts into the coil's two lines.
+3. The energy inside at t0 and t1 (gas plus induced field, `Measurements::energy` and `Field::magneticEnergy`) for the storage line, and the wall heat per step if walls take any.
+4. Optionally, a passive tracer of the pulse's material, so that the expelled pulse mass, and with it the frozen ionization line, is exact rather than proportional.
+5. A step that accepts a near-vacuum background at the declared floor, with its admissibility and fallback counts reported (Field::fallbacks exists).
+
+## 6. Checks, pre-registered (22:50 CST, before any of the code exists)
+
+- **U1, a top-hat pulse.** A random steady element set (L1's generator, one set) held over a window T = 1e-3 s cut into 1,000 steps of random dt summing to T. Pass: the pulse ledger's mass, impulse and every energy line equal the steady ledger's rate times T, and its eta the steady eta, each within 1e-12 relative of the largest line's scale.
+- **U2, a two-speed pulse.** Mass m1 = 2 kg at u1 = 3,000 m/s over the first 0.4 ms, then m2 = 1 kg at u2 = 1,000 m/s over 0.6 ms (one element per step, no pressure, no transverse speed, 100 steps each), with E the kinetic energy expelled. Closed form: I = m1 u1 + m2 u2 = 7,000 N s, non-uniform = m1 m2 (u1 - u2)^2 / (2 (m1 + m2)) = 1.3333e6 J, eta = I^2 / (2 m E) = 1 - non-uniform / E = 0.8596... (derived from E = 9.5e6 J). Pass: each within 1e-12 relative.
+- **U3, the identities on accumulated pulses.** 1,000 random pulses of 1 to 50 steps, each step a random set as in L1 with random dt and random coil power of either sign: kinetic energy = momentum energy + non-uniform + transverse, and jet = momentum energy + credit, each within 1e-12 of the scale; non-uniform and transverse never below -1e-12 of the kinetic energy; the residual equals E less the lines within 1e-12; the coil's two lines are each never negative, and E = E_pulse + in - out exactly.
+- **U4, the refactor changes nothing.** `crucible_ledger_tests` prints L1 to L6's lines exactly as before the split of `evaluate` into sums and lines (diff against the 22:33 output).
+- **U5, the supplied pulse on a mesh.** The default `Definition` mesh (0.6 m, 160 x 24), a synthetic pulse of M = 1e-6 kg, a = 0.01 m at z0 = 0.3 m, E_th = 10 J, E_dir = 30 J, E_ion = 5 J, background 1e-6 kg/m^3 at 1 Pa. Pass: the mesh's pulse mass equals M within 1e-12 relative; its directed kinetic energy equals E_dir and its internal energy above the background's equals E_th, each within 1e-12 relative; the axial momentum within 1e-10 of M U (the sphere is symmetric about z0, which lies on a column boundary at 0.3 m); U within 5% of sqrt(10 E_dir / (3 M)) (the mesh resolves the radius with about 2.7 columns and about 10 rings, so the discrete sphere differs from the continuous one; the 5% is guessed).
