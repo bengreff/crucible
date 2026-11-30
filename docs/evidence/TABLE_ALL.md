@@ -260,3 +260,15 @@ b0: as a0 (base mesh, lead 0 to 1 ms), with `CRUCIBLE_CHEM_ROUTES=1`, at 2 threa
 - The update totals equal a1's exactly at both levels: 8,313,008 and 32,821,424.
 
 **P3, the verdict:** (a), (b) and (c) pass on both meshes on the final binary, and on the first binary before it (b0, b1). (d) is a script, unlaunched. Tier 1 now has the routes on by default (`CRUCIBLE_CHEM_ROUTES`, default 1; 0 turns them off), as section 2 stated it would once P3 passed.
+
+**b2** (2 levels, routes on, final binary, 2 threads; RAM disk): stopped by its PID at 22:37:53 at 0.71 ms simulated, for the disk repair's 22:45 cutoff. Its last full report is at 0.5 ms. There is no 2-level fallback run on tonight's binary, so the reference is lead2 (October's 2-level lead, `/home/greff/crucible_b4s/runs/lead2/lead2.log`, an older binary).
+
+| 0 to 0.5 ms | lead2 CVODES | b2 skipped | b2 route I | b2 route P | b2 CVODES | Totals equal |
+|---|---|---|---|---|---|---|
+| Level 0 | 464,042 | 3,706,276 | 269,796 | 193,544 | **0** | 4,169,616, yes |
+| Level 1 | 1,595,540 | 9,297,509 | 537,848 | 1,024,771 | **0** | 10,860,128, yes |
+| Level 2 | 9,330,758 | 66,046,469 | 1,235,202 | 7,767,281 | **0** | 75,048,952, yes |
+
+- 11,390,340 CVODES updates in lead2's first 0.5 ms are now 0, and none was sent on.
+- b2's p0 (120,357 Pa) and face pressure (35,753.3 Pa) at 0.5 ms equal lead2's to the printed digits, and budget (a) is 1.6e-15.
+- This is a count, not a gate: P3 named the base mesh and 1 level only.

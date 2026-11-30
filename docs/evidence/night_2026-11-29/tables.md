@@ -8,40 +8,42 @@ Running notes, updated as the work goes. The design, its gates and every result 
 - 21:48: the fallback counters built on backhouse (c49b097 on main).
 - 21:57: TABLE_ALL.md's design and gates committed before any code (08d6f32 on main).
 - 22:00: the lead passed on Ben's direction: no benchmarking tonight, because the machines are busy. Counts, not wall shares. Gate runs go one at a time at no more than 2 threads, builds at -j 4. P3(d) is left as a script, unlaunched (`tables_p3d_wall.sh` beside this file).
-- 22:06: routes I and P built. Pair-test run 1: I1 and P2(e) pass; P1 and P2(a), (b), (d) fail; the O2/O samples threw. Recorded, fixed, and P2' stated (2a8734e).
-- 22:09: pair-test run 2: I1, P1, P2(c), P2(e) pass; P2(a), (b), (d) and P2' fail (TABLE_ALL.md section 4).
-- 22:10: **backhouse's WSL root filesystem went read-only** (ext4: bad block bitmap checksum, journal aborted; the first ext4 error was at 19:31, per the lead). Reported to the lead and not touched: no remount, fsck or restart, which is Ben's call.
-- 22:11: b0 (routes on, base mesh) had reached 1 ms on the old disk before its end-dump write failed. **P3 passes on the base mesh:** 0 CVODES updates against a0's 771,022, and the series within 6.6e-12 of a0 (bar 1e-5).
+- 22:06 to 22:22: routes I and P built, and pair-test runs 1 to 6. Their record is in TABLE_ALL.md section 4.
+  - P2 and P2' fail as registered.
+  - Route P's rate and equilibrium agree with Cantera's to 9 digits.
+  - The stiff error was found and fixed (the θ corrector), and route P's domain stated before run 6 (1e-3 K).
+  - P2'' passes but for X2 at 2 ulp of 1.0.
+- 22:10: **backhouse's WSL root filesystem went read-only** (ext4: bad block bitmap checksum, journal aborted; the first ext4 error was at 19:31, per the lead). Reported and not touched. From 22:12 all work ran on the RAM disk `/dev/shm/n29_tables`.
+- 22:11 to 22:25: **P3 passes on both meshes**, on the first binary (b0, b1) and on the final one (b0f, b1f, md5 a43d7817): 0 CVODES updates in the lead to 1 ms. Tier 1's routes are on by default (16ef4c3 on main).
+- 22:28: on the rebased tree, `crucible_reaction_tests` FAILs 6 transport checks: viscosity 8.7%, conductivity 11%, D_km 9.8% against Cantera, tol 1e-12. This is not this worker's code; reported to the lead, who passed it to runfail (likely f2296f5, the transport floor). `chemistry_skip` passes (0 failures), and so does `chemistry_pair` but for P2''(a)'s X2.
+- 22:30: the lead closed backhouse from 22:45 for the disk repair (`wsl --shutdown`, e2fsck), which wipes `/dev/shm`. No ssh at all until the all-clear.
 
 ## What ran where
 
 **On the old disk, before 22:10:**
-- a0 and a1 (the before-runs);
+- a0, a1;
 - pair-test runs 1 and 2;
-- the skip and reaction tests (0 failures each, with the route code built in and the routes off);
-- b0's run to 1 ms (its log and series were read back whole; only its end dump failed).
+- the first skip and reaction tests (0 failures each);
+- b0's run to 1 ms (only its end dump failed).
 
-**On the RAM disk, after 22:12:** everything else. The tree is `/dev/shm/n29_tables` (`src`, `build`, `tmp` as TMPDIR, `runs`). It is lost if WSL restarts, so every result comes back through ssh and is committed here.
+**On the RAM disk after 22:12:** b1, pair-test runs 3 to 6, b0f, b1f, b2, and the regression on the rebased tree. The RAM disk is wiped by the repair. Everything kept is in TABLE_ALL.md and here.
 
-| Run | What | Where | PID | done-file |
-|---|---|---|---|---|
-| a0 | before, base mesh, 0 to 1 ms, 4 threads | old disk `runs/a0` | done | `runs/a0/job_done` (exit 0) |
-| a1 | before, 1 level, 0 to 1 ms, 4 threads | old disk `runs/a1` | done | `runs/a1/job_done` (exit 0) |
-| b0 | routes on, base mesh, 2 threads | old disk `runs/b0` | exited 1 at the end dump | none (the disk) |
-| b1 | routes on, 1 level, 0 to 1 ms, 2 threads | `/dev/shm/n29tables_b1` (started 22:12, before the lead's layout) | 52051 | `/dev/shm/n29tables_b1/job_done` |
-| build | pair test, skip test, tier 1 | `/dev/shm/n29_tables/build`, tmux n29tables_build | | `/dev/shm/n29_tables/runs/build_done` |
+| Run | What | Result |
+|---|---|---|
+| a0 | before, base mesh, 0 to 1 ms | CVODES 771,022 (no H or O 241,923; f_H 1 529,099) |
+| a1 | before, 1 level, 0 to 1 ms | CVODES 1,233,578 + 3,621,561 |
+| b0, b0f | routes on, base mesh | CVODES 0; series within 6.6e-12 of a0 |
+| b1, b1f | routes on, 1 level | CVODES 0 at both levels; series within 8.1e-13 and 7.7e-13 of a1 |
+| b2 | routes on, 2 levels, 0 to 1 ms (2 threads; PID 58112) | running; to be read and stopped before 22:45 |
 
-## The counts (measured)
+## Prepared, not launched
 
-| Run | CVODES to 1 ms | no H or O | f_H 1 | route I | route P |
-|---|---|---|---|---|---|
-| a0 | 771,022 | 241,923 | 529,099 | | |
-| a1 level 0 | 1,233,578 | 650,164 | 583,414 | | |
-| a1 level 1 | 3,621,561 | 782,960 | 2,838,601 | | |
-| b0 | **0** | | | 242,305 | 527,974 |
+- `tables_p3d_wall.sh`: P3(d)'s wall comparison (routes off and on together, base mesh, 4 threads each), for a quiet backhouse.
+- `tables_hot_window.sh`: the hot window's fallback by reason, from i10s's 21.18 ms checkpoint, with the routes on, to 21.20 ms, 2 threads.
 
-## Next
+## Next (in order)
 
-1. b1 against a1 (P3 at 1 level).
-2. Pair-test run 3 on the RAM disk, with the rate and K_c check against Cantera, to find P2'(a)'s 1.5e-4.
-3. Set tier 1's `CRUCIBLE_CHEM_ROUTES` default to 1 once P3 has passed at both meshes; SPEED_PLAN.md's table row and section 5 item 5.
+1. After the all-clear, the hot window's fallback count (`tables_hot_window.sh`): which classes remain past t_L (the mixing layer off Table B's band, route P's refused hot pairs).
+2. Their cover, designed in TABLE_ALL.md before code: widen Table B's f_H axis, or a second table, with gates in TABLE_B.md's style.
+3. The 2-level lead's count to 1 ms, if b2 did not finish; then 3 levels.
+4. P3(d) on a quiet machine.
