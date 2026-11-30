@@ -1,0 +1,100 @@
+# The evaluation at the end of a run
+
+Registered 29 November 2026 (about 22:55 CST) by the evaluate worker, before any of its code exists. Nothing below is built or run: backhouse is closed while its disk is repaired, and nothing may be compiled on the Mac.
+
+Ben's bar for tier 1: one full engine simulation and its evaluation in well under an hour on one desktop with one GPU. The simulation exists. This file defines the evaluation: what a run reports at its end about the engine's performance, through the shared ledger (docs/LEDGER.md), with an uncertainty band by source.
+
+## 1. When it is taken, and over what
+
+- **The judged window.** tier1_run_definition.md, *Settled* (the Director's decision C of 24 October 2026): from t_L + 30 ms, every 1 ms, the trailing 20 ms is judged; the first window that settles ends the run at t_s, and "the reported values are that window's means with their judged SE". The evaluation is taken over exactly that window, (t_s - 20 ms, t_s], at the moment the check passes (or at the ceiling, flagged unsettled), before the parcel rate doubles for item 5's continuation. It is printed at the end of the run and written to a file then.
+- **A run that never reaches a check** (a development run, P2's 1 ms run, a run that failed): the evaluation is taken at the run's last sample over the trailing min(20 ms, the run after its first sample), and is labelled "not the judged window". It is development output, never a reported value.
+- **Samples.** The driver's series is sampled every 10 us. At each sample the evaluation keeps a record: the exit-face gas rings (section 2), the driver's own series values (F_vac, c*), and the running totals it needs (the composite's booked integrals and content, and the spray's ledger). A window's mean rate of any booked quantity is the change of its running total over the window divided by the window's length, so it is exact, not a sum of samples. The records of the last 20 ms are held in a ring buffer (about 2,000 records of a few hundred numbers each; derived).
+
+## 2. The ledger over the window
+
+The shared ledger of LEDGER.md sections 2 and 3, with no new definition. One function builds it, for a single `Flow` and for the AMR composite alike (`evaluation::exitRings` per level with an ownership test, then `evaluation::evaluate` on the window).
+
+**Gas elements.** At each sample, each owned exit cell of each level is one ring, extrapolated to the exit face as check L4b does (1.5 times the last cell less 0.5 times the one before; mass fractions floored at 0 and renormalised; rho k floored at 0). On a level above the base the extrapolation uses the cell before only if that cell is active on the same level; otherwise the ring keeps the cell's own value (said in the output as a count). The window's elements are every ring at every sample, each mass flow and pressure force multiplied by its sample period over the window's length. So every linear line (the enthalpy lines, the kinetic sums, the transverse line) is the window's time mean, and the totals mdot, M and F are the time means of the rings' sums. The non-uniform line then also holds the unsteadiness in time of the axial speed, which is the right place: a jet whose speed swings has less jet power for its mean thrust and mass flow than a steady one (derived from the definition, Cauchy-Schwarz over rings and samples together).
+
+**The liquid element.** The parcels leaving the exit over the window make one element, from the changes of the spray's running totals (`Spray::ledger()`: `outflowMass`, `outflowMomentum`, `outflowEnergy`; liquid energy there is enthalpy plus kinetic energy, on the gas's own enthalpy zero, `LiquidOxygen` being loaded with the medium's O2 at 298.15 K). Mass flow dm_l = dM / T; axial velocity u_l = dP / dM; transverse speed 0; pressure force 0 (particles). Its specific total energy is dE / dM.
+
+**Where the unevaporated liquid lands: a new line, `liquid`.** The liquid element's whole energy above the supply's dead state, less its axial kinetic energy u_l^2 / 2, is the line `liquid` = dm_l (dE / dM - u_l^2 / 2 - h_dead,in). Reasons:
+- It is not thermal gas energy: thermal is h(T, Y) - h(0, Y) on the gas, and a cold liquid lies below the gas at 0 K by its latent heat less its sensible heat (about -0.13 MJ/kg for LOX at 90 K; guessed from cp 0.92 kJ/kg K and a latent heat of 213 kJ/kg). Booking it there would make the thermal line take a negative share that is not heat.
+- It is not bound: the liquid's composition (O2) is its own dead state.
+- Its chemical part is formally unmixed (O2 that left without meeting its H2), but the protocol's reading of a miss (RL10A33A_PROTOCOL.md section 5) names "atomisation and evaporation" apart from "mixing". One line per mechanism keeps the ledger able to answer that question: unmixed stays the gas's streaks, `liquid` is what the spray did not deliver.
+- So the line is printed with its two parts beside it, not judged: "as unmixed O2 gas", dm_l (h(0, O2) - h_dead,in), and "phase and the rest", the remainder (the latent heat not taken up, the liquid's sensible heat, and the kinetic energy of its transverse motion and of its spread in axial speed, which the spray's totals do not separate).
+- **An approximation, stated:** the liquid's transverse kinetic energy and its axial non-uniformity fall in this line, not in the transverse and non-uniform lines, because `Spray::ledger()` books only total energy and axial momentum. Separating them needs an outflow kinetic-energy total in `core/spray.*` (the spray worker's file; not touched).
+- In code: `ledger::Element` gains `liquidEnthalpy` [J/kg] and `ledger::Ledger` gains `liquid` [W], subtracted from the residual and printed only when not zero (as L4c's turbulent line), so every existing check keeps its lines bit for bit; `totalEnergyFlow` adds it.
+
+**Power in.** The gas supplies at their opening at the window's end, each m h(T_0, Y) as `ofChamber` takes them, plus the igniter's power (level 0's; the composite's Measurements leaves it at zero), plus the liquid injected over the window, d(injectedEnergy) / T. The dead state h_dead,in is taken over the gas supplies and the injected liquid together, mass-weighted (gas supplies at their opening, the liquid at d(injectedMass) / T, its composition pure O2). P_av = P_in - (mdot_gas,in + mdot_l,in) h_dead,in. Without the liquid's terms the oxidizer's power in would be missing.
+
+**Wall heat.** Minus the window mean of the composite's booked wall heat into the gas (its integral's change), plus the liquid's kinetic energy lost at wall impacts (`Spray::ledger().wallLoss`'s change; it leaves the liquid's budget and is not given to the gas).
+
+**Storage.** The window's change of the composite's gas energy plus the spray's liquid energy (`Spray::liquidEnergy()`), over T.
+
+**Reported beside the ledger, not judged:** the elements' gas mass flow against the booked outlet mass flow; the elements' thrust (gas plus liquid) against the booked F_vac; the elements' total energy flow (`totalEnergyFlow`) against the booked outlet energy flow plus the liquid's outflow energy flow; the booked inlet energy flow plus the igniter plus the liquid injected against the ledger's power in; the booked budget's closure, inlet + igniter + liquid injected + wall heat - outlet - liquid out - storage, over P_av.
+
+## 3. The reported quantities
+
+Five, each with a central value and a `ledger::Band`:
+
+| Quantity | Central value | Its series for the settling SE |
+|---|---|---|
+| F_vac [N] | the window mean of the driver's F_vac series (the device-thrust ledger plus the spray's injection and wall thrust; protocol section 3) | that series |
+| Isp_vac, chamber flow [s] | F_vac / (g0 times the chamber flow) | F_vac's series over the same constant |
+| Isp_vac, engine inlet flow [s] | F_vac / (g0 times the engine's inlet flow) (both Isp definitions, protocol section 4, the fuel not burnt) | likewise |
+| c* [m/s] | the window mean of the driver's c* series, p0 A_t / mdot (the settle judge's own quantity) | that series |
+| eta | the window ledger's efficiency, P_jet / P_av, from the elements | per sample: the ledger of that sample's rings with the window's liquid element, power in, wall heat and storage |
+
+The ledger's own Isp (from the elements' F and mdot) and c_max are printed with its table, not banded.
+
+## 4. The band
+
+Each quantity's band is a `ledger::Band` with its central value and its contributions by source class (LEDGER.md section 5):
+- **settling** (filled by this run): the settle judge's batch-means standard error of the quantity's series over the window (`settle()` in tests/rl10_tier1.cpp, tier1_run_definition.md *Settled*: the batch length the shortest of 1, 2, 4 and 5 ms at least 10 tau, the larger SE of that length and the next), as a fraction of the series' mean, times the central value's magnitude: the contribution's two ends are minus and plus that. No new estimator: the judge is passed to the evaluation as a function, so there is one estimator in the code.
+- **closure** (filled by this run, eta only): the efficiency formed from the booked F_vac and the booked total outflow (gas outlet plus liquid) with the ledger's P_av, less the ledger's eta from the elements; one end that deviation, the other 0. It is the elements' own error at the exit (L4b measured 0.65% on the thrust at C1). F_vac, the two Isp and c* are booked and carry no closure entry.
+- **discretization** (an empty, named slot): "mesh: the finest level halved" (protocol section 4, *Grid*).
+- **model** (empty, named slots): "turbulence", "wall functions", "chemistry table", "spray".
+- **input** (empty, named slots, the protocol's brackets): "throat shape", "injector face station", "exit station", "hot-gas wall temperature", "LOX drop size", "injection temperatures", "supply turbulence".
+
+An empty slot is a row with both ends 0 and marked not filled. A later run with one source changed fills it through the assemble tool (section 6); this run's file only names it.
+
+**Two bands are printed, and why.** The protocol (section 3, the Director's rule) enters the settle SE into a quantity's range only when the run is unsettled, and its band (section 4) holds the inputs' brackets, the grid's Richardson estimate and the wall functions' errors. LEDGER.md section 5 carries every source class always. Both are printed, from the same contributions: the **ledger band** (all classes) and the **protocol band** (discretization, model and input; settling only if the window is unsettled; no closure). The protocol band is the one any RL10 comparison uses; nothing in the protocol changes.
+
+## 5. Output
+
+- **Printed** at the end of `runCase`: the window and its label, the ledger table (LEDGER.md's lines as fractions of P_av, with the turbulent and liquid lines), the liquid line's two parts, the reported-beside lines of section 2, and for each quantity its central value, the settling and closure contributions, and both bands (lower, upper, quadrature beside).
+- **Written** as `<out>_evaluation.tsv` beside `<out>_series.csv`: tab-separated, one record per row, the first field naming the row's kind:
+  - `meta <key> <value>`: format (`crucible-evaluation 1`), label, window start and end [s], samples, settled (1 or 0), judged (1 for the judged window, 0 for a development window);
+  - `line <name> <watts> <fraction of P_av>`: one per ledger line, in the table's order;
+  - `beside <name> <value>`: the reported-beside numbers;
+  - `quantity <name> <unit> <central>`: one per reported quantity;
+  - `contribution <quantity> <class> <name> <first> <second> <filled>`: one per band contribution, empty slots included.
+
+## 6. The assemble tool
+
+`tools/assemble_band.py`, pure standard library. It reads one central run's file and any number of other runs' files, each named with the source it changes:
+
+    assemble_band.py CENTRAL.tsv [--var CLASS NAME FILE]... [--mesh FILE RATIO [ORDER]]
+
+- `--var CLASS NAME FILE`: a run with that one source moved to one end of its bracket. Its deviation for each quantity is its central value less the central run's. Two `--var` with the same class and name are the bracket's two ends (one alone is one end, the other 0).
+- `--mesh FILE RATIO [ORDER]`: a run at another resolution, RATIO its cell size over the central run's (2 coarser, 0.5 finer), ORDER the assumed order (1 if omitted; a guess, stated in the output). The deviation is the Richardson estimate of the central run's error: (central - other) / (RATIO^ORDER - 1) for a coarser run, and (other - central) RATIO'^ORDER / (RATIO'^ORDER - 1) with RATIO' = 1 / RATIO for a finer one; the other end is 0.
+- The central file's filled contributions (settling, closure) are taken as they are. A variant that fills a slot the central file names replaces the empty row.
+- **The rule** (protocol section 4, LEDGER.md section 5): lower edge = central less the sum over contributions of each one's larger fall (0 if neither end falls); upper edge = central plus the sum of the larger rises. The quadrature sums of the same shares are printed beside, not judged. Each class's subtotals are printed. Both the ledger band and the protocol band (section 4) are printed for each quantity.
+- A variant whose window is unsettled is flagged in the output (its deviation carries its own settling error).
+
+## 7. Checks, pre-registered
+
+Written before any of the code. None is built or run tonight.
+
+- **E1, the settling contribution** (in tier 1's selftest, beside R4, on a synthetic 10 us series over a 20 ms window): x_n = 100 + (-1)^n + 0.01 (-1)^b, with b = floor(n / 100) the 1 ms batch. The alternation makes tau about a quarter of a sample, so the judge's batch is 1 ms; the 1 ms batch means are 100 plus and minus 0.01 and the 2 ms batch means are all 100. Hand value of the judged SE: max(0.01 / sqrt(19), 0) / 100 relative; the settling contribution on a central value of 100 is minus and plus 0.01 / sqrt(19) = 2.294157338705618e-3 (derived). Pass: the evaluation's settling contribution within 1e-9 relative of that (the batch means' deviations are 1e-4 of the series' level, so the round-off of sums of 100 values near 100 is about 1e-12 of a deviation; derived), its batch 1 ms, not flagged short. And (b): a constant series gives a contribution of exactly 0.
+- **E2, the ledger's identities on the evaluation's elements** (crucible_evaluation_tests, synthetic, no Flow): 200 random windows of 1 to 50 samples, each sample 1 to 20 random rings (as L1's ranges), with a random liquid element (dm_l up to 10% of the gas's, dE / dM above h_dead,in plus u_l^2 / 2), random power in, wall heat and storage. Pass, each to 1e-12 of P_av's scale in every window: the kinetic identity and the jet identity of LEDGER.md section 3; the residual equals P_av less every line (liquid included) plus the credit; `totalEnergyFlow` equals the sum over the samples' rings of their weighted total energy plus dm_l dE / dM, on the medium's zero; the window's mass flow and thrust equal the time means of the samples' sums; and a window whose samples are all the same gives the ledger of one sample.
+- **E3, with no liquid the evaluation is `ofChamber`'s** (in tests/ledger_c1.cpp after L4c, the same C1 run, no extra cost): one record at the run's end, the window the last millisecond, against `ledger::ofChamber(flow, mean, storage, true)`. Pass: every line, the mass flow, the thrust and eta within 1e-12 relative (P_av's scale for the lines). **E3b**, the same on tier 1's composite when the run has no levels above the base and no liquid (P2's run to 1 ms): the evaluation over the last sample period against `ofChamber(amr.level(0), ...)` over the same period. Pass at 1e-12 likewise.
+- **E4, the assemble tool reproduces L5** (`assemble_band.py --selftest`): a central file with Q = 100 and settling (-0.5, +0.5), and variant files: discretization "mesh" by `--var` at 98 and 103, model "a" at 101 and 104, model "b" at 95 and 99. Expected (L5's hand values): lower edge 92.5, upper 107.5, quadrature 5.408326913 below and 5.024937811 above, the model class's subtotals 5 below and 4 above. Pass: each within 1e-12. Also (b) a `--mesh` file at RATIO 2, ORDER 1 with Q = 98 adds a rise of 2 and no fall; at ORDER 2, a rise of 2/3.
+- **E5, the run's end on P2's run** (tier 1 development, base alone, to 1 ms): the evaluation prints, labelled "not the judged window", and its file parses back in `assemble_band.py` with no variant (the band then is the settling contribution alone). Pass: it prints, and the file round-trips (the tool prints the same central values to the digits written).
+
+What each failure would say: E1 a slip in how the judge's SE is turned into a contribution; E2 a weighting or a line missed; E3 the composite path or the window's rates differing from `ofChamber`'s; E4 the tool's arithmetic; E5 the file's format.
+
+## 8. Status
+
+Registered here; code to follow on the evaluate worker's branch, NOT BUILT. The build and check steps after the all-clear are in docs/evidence/night_2026-11-29/evaluate.md.
