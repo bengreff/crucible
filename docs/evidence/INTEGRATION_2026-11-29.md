@@ -108,3 +108,35 @@ By class: (a) 4 tests (amr, amr_subcycling, transport, spray), (b) 4 tests (ledg
 **Outside ctest:** the MHD checks as before, with de3 and ap added (both 0 failed); the drivers exit 0; tier 1's selftest 0 failed; `tools/assemble_band.py --selftest` exits 0; G1 to G5 pass on both kernel builds (12 runs, card free). New:
 
 - **`crucible_chem_integrator_tests` (not a ctest) exits 1 with 10 failing lines, class (b), owner chem:** R1 fresh 1.050e+03 and 9.736e+02 against 100; R1 between 6.202e+02 and 5.966e+02; R3's refused shares 8.036e-02, 2.381e-02 and 2.262e-01 against 1e-02, on both mechanisms. These are the numbers of CHEM_INTEGRATOR.md's run with amendment A1 (1,050 / 974, 620 / 597, 8.0% / 2.4% / 22.6%), recorded there as FAIL; the test's default scheme is the one those rows were run on.
+
+## FINAL pass: main at 6f0c894 (00:15 to 00:22 CST, 30 November)
+
+The lead named 6f0c894 as main's final code tip (every worker stopped; only docs follow). Since pass 4: the implicit worker's part 3 (tier 1's passing samples as period means, checkpoint version 4, Anderson acceleration the default of the implicit step) and the gpu worker's G8, G8b and G8c. Full rebuild of both configurations. ctest ran at -j 2; the GPU build, the checks that are not ctests and the GPU checks ran beside it in a side lane, one at a time.
+
+**Builds: yes, both.** Default configuration: exit 0, 0 warnings, 0 errors, 52 executables, 24 tests. GPU configuration: exit 0, 0 errors, 2 warnings (`gpu/device_solver.cu(249): warning #128-D: loop is not reachable`, once in each kernel build), the GPU's 5 targets.
+
+**Fast ctest: 13 of 21 pass, 8 fail, and the failing lines are identical to pass 4's as sorted sets (31 lines, values included).**
+
+| Class | Tests | Failing check lines |
+|---|---|---|
+| (a) long-standing | 4: amr_verification, amr_subcycling_verification, transport_verification, spray_verification | 12 (3, 5, 2, 2), pass 1's digits |
+| (b) registered tonight | 4: ledger_verification (L6a; antimatter), energetic_verification (P4, P7a; antimatter), chemistry_pair (P2''(a) X2; tables), evaluation_verification (E2's two bars; evaluate) | 11 (2, 3, 4, 2) |
+| (c) new | 0 | 0 |
+
+Passing, among the 13: low_temperature_verification (on backhouse, with c4fad39), spray_amr_verification (with 8a82b9e), core, turbulence, reaction, thermo, mixture, face_inlet, chemistry_skip, mhd.
+
+**Outside ctest** (class (b) where failing, none new):
+
+- `crucible_mhd_tests`: B, D, D2(b), I (2 lines), I2 and K (2 lines, and again under `--upwind`) fail as registered with pass 1's digits; c, e, g, b2, h, a2, fd, de3 and ap exit 0.
+- `crucible_chem_integrator_tests`: exit 1, the same 10 lines as pass 4 (route R's R1 fresh and between, R3's three refused shares, on both mechanisms), as CHEM_INTEGRATOR.md records them.
+- `crucible_mhd_nozzle`, `crucible_mhd_pulse`, `crucible_beamed_core`: exit 0. `crucible_energetic_tests --field`: exit 0. `crucible_rl10_tier1 selftest`: exit 0. `tools/assemble_band.py --selftest`: exit 0.
+- GPU, card free of other jobs by name (47% busy and 2.3 GB in use before the checks, as in the earlier passes): `gpu/checks.sh` G1, G2, G2c, G3, G4, G5 PASS on both kernel builds (12 runs). G8's count on C1 64x12 to 0.1 ms, device only, FMA-off build: 985 steps, 0 rejected, 3 device-to-host copies a step (none pageable), 0 host-to-device, 3 synchronisations, 0 host loops, which is GPU_PORT.md's figure after G8b. G8c PASS on both cases (inviscid and SST at 128x32, 20 steps, the rejection forced at step 5: bitwise equal, 1 rejection each).
+
+**Verdict for 6f0c894:** builds: yes (default and GPU). Failures: (a) 4 tests; (b) 4 tests and, outside ctest, 6 MHD checks and route R's test; (c) 0. No integration break was found in any of the five passes: no failing line appeared that its owner had not registered, except pass 1's low-temperature abort, which predates tonight and was fixed tonight.
+
+## What was not checked, and what to run first next session
+
+1. The three slow ctests (`core_slow_verification`, `turbulence_pipe_verification`, `pasr_verification`) on main's tip. This check did not run them; whether a worker ran them on its own tree tonight was not looked up.
+2. `crucible_ledger_c1` on the tip (L4 to L4c and the evaluation's E3 in one run, about 8 to 13 minutes with Table A), and a tier 1 development run through a checkpoint and restart at version 4: the checkpoint format moved to versions 2, 3 and 4 tonight under more than one worker, and this check ran tier 1's selftest only.
+3. The Mac build (AppleClang) and the app: nothing was built on the Mac tonight, and two platform differences were found in the other direction.
+4. The unreachable-loop warning in `gpu/device_solver.cu` (NS = 1) is the build's only warning.
