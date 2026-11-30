@@ -100,3 +100,29 @@ Working CVODES on the same rows, by the same measure: T 0.36, Y 51 at the larges
 
 - **R0':** the same bars on y' = -y³ from y(0) = 1, exact (1 + 2t)^(-1/2), whose step is not exact for a linearly implicit method (derived: one stage gives 1 - h/(1 + 3h/2), not the exact series 1 - h + 3h²/2).
 - **Reported, not gated:** for R1 and R4, the species, its Y_ref and its |dY| at the largest R1 Y ratio, and the working CVODES's internal steps per update (median and largest) beside route R's attempts.
+
+### Run 2 (23:42 CST, test md5 e267f113): R0' passes, the rest as run 1 (measured)
+
+- **R0' passes:** z_new's observed local order 3.73 and 3.86 at the last two halvings (bar 3.7 to 4.3), K_4's 2.73 and 2.87 (bar 2.7 to 3.3). Errors 1.3e-5 to 6.0e-9 for z_new, 5.8e-5 to 2.2e-7 for K_4, h 0.1 to 0.0125.
+- R1, R2, R3, R4 print as in run 1, bit for bit. 17 failures.
+- *The diagnostics:* the largest R1 Y ratio is HO2 in every sampled kind (fresh: Y_ref 1.9e-6, dY -3.8e-9 at f_H 0.99, 1,300 K, rho 0.5, dt 1e-5; burnt: Y_ref 2.4e-7, dY 1.9e-9 at f_H 0.7, 3,400 K, rho 0.5, dt 1e-6, in **one** sub-step) and O2 at Y 3.2e-6 on the dump's worst row (f_H above the axis, 2,398 K).
+- *Working CVODES's internal steps per update:* median 76, largest 388 on the dump (route R's attempts: median 102, largest 500); on the sampled states median 3 to 33, largest 5 to 726.
+
+### The diagnosis (23:45 CST, `--diagnose`, 4a2e392; measured)
+
+Route R's variants on R1's worst single states (h2o2_highT), against the reference:
+
+| State | As built | No element projection | No energy projection | Neither | First h 1e-12 s |
+|---|---|---|---|---|---|
+| burnt, f_H 0.7, 3,400 K, rho 0.5, dt 1e-6 | 1 sub-step; HO2 1,571 units | 1; worst 0.28 (O2) | 1; HO2 1,571 | 1; 0.28 | capped (278 + 222) |
+| fresh, f_H 0.99, 1,300 K, rho 0.5, dt 1e-5 | 103 + 12 rejected; HO2 1,304 | 105 + 10; 1,050 | 103 + 12; 1,304 | 105 + 10; 1,050 | 109 + 11; 1,304 |
+| burnt, f_H 0.3, 2,500 K, rho 3, dt 1e-5 | 135 + 123; 0.81 (O2) | 20 + 29; 1.9 (OH) | 133 + 144; 7.9 | 9 + 6; 1.1 | capped |
+
+What it says:
+- **The element projection is wrong as designed.** The unweighted minimum-norm correction moves every species that carries an element by about the same amount, so a drift that is small for H2O is large for HO2 at 2.4e-7. That gives the burnt state's 1,571 units in one sub-step, and at 2,500 K it multiplies the sub-steps by 5 to 15 (the next step's error estimate sees the perturbation). The drift itself must be well above round-off (a correction of 1e-16 cannot move HO2 by 1.9e-9), so the linear solves lose elements by more than the design's derivation assumed: inferred, round-off amplified by the badly scaled (T, Y) system, not traced.
+- **The ignition state's error is the integration's own** (all variants 1,050 to 1,304 units, HO2 0.2% off after about 105 sub-steps): RODAS3's error estimate at rtol 1e-6 lets HO2's global error grow 1,000 times past the tolerance's unit there. Inferred: the stiff order reduction of a method built for atmospheric tolerances, not traced.
+
+### Amendment A1, stated before it is built or run (23:47 CST)
+
+- **The element projection weighted by the species' amounts:** Y ← Y + W Bᵀ (B W Bᵀ)⁻¹ (Z₀ - B Y) with W = diag(|Y_k| + atol), so each species takes a share of the correction in proportion to its amount (a species at zero at most atol's). B W Bᵀ (at most 6 by 6) is factored inline after every accepted sub-step. Everything else as registered.
+- R1 to R4 rerun with the same bars; R5 and R6 rerun as registered. If R1 still fails on the ignition states, the next cover is a scheme of higher stiff order (Hairer and Wanner's RODAS, order 4 with stiff order conditions) or an internal tolerance below the route's, each registered here before its code.
