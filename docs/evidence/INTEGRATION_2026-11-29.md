@@ -92,3 +92,19 @@ The evaluation (core/evaluation.*, `evaluation_verification`, tier 1's driver, `
 By class: (a) 4 tests (amr, amr_subcycling, transport, spray); (b) 4 tests (ledger, energetic, chemistry_pair, evaluation); (c) 1 test, low_temperature_verification, still aborting at this SHA. Its fix (c4fad39, by the worker the lead gave it to) landed on main after 6c8ae92 and is judged in the final pass.
 
 **Outside ctest:** as pass 2 line for line (MHD B, D, D2(b), I, I2, K as registered; the rest pass; drivers exit 0; tier 1's selftest 0 failed). G1 to G5 pass on both kernel builds; this time the script waited about 50 s for the card to be free before it started them.
+
+## Pass 4 (interim): main at aa967e7 (00:04 to 00:15 CST, 30 November)
+
+Route R (adapters/chem_integrator.*, `crucible_chem_integrator_tests`), the low-temperature fix (c4fad39), the beamed core's paper mode and the pulsed driver's closed end were on main by then; full rebuild.
+
+**Builds: yes, both.** Default: exit 0, 0 warnings, 52 executables. GPU: exit 0, the same 2 warnings.
+
+**Fast ctest: 13 of 21 pass, 8 fail.** One change from pass 3:
+
+- **low_temperature_verification now passes on backhouse** (1.5 s). c4fad39 returns from `Medium::temperature` where bisection hands back the current iterate, and test 4 now prints the state that threw: composition 30 at 21.349925 K round-trips to 2.0102e-13 of T0 (tolerance 1e-09). Pass 1's class (c) failure is closed by the worker the lead gave it to ("lowt"; LOW_T_THERMO.md (f)).
+
+By class: (a) 4 tests (amr, amr_subcycling, transport, spray), (b) 4 tests (ledger, energetic, chemistry_pair, evaluation), all with pass 3's digits; (c) none.
+
+**Outside ctest:** the MHD checks as before, with de3 and ap added (both 0 failed); the drivers exit 0; tier 1's selftest 0 failed; `tools/assemble_band.py --selftest` exits 0; G1 to G5 pass on both kernel builds (12 runs, card free). New:
+
+- **`crucible_chem_integrator_tests` (not a ctest) exits 1 with 10 failing lines, class (b), owner chem:** R1 fresh 1.050e+03 and 9.736e+02 against 100; R1 between 6.202e+02 and 5.966e+02; R3's refused shares 8.036e-02, 2.381e-02 and 2.262e-01 against 1e-02, on both mechanisms. These are the numbers of CHEM_INTEGRATOR.md's run with amendment A1 (1,050 / 974, 620 / 597, 8.0% / 2.4% / 22.6%), recorded there as FAIL; the test's default scheme is the one those rows were run on.
