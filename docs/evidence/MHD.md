@@ -480,6 +480,19 @@ The pulsed driver forms a third pulse ledger with both ends: the pulse's share a
 - **PB2, the tracer at both ends.** The both-ends pulse mass equals the tracer's exit and upstream pulse masses together (2.164e-7 + 2.744e-7 kg in section 26) within 1e-12 relative.
 - **PB3, the default unchanged.** Every line the driver printed at 23:39 prints identically (the both-ends lines are added after them).
 
+## 29. The pulsed driver closed upstream, with the background's gain as a named line (registered before the code, 29 November about 23:45 CST)
+
+At the lead's instruction section 28 is set aside (registered, not built): a pulse ledger means something only on a control volume the pulse cannot leave by the back. The back is now a wall.
+
+**The closed end.** `MhdDefinition::closedUpstream` (default false; refused with an inflow): the face at z = 0 is an impermeable, perfectly conducting end plate, the side wall's treatment turned through 90 degrees. Its ghost state is the first cell's face state with u_z reversed (and that cell's composition); the face sets the mass, energy and b_theta fluxes to zero (no mass, no Poynting, no E_r); no resistive energy flux crosses it; its nodes carry no E (psi1 frozen there, as on the side wall); its cross stress is booked as wall cross stress (so `coilForce` stays the open exit's). The plate's normal stress stays in the step's inlet momentum flux line, so the device thrust includes the plate's push. Stated: in the pulsed driver the back plate sits at z = 0, 0.05 m behind the loop's plane and 0.1 m behind the pulse's centre; it is a declared conducting wall, not a model of any device.
+
+**The background's gain as a line.** `PulseAccumulator::result(pulseEnergy, storage, frozenBound, backgroundGain)` with backgroundGain (default 0: unchanged) booked as its own loss line (Result::backgroundGain, J): the energy the pulse hands the declared background (one fluid), taken out of the residual. The driver passes G = the background's exit efflux energy plus its share of E at t1 less at t0, and prints the line beside the shared table. Storage as section 26.
+
+Checks:
+- **CE1, off unchanged.** With closedUpstream off, the pulsed driver's step lines and ledgers print as at 23:39 (bit for bit); A, A2 bit for bit; U1 to U4 of crucible_ledger_tests unchanged (backgroundGain defaults to 0).
+- **CE2, the plate holds.** The pulsed driver (1e-4 kg/m^3, 100 Pa, 0.1 T, dual on, 4,000 steps) with the closed end: all 4,000 steps; the step's mass flow through z = 0 zero at every sample; mass, energy and momentum budgets at most 1e-12; div B at most 1e-13; PF1 to PF3 at their bars.
+- **CE3, the pulse ledger's residual with G as a line (reported, with a guessed bar).** The residual at most 5% of the available energy (section 26 left 1.9% with the upstream end open and estimated from cell values; the Poynting flux at the exit and the elements' half-cell offset remain). The impulse, the expelled pulse mass, I^2 / (2 m E), the coupling, the coil's lines and G are reported.
+
 ## 27. Where I2's largest error sits (a print-only diagnostic, written before it is run, 29 November about 23:38 CST)
 
 I2's verdicts are not changed (section 16: FAIL on the largest value, 1.73e-2 against 1e-2; PASS on both orders). The check now also prints, at each resolution, the cell holding the largest |b_theta| and the largest |b_theta| / S over four sets of cells: the axis row (j = 0), the wall row (j = nr - 1), the end columns (i = 0 and nz - 1, off those rows) and the interior. No bar. What would follow (stated before the run): if the largest value sits on one of the boundary sets and the interior's falls at second order, the first-order largest value is a boundary treatment's (the axis's hoop term, the line-tied wall's EMF, or the transmissive ends), and the interior converges as the RMS says.
