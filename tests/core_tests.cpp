@@ -399,6 +399,35 @@ void chamberChecks() {
      near(one.outletMomentumFlux,after.outletMomentumFlux,1e-9*std::abs(after.inletMomentumFlux),"A one-step period's outlet flux");
      near(one.wallAxialForce,after.wallAxialForce,1e-9*std::abs(after.inletMomentumFlux),"A one-step period's wall force");
      near(one.outletMassFlow,after.outletMassFlow,1e-9*std::abs(after.inletMassFlow),"A one-step period's outlet flow");}
+    // The inlet's and the outlet's booked energy flows (docs/LEDGER.md, L4c; stated 29 November 2026, about 22:45 CST,
+    // before the code: night_2026-11-29/runfail.md). Measurements carries the total energy the inlet brings and the
+    // outlet takes [W], convective and viscous, as the energy budget books them, and their time integrals, so
+    // periodMean covers them. The supplied chamber with its igniter firing, 20 periods of 13 us from t = 0: over each,
+    // (inlet - outlet energy flow + wall heat flow) times the period plus the igniter's energy is the change of the
+    // gas's energy, to round-off; a settled case is this with no change (supply + igniter + wall heat = outlet). The
+    // last step's rates do not close it. A period of one step gives that step's rates.
+    {Definition d=chamber();d.supplies[0].opens=0;d.supplies[0].ramp=1e-4;d.igniter={0.01,0.03,0.01,5,1e-5,1e-4};Flow f(d);
+     auto net=[](const Measurements& x){return x.inletEnergyFlow-x.outletEnergyFlow+x.wallHeatFlow;};
+     auto previous=f.measurements();double worstMean=0,worstLast=0,scale=0;
+     for(int k=1;k<=20;++k) {
+        f.advanceTo(k*1.3e-5);
+        const auto now=f.measurements(),mean=periodMean(now,previous);
+        const double span=now.time-previous.time,change=now.energy-previous.energy,igniter=now.igniterEnergy-previous.igniterEnergy;
+        worstMean=std::max(worstMean,std::abs(net(mean)*span+igniter-change));
+        worstLast=std::max(worstLast,std::abs(net(now)*span+igniter-change));
+        scale=std::max(scale,std::abs(mean.inletEnergyFlow)*span);
+        near((now.integrals.inletEnergy-previous.integrals.inletEnergy)/span,mean.inletEnergyFlow,1e-12*std::abs(mean.inletEnergyFlow),
+             "Period-mean inlet energy flow from its integral");
+        previous=now;
+     }
+     const auto before=f.measurements();f.step();const auto after=f.measurements(),one=periodMean(after,before);
+     std::cout<<"Energy flows: 20 periods of 13 us with the igniter; |net rate x period + igniter - change of E| at most "
+              <<worstMean<<" J with the period's rates, "<<worstLast<<" J with the last step's (scale "<<scale<<" J); outlet "
+              <<after.outletEnergyFlow<<" W, inlet "<<after.inletEnergyFlow<<" W at the end\n";
+     require(worstMean<1e-10*scale,"The period-mean energy flows must close the energy budget over each period");
+     require(worstLast>1e3*worstMean,"The last step's energy flows should not close it (else this check tests nothing)");
+     near(one.inletEnergyFlow,after.inletEnergyFlow,1e-9*std::abs(after.inletEnergyFlow),"A one-step period's inlet energy flow");
+     near(one.outletEnergyFlow,after.outletEnergyFlow,1e-9*std::abs(after.inletEnergyFlow),"A one-step period's outlet energy flow");}
     // Threads (Flow::setThreads): the state after 200 steps is the same bit for bit on 1 and 4
     // threads, with supply and plate rings on the injector face, the igniter and a body force.
     {auto run=[](int threads) {

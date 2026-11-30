@@ -247,3 +247,31 @@ after the all-clear: build `crucible_amr_subcycling_tests` and `crucible_rl10_ti
   the run's budgets under 1e-11 as before.
 - Tier 1's selftest keeps 0 failed; a restart of P2's run from a checkpoint gives the same series (RESTART.md's
   tier 1 case, on the new format). Not judged tonight unless time allows; listed so it is not forgotten.
+
+## The outlet's energy flow for the ledger (docs/LEDGER.md, L4c). Checks pre-registered; code NOT BUILT
+
+Asked by the lead at about 22:35 CST. Written on the Mac while backhouse is closed.
+
+**What is added.** `Measurements` gains the total energy the inlet brings and the outlet takes, as rates
+(`inletEnergyFlow`, `outletEnergyFlow`, W) and as time integrals (`integrals.inletEnergy`, `integrals.outletEnergy`,
+J), and `periodMean` covers them.
+- They are the energy budget's own terms: at each end face the convective flux of total energy (E includes rho k)
+  and, with transport, the face's conduction, species-enthalpy diffusion, viscous and turbulent work. A wall face's
+  share stays in the wall heat. So, by construction, the budget's net energy rate is
+  inlet - outlet + igniter + wall heat + body work + heating (derived from `Flow::rhs` and `Flow::transportFluxes`),
+  with the turbulence correction's energy beside it as before.
+- **The checkpoint format changes** for every driver: `Flow::BoundaryRates` is written whole and gains two fields.
+- **The exit column's rho k needs no new code:** `Flow::turbulence()` is public and holds rho k and rho omega per
+  cell, so the exit column's is `flow.turbulence()[flow.mesh().index(nz - 1, j) * 2]`.
+
+**Checks, pre-registered** (written 29 November at about 22:37 CST, before the code).
+- **core_tests** (after the period-mean check): the supplied chamber with its igniter firing, 20 periods of 13 us
+  from 0. Over each period (inlet - outlet energy flow + wall heat flow) times the period, plus the igniter's energy,
+  is the change of the gas's energy within 1e-10 of the inlet's energy per period; the last step's rates miss by
+  over 1,000 times as much; the period mean equals the integral's change over the period; a one-step period gives
+  that step's rates. The lead's settled case (supply + igniter + wall heat = outlet) is this identity with no change
+  of the gas's energy; the unsteady form is judged because it is exact at every time, not only once settled.
+- **transport_tests 3b** (the closed chamber with conducting walls and an open exit, 200 steps): inlet - outlet +
+  wall heat integrals against the gas's energy change within 1e-10 of the largest term. This is the case with
+  conduction and viscous work through the outlet.
+- The existing checks keep their verdicts and values: the march does not change (only what is booked beside it).

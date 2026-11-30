@@ -421,12 +421,26 @@ int main(int argc, char** argv) {
     d.ambientTemperature = field.tWall;
     Flow flow(d);
     setField(flow, field);
+    const auto meas0 = flow.measurements();
     for (int s = 0; s < 200; ++s) flow.step();
     auto meas = flow.measurements();
     std::printf("  t %.3e s, wall heat flow %.4g W, wall axial force %.4g N\n", meas.time, meas.wallHeatFlow, meas.wallAxialForce);
     check(std::abs(meas.massBalanceError) < 1e-12, "mass balance", std::abs(meas.massBalanceError), 1e-12);
     check(std::abs(meas.energyBalanceError) < 1e-12, "energy balance (with wall heat)", std::abs(meas.energyBalanceError), 1e-12);
     check(std::abs(meas.momentumBalanceError) < 1e-12, "axial momentum balance (with wall shear)", std::abs(meas.momentumBalanceError), 1e-12);
+    // 3b (docs/LEDGER.md, L4c; stated 29 November 2026, about 22:37 CST, before the code): the booked inlet and outlet
+    // energy integrals, convective and viscous, with the wall heat's, are the change of the gas's energy over the 200
+    // steps, within 1e-10 of the largest of the terms. Here the plate is closed (no inlet), the outlet carries
+    // convection, conduction and viscous work, and the walls conduct.
+    {
+      const auto& a = meas.integrals;
+      const auto& b = meas0.integrals;
+      const double inlet = a.inletEnergy - b.inletEnergy, outlet = a.outletEnergy - b.outletEnergy, wall = a.wallHeat - b.wallHeat;
+      const double change = meas.energy - meas0.energy, scale = std::max({std::abs(inlet), std::abs(outlet), std::abs(wall), std::abs(change)});
+      std::printf("  energy over the run: inlet %.6e J, outlet %.6e J, wall heat %.6e J, change of the gas's %.6e J\n", inlet, outlet, wall, change);
+      check(std::abs(inlet - outlet + wall - change) <= 1e-10 * scale, "3b. inlet - outlet + wall heat against the gas's energy change",
+            std::abs(inlet - outlet + wall - change) / scale, 1e-10);
+    }
   }
   std::printf("4. wall-clustered rings, radial stretching b = 2\n");
   {
