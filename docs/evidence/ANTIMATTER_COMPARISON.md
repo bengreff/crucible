@@ -98,3 +98,22 @@ Items 1 to 3 each could be several hundredths and all point the same way (the pa
 ## 7. NOT BLIND: the three candidates run on the idealized field (written 23:32 CST, before the run)
 
 Everything in this section was run after the paper was read. It is not a prediction and changes nothing above. It asks whether the candidates of section 5 are large enough to cover the miss, on section 7's idealized field with the paper's 12.5 T, the back open, at L_annih 75% and 77%: (a) as registered; (b) the source's centre of mass moving toward the exhaust at 0.072807 c (the 10 MeV antiproton on a proton at rest, derived in section 5); (c) decay off; (d) the back absorbing, so backward pions count zero; then (b) with (c), and all three. Section 7's 3L/4 row at 12 T is run first and must print 0.76889 again. The spectrum (item 4) is not run: no published spectrum has been read. Driver: `crucible_beamed_core paper`.
+
+**Results (measured, NOT BLIND; backhouse RAM disk, 0 warnings, one thread, 23:33 to 23:35 CST; output in antimatter/paper_not_blind_2026-11-29.txt).** Section 7's 3L/4 row printed 0.76889 again. The boosted source with the back absorbing (decay on) was added before the second run; every other line of the second run repeats the first.
+
+| Case (idealized field, 12.5 T, back open unless stated) | eta_n at 75% | at 77% | change at 75% |
+|---|---|---|---|
+| as registered | 0.7700 +- 0.0021 | 0.7762 +- 0.0020 | (12 T: 0.7689) |
+| (b) source boosted toward the exhaust | 0.8012 | 0.8040 | +0.031 |
+| (c) decay off | 0.8083 | 0.8133 | +0.038 |
+| (d) back absorbing | 0.8133 | 0.8164 | +0.043 |
+| (b) and (c) | 0.8379 | 0.8391 | +0.068 |
+| (b) and (d) | 0.8342 | 0.8345 | +0.064 |
+| all three | 0.8728 | 0.8714 | +0.103 |
+| **paper** (figures 2 and 3, read by eye) | **about 0.855** | **about 0.88** | |
+
+What this says, with the label it deserves:
+- The one difference the paper states plainly, the source moving aft (10 MeV antiproton), is worth +0.031 at 75%: about a third of the miss (measured here, not blind). With it, 0.801 against about 0.855 leaves 0.054.
+- The rest is about the size of either of the two tally questions: decay losses (0.038) or backward escapes booked as zero (0.043). With the boost and either one, our number is 0.834 to 0.838, 0.017 to 0.021 below the paper's 75% point (one to two of its error bars); with all three it is 0.873, 0.018 above. So the published value sits inside the range these differences span. Whether either tally difference is real cannot be told from the paper, which does not describe its tally.
+- At 77% the paper's 0.88 is 0.025 above its own 75% point, while our model moves by 0.006 between them; that step is the paper's scatter (section 2), not something this model reproduces.
+- So the miss of the blind prediction stands as registered (-0.086). The candidates now have measured sizes, and the stated one (the source's motion) explains about a third. The remaining 0.054 is unexplained until the paper's tally (decay, and how backward escapes count) or its pion spectrum is known. Nothing above was retuned.
