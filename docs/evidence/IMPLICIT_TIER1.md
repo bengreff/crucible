@@ -89,10 +89,29 @@ SPEED_PLAN.md section 5, item 6, and lever I's open items (7.4). Worker "implici
 - b10 (base, cap 10 μs) and n40 (new, cap 40 μs), each alone on an otherwise idle backhouse (1-minute load under 2 before each launch, checked by the script), one thread, to 10 ms, then the pair repeated in the other order.
 - Reported: the wall over [0.5, 5] and [0.5, 10] ms from the progress lines, and the speed-up b10 / n40 per window, each as the mean of the two orders with both values shown. Not judged; the step and iteration counts must equal tonight's (the runs are deterministic), else the timing is void.
 
-### Item 5 (if time remains)
+### Item 5: a cheaper p0 sample (proposed; not built tonight, the reason below)
 
-Not pre-registered tonight unless reached; its criteria go here before it is built.
+- **What it costs now** (measured, from the progress lines' "p0's" share): 0.0 to 0.1% of the wall in every 7eb8956-or-later run on the base mesh, to t_L and past it (i10u to 20 ms; i10s to 21 ms, where 288 cells took the equilibrium path with 1,201 SP solves over the restart's span). On the CPU path tonight no cheaper sample could show a measurable gain, and any change of the instrument would move p0 and c* in the series that every other check compares bit for bit.
+- **What item 1 already does for it:** with passing steps the driver evaluates p0 once per step end that reaches a sample, so at steps of 20 to 40 μs in the lead's second half there are 2 to 4 times fewer evaluations than samples (derived), and never more than one per sample (the third amendment).
+- **When it matters:** at a gas speed-up of 1,000 (the GPU path, SPEED_PLAN.md section 4) the sample's share grows by about that factor (derived: its cost is fixed per sample), so 0.1% becomes most of the wall past t_L, where the hot gas takes Cantera's equilibrium path.
+- **The proposal, for that session:** the equilibrium p0 at every m-th sample (m = 10, 100 μs; `CRUCIBLE_T1_P0_EVERY`), the frozen p0 at every sample, and each sample's equilibrium p0 as its frozen value times the ratio (equilibrium / frozen) interpolated linearly between the bracketing evaluated samples. The rows are written once their later bracket is evaluated (at most m - 1 samples late), and the lead's gate and the settle judge read only written rows. The checkpoint carries the pending rows.
+  - Its check, to be pre-registered before it is built: on a hot window (t_L + 2 to t_L + 5 ms, seed 1, base mesh), m = 10 against m = 1 on the same trajectory (the instrument does not feed back into the march): p0 and c* within 0.1% at every sample and 0.02% RMS (a fifth of window L's p0 RMS bar), and the march's columns identical as text.
+- Not built tonight, by this worker's call: the gain is not measurable on the CPU path (0.0 to 0.1%), the lead asked for minimal load, and the change touches the series every gate compares.
 
-## Results
+## Results (backhouse, gcc 13, one thread, nice 10, under five workers' load of 30 to 42; all measured unless labelled)
 
-(Below, as measured.)
+Runs and logs: `/home/greff/crucible_n29_implicit/runs/` on backhouse; the judged figures are copied below. Binaries: tier 1 base md5 0f330b70, new (first build, e6726a0) 6547cee9, new (second build, the third amendment) in *The passing runs*.
+
+### G, the explicit path unchanged: PASS
+
+- **G1: PASS.** chamber_study eqt 64x12 to 1 ms, base against new: `state.bin` identical (86,016 bytes), `g_history.csv` identical (501 lines), all 10 `g_field_*.csv` identical (`runs/gate/result.txt`, 22:06).
+- **G2: PASS.** Tier 1 explicit to 0.5 ms, base (g2b) against new (g2n): the series identical (52 lines), the progress lines' step counts identical (4 lines), the end lines identical (worst budget (a) 8.29e-15 in both).
+
+### S2(a), unchanged bit for bit at a cap of 10 μs: PASS
+
+- b10 (base) against n10x (new, first build, the turbulence off), to 10 ms: the series identical (1,002 lines), the step counts identical on all 42 progress lines, the implicit lines identical (21), the end lines identical (1,000 samples, grid to 6.42e-17 s, worst budget (a) 9.95e-14, 0 non-finite).
+
+### K1, the laminar case unchanged: PASS
+
+- **(a) PASS.** Case P 192 columns under the time error at tolerance 1e-6: 271 steps (2 redone on the time error) with and without the turbulence in the error, the last time error 4.8085521668226407e-09 in both (turbulence part 0), every step and the final state identical bit for bit (the program's check).
+- **(b) PASS.** `crucible_implicit_prototype 192`, base against new: every line identical but the wall times. (Criterion 1's printed orders are 0.847 and 1.497 in both, so FAIL in both at this inner tolerance; IMPLICIT_PROTOTYPE.md records criterion 1 as FAIL as registered. Not compared here with that record's numbers; unchanged by this work.)
