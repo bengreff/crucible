@@ -58,3 +58,45 @@ Each over dt = 1e-7, 1e-6 and 1e-5 s (the implicit step's cap is 1e-5 s).
 **R6, the route in the engine:** a duct as chemistry_pair's I1 with columns that go to CVODES (rich H2 and O2 at 1,500 K), one substep of 1e-6 s with route R on and off: on, route R takes every such column and CVODES none; the partial densities on against off within 100 (rtol + atol) of the cell's density.
 
 Counts and accuracies only, no wall times.
+
+## 4. Results
+
+### Run 1 (23:39 CST, backhouse's RAM disk, 21fd62b built, test md5 9dedd808; Linux x86_64, gcc 13.3.0): measured
+
+Every bar as registered. 21 failures.
+
+| Check | h2o2_highT (tier 1) | h2o2.yaml | Verdict |
+|---|---|---|---|
+| R0, observed order | z_new exact to round-off at every h (0 to 1.1e-16), K_4 0 to 5e-18 | | **FAIL** (see below) |
+| R1 T, largest over 100 rtol T | fresh 1.6e-3, burnt 8.6e-2, between 5.2e-3 (of the bar's unit; bar 100) | 2.8e-3, 0.35, 6.7e-3 | pass |
+| R1 Y, largest over (rtol Y + atol) | fresh 1,304, burnt 1,571, between 850 (bar 100) | 1,206, 8,030, 817 | **FAIL** |
+| R1 Y, median of the same | fresh 1.1e-5, burnt 2.4e-6, between 9.5e-2 | 1.0e-5, 2.2e-6, 0.13 | reported |
+| working CVODES, largest Y by the same measure | fresh 82, burnt 6.2e-5, between 23 | 82, 6.0e-5, 11 | reported |
+| R2 elements, largest change (1e-14) | 3.3e-16 to 4.4e-16 | 2.2e-16 to 3.3e-16 | pass |
+| R2 energy, largest over c_v T_0 (1e-12) | 7.6e-14 to 9.9e-14 | 8.7e-14 to 9.7e-14 | pass |
+| R3 refused share (1%) | fresh 8.0%, burnt 2.8%, between 22.6% (all by the 500-attempt cap) | the same | **FAIL** |
+| R6 counts | route R 32, CVODES 0; off CVODES 32 | the same | pass |
+| R6 gap over rho (1e-4) | 5.6e-11 | 5.6e-11 | pass |
+
+**R4, H0's 4,203 dumped states** (tier 1's mechanism; every row's own dt):
+
+| Reason | Rows | Refused (cap) | Attempts per update, median / largest | R1 T largest | R1 Y largest (median) | R2 |
+|---|---|---|---|---|---|---|
+| f_H above the axis (the rich class) | 3,801 | 819 (21.5%) | 119 / 500 | 9.4 | 4,500 (1.27) | pass (3.3e-16, 1.0e-13) |
+| dY above dY_max | 212 | 207 (97.6%) | 447 / 496 | 3.1e-4 | 1.23 (0.58) | pass |
+| off the curve in s | 190 | 0 | 36 / 172 | 7.5e-4 | 8.3 (0.80) | pass |
+| **all** | **4,203** | **1,026 (24.4%)** | 102 / 500 | 9.4 | **4,500** (1.12) | pass |
+
+Working CVODES on the same rows, by the same measure: T 0.36, Y 51 at the largest.
+
+**R5 passes:** `crucible_chemistry_skip_tests` (0 failures) and `crucible_chemistry_pair_tests` (4 failures, P2''(a) as in TABLE_ALL.md runs 6 and 7) print the same lines, 65 and 109, built with route R's reacting_flow.* and with main's (ade40d4), compared by diff: 0 lines differ.
+
+**What the failures say (inferred, not traced):**
+- *R0 is a bad test problem, not a bad scheme.* For y' = -y², any linearly implicit step with γ = 1/2 and the exact Jacobian is exact: one stage gives y/(1 + h y), the exact solution (derived). So the registered problem shows nothing about the order. R0' below replaces it, stated before it is run.
+- *R3: the work per update is large.* An order-3 method at rtol 1e-6 needs of order (1e6)^(1/3) ≈ 100 steps per chemical time scale (derived, guessed constant), and the rich class's median is 119 attempts over one flow step, about 22% of them rejected. The 500 cap refuses a quarter of the class. CVODES, at variable order up to 5 and reusing its Jacobian, needs fewer steps (its count is not yet measured here).
+- *R1 Y:* the medians are at or below the tolerance's unit, the largest are 10 to 100 times the working CVODES's own largest. Which species and at what Y is not yet printed.
+
+### R0' and two diagnostics, stated before they are built or run (23:43 CST)
+
+- **R0':** the same bars on y' = -y³ from y(0) = 1, exact (1 + 2t)^(-1/2), whose step is not exact for a linearly implicit method (derived: one stage gives 1 - h/(1 + 3h/2), not the exact series 1 - h + 3h²/2).
+- **Reported, not gated:** for R1 and R4, the species, its Y_ref and its |dY| at the largest R1 Y ratio, and the working CVODES's internal steps per update (median and largest) beside route R's attempts.
