@@ -1,22 +1,22 @@
 # evaluate: tier 1's evaluation step (night of 29 November 2026)
 
-Worker "evaluate", branch `worktree-agent-af27577bfc0023892`. Started 22:48 CST on runfail's then-unbuilt branch; written on the Mac by reading while backhouse was closed; rebased onto main (runfail's work built) at about 23:11 and again onto the lead's later commits; built and checked on backhouse's RAM disk (`/dev/shm/n29_evaluate`) from 23:12. State at about 23:25 CST below. The SHAs are those after the last rebase onto main a45dad7; they change if the branch is rebased again.
+Worker "evaluate", branch `worktree-agent-af27577bfc0023892`. Started 22:48 CST on runfail's then-unbuilt branch; written on the Mac by reading while backhouse was closed; rebased onto main (runfail's work built) at about 23:11 and again onto the lead's later commits; built and checked on backhouse's RAM disk (`/dev/shm/n29_evaluate`) from 23:12. State at about 23:40 CST below. The SHAs are those after the last rebase, onto main 12db9f6 (head 05ee105, rebuilt and rechecked there at 23:39 with the same verdicts); they change if the branch is rebased again.
 
 ## Registered
 
-`docs/evidence/EVALUATION.md`: registered at 22:55 before any code (on main as 8b3a6cb), clarified at 23:08 before any build (on main), E2b at 23:15 after E2's first run and before E2b existed (54bbe7f), results in section 9 (d65cf7f, 2301a0b). The liquid line's definition is in `docs/LEDGER.md` (7d89060).
+`docs/evidence/EVALUATION.md`: registered at 22:55 before any code (on main as 8b3a6cb), clarified at 23:08 before any build (on main), E2b at 23:15 after E2's first run and before E2b existed (bae6ba5), results in section 9 (7835bb3, 40b567a, 05ee105). The liquid line's definition is in `docs/LEDGER.md` (bf3c14b).
 
 ## Written and BUILT (0 warnings, gcc 13.3)
 
 | Commit | What |
 |---|---|
-| f843c9a | `core/evaluation.hpp/.cpp`: `exitRings` (one Flow's exit column at the face under an ownership test: one code path for a single Flow and each AMR level), `Totals`/`Record`, `evaluate` over a window, `settling`, `protocolBand`, `report`, `write`. `core/ledger.*`: `Element::liquidEnthalpy`, `Sums::liquid` and the line `Ledger::liquid` (in `sums`/`fromSums` as runfail's turbulent line; in the residual and the table only when not zero; in `totalEnergyFlow`). `tests/evaluation_tests.cpp` (E2), ctest `evaluation_verification` |
-| 0dfdf33 | `tests/rl10_tier1.cpp`: a record per sample (the last 2,001 held), the evaluation at t_s before the parcel rate doubles (written then), printed and written again at the end, or over the last samples (labelled not judged) for a run that never reached a check; `judgeSeries` is `settle()` itself on a full 20 ms window; E1 in the selftest; E3b at the end |
-| 87e4aba | E3 in `tests/ledger_c1.cpp`, after L4c on the same run |
-| 93fe8f1 | `tools/assemble_band.py` (E4 is `--selftest`) |
-| b94d8ba, 07c9107 | fixes found by rereading before any build: an ambiguous braced `insert`; NaN-blind `std::max` in E2, E3 and E3b |
-| 035ea13 | E2b |
-| fe7c3d0 | the evaluation never stops the run: `evaluate`, the file's write and E3b caught and printed |
+| ca9e2e0 | `core/evaluation.hpp/.cpp`: `exitRings` (one Flow's exit column at the face under an ownership test: one code path for a single Flow and each AMR level), `Totals`/`Record`, `evaluate` over a window, `settling`, `protocolBand`, `report`, `write`. `core/ledger.*`: `Element::liquidEnthalpy`, `Sums::liquid` and the line `Ledger::liquid` (in `sums`/`fromSums` as runfail's turbulent line; in the residual and the table only when not zero; in `totalEnergyFlow`). `tests/evaluation_tests.cpp` (E2), ctest `evaluation_verification` |
+| b2664da | `tests/rl10_tier1.cpp`: a record per sample (the last 2,001 held), the evaluation at t_s before the parcel rate doubles (written then), printed and written again at the end, or over the last samples (labelled not judged) for a run that never reached a check; `judgeSeries` is `settle()` itself on a full 20 ms window; E1 in the selftest; E3b at the end |
+| 1488617 | E3 in `tests/ledger_c1.cpp`, after L4c on the same run |
+| 50e7716 | `tools/assemble_band.py` (E4 is `--selftest`) |
+| 32bdfd5, 50f0514 | fixes found by rereading before any build: an ambiguous braced `insert`; NaN-blind `std::max` in E2, E3 and E3b |
+| a66ec9e | E2b |
+| 2184f71 | the evaluation never stops the run: `evaluate`, the file's write and E3b caught and printed |
 
 ## Results (measured; EVALUATION.md section 9)
 
