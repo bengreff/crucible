@@ -1,49 +1,54 @@
 # Night of 29 November 2026: worker "tables" (no CVODES in the march)
 
-Running notes, updated as the work goes. The design, its gates and every result are in `docs/evidence/TABLE_ALL.md`.
+The design, every gate and every result are in `docs/evidence/TABLE_ALL.md`. These notes are the state and the next steps.
 
-## State
+## Where it stands (23:26 CST)
 
-- 21:40 CST: started. Brief: measure the CVODES fallback in tier 1's H2 lead by reason, design the cover (TABLE_ALL.md, committed before code), build it with tests, measure again.
-- 21:48: the fallback counters built on backhouse (c49b097 on main).
-- 21:57: TABLE_ALL.md's design and gates committed before any code (08d6f32 on main).
-- 22:00: the lead passed on Ben's direction: no benchmarking tonight, because the machines are busy. Counts, not wall shares. Gate runs go one at a time at no more than 2 threads, builds at -j 4. P3(d) is left as a script, unlaunched (`tables_p3d_wall.sh` beside this file).
-- 22:06 to 22:22: routes I and P built, and pair-test runs 1 to 6. Their record is in TABLE_ALL.md section 4.
-  - P2 and P2' fail as registered.
-  - Route P's rate and equilibrium agree with Cantera's to 9 digits.
-  - The stiff error was found and fixed (the θ corrector), and route P's domain stated before run 6 (1e-3 K).
-  - P2'' passes but for X2 at 2 ulp of 1.0.
-- 22:10: **backhouse's WSL root filesystem went read-only** (ext4: bad block bitmap checksum, journal aborted; the first ext4 error was at 19:31, per the lead). Reported and not touched. From 22:12 all work ran on the RAM disk `/dev/shm/n29_tables`.
-- 22:11 to 22:25: **P3 passes on both meshes**, on the first binary (b0, b1) and on the final one (b0f, b1f, md5 a43d7817): 0 CVODES updates in the lead to 1 ms. Tier 1's routes are on by default (16ef4c3 on main).
-- 22:28: on the rebased tree, `crucible_reaction_tests` FAILs 6 transport checks: viscosity 8.7%, conductivity 11%, D_km 9.8% against Cantera, tol 1e-12. This is not this worker's code; reported to the lead, who passed it to runfail (likely f2296f5, the transport floor). `chemistry_skip` passes (0 failures), and so does `chemistry_pair` but for P2''(a)'s X2.
-- 22:30: the lead closed backhouse from 22:45 for the disk repair (`wsl --shutdown`, e2fsck), which wipes `/dev/shm`. No ssh at all until the all-clear.
+- **The H2 lead has no CVODES calls left** (measured by count, routes I and P, tier 1's default since 16ef4c3).
+  - Base mesh, 0 to 1 ms: 771,022 updates became 0.
+  - 1 level: 4,855,139 became 0.
+  - 2 levels, 0 to 0.5 ms: lead2's 11,390,340 became 0.
+  - The series agree with the fallback runs to 6.6e-12 (base) and 7.7e-13 (1 level), against a bar of 1e-5.
+- **The hot window is not covered.** H0 (i10s's 21.18 ms checkpoint to 21.20 ms, base mesh) counted 33,714 CVODES updates: 98.8% rich mixing-layer gas off Table B's band (f_H 0.18 to 0.9998), 0.6% dY above dY_max, 0.6% off the curve.
+  - Cover 1, Table B's f_H axis widened to 0.99, fails 2(a) on the N gate at 2 dense nodes, which are not decision (i)'s kind.
+  - Written anyway, the widened table places 60.4% of that gas, and 34% of what it places is more than 3 K off CVODES.
+  - **Recommended next cover:** a per-cell stiff integrator of our own.
+- **The table builders now build on backhouse:**
+  - fix 3' (CVODES first-step retries to 1e-27 s) and fix A1' (Table A's solver and start retries);
+  - rl10_s on Linux passes every gate (md5 a7260407), and so does Table A (0 failed nodes against 297; md5 c016b72e);
+  - the provenance lines name the platform.
+- **Why the builds "drifted":** October's tables were built on the Mac, tonight's on Linux. The code and the libraries are ruled out by measurement (TABLE_ALL.md, "the platform, not the code").
+- **Route C** (cold premixed H2 and O2) is built and passes C1 and C2. It is on by default with the routes, and H0 found no such class to take.
+- **Route P's accuracy:** P2 and P2' FAIL as registered (hot, strongly coupled states). P2'' (route P's domain, a T change of at most 1e-3 K) passes but for P2''(a) on X2, which fails as worded: 2 ulp of 1.0, the bar below double precision.
+- **Not mine, reported:** `crucible_reaction_tests` failed 6 transport checks at 22:28 (f2296f5). On the tree as rebased at 23:23 it shows 0 failures (80ee90d's correction).
+- **Today's main cannot read format-1 checkpoints** (f21dbb6 moved the checkpoint to version 2). i10s's checkpoints need an older binary: H0 ran on ed529a0 with this worker's reacting_flow laid over it.
 
 ## What ran where
 
-**On the old disk, before 22:10:**
-- a0, a1;
-- pair-test runs 1 and 2;
-- the first skip and reaction tests (0 failures each);
-- b0's run to 1 ms (only its end dump failed).
+- On backhouse's old disk before 22:10: a0, a1, pair-test runs 1 and 2, b0 (to 1 ms; only its end dump failed).
+- On the RAM disk from 22:12 (wiped by the 22:50 repair, and re-sent after the 22:58 all-clear): everything else.
+- Every result kept is in TABLE_ALL.md and in the commits.
 
-**On the RAM disk after 22:12:** b1, pair-test runs 3 to 6, b0f, b1f, b2, and the regression on the rebased tree. The RAM disk is wiped by the repair. Everything kept is in TABLE_ALL.md and here.
+## Running now
 
-| Run | What | Result |
-|---|---|---|
-| a0 | before, base mesh, 0 to 1 ms | CVODES 771,022 (no H or O 241,923; f_H 1 529,099) |
-| a1 | before, 1 level, 0 to 1 ms | CVODES 1,233,578 + 3,621,561 |
-| b0, b0f | routes on, base mesh | CVODES 0; series within 6.6e-12 of a0 |
-| b1, b1f | routes on, 1 level | CVODES 0 at both levels; series within 8.1e-13 and 7.7e-13 of a1 |
-| b2 | routes on, 2 levels, 0 to 1 ms (2 threads; PID 58112) | running; to be read and stopped before 22:45 |
+| Job | What | PID | done-file |
+|---|---|---|---|
+| b3 | done 23:26:06 (exit 0): 3 levels, 0 to 0.1 ms, 0 CVODES updates at every level | 22757 (exited) | `/dev/shm/n29_tables/runs/b3/job_done` |
+| keepalive | `ssh backhouse "wsl -d Ubuntu -- sleep 5400"` from the Mac (ends about 00:28) | Mac background task | |
 
 ## Prepared, not launched
 
-- `tables_p3d_wall.sh`: P3(d)'s wall comparison (routes off and on together, base mesh, 4 threads each), for a quiet backhouse.
-- `tables_hot_window.sh`: the hot window's fallback by reason, from i10s's 21.18 ms checkpoint, with the routes on, to 21.20 ms, 2 threads.
+- `tables_p3d_wall.sh`: P3(d)'s wall comparison, routes off and on together, for a quiet backhouse.
+- `tables_build_widened.sh`: cover 1's build (it ran; see TABLE_ALL.md).
+- `tables_hot_window.sh`: H0 (it ran on a format-1 binary).
 
 ## Next (in order)
 
-1. After the all-clear, the hot window's fallback count (`tables_hot_window.sh`): which classes remain past t_L (the mixing layer off Table B's band, route P's refused hot pairs).
-2. Their cover, designed in TABLE_ALL.md before code: widen Table B's f_H axis, or a second table, with gates in TABLE_B.md's style.
-3. The 2-level lead's count to 1 ms, if b2 did not finish; then 3 levels.
-4. P3(d) on a quiet machine.
+1. **The hot window's cover:** a per-cell stiff integrator of our own (Rosenbrock or BDF on the 10-species mechanism, with our own rate and Jacobian code checked against Cantera's as route P's rates were), designed in TABLE_ALL.md with gates before code. It is what the GPU path needs too.
+2. **The lead's decisions:**
+   - move tier 1 to the Linux-built rl10_s (it carries TABLE_B.md's deferred 23 October fixes);
+   - the widened table's 2 dense N-gate nodes;
+   - whether 2(c) should cover nodes no RL10 state reaches.
+3. **H0 again after any cover**, on a format-1 binary from i10s's checkpoint, or from a version-2 checkpoint near t_L once one exists.
+4. **P3(d) on a quiet machine.**
+5. **The 3-level lead past 0.1 ms** (b3 counted 0 CVODES updates at all four levels to 0.1 ms, where lever A had 1,723,525).

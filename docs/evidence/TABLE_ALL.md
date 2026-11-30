@@ -510,3 +510,22 @@ The lead (23:16): the engine's workstation is backhouse, so its tables must buil
   - Table A and rl10_s now both build on backhouse with every gate passing.
   - The Mac's tables stay the ones in use. Whether tier 1 moves to the Linux-built rl10_s (it carries TABLE_B.md's deferred 23 October fixes, and its 11 dense nodes finished) is the lead's call.
 - **Cover 1 is down to one gate question:** the N gate at 2 nodes at rho 80 kg/m³, about 985 K (hundreds of MPa), which no RL10 state reaches. Even with them settled, the replay above says cover 1 would place only 60% of the hot window's rich gas and miss 3 K on a third of what it places. The next cover is the per-cell stiff integrator recommended above.
+
+**F3b's 2 N-gate nodes are not decision (i)'s kind** (the lead asked, 23:25). TABLE_B.md's decision (i) of 23 October covers nodes without a fall in N: the equilibrium carries as many moles as the reactants or more, the node is counted and named, and the runtime sends its cells to CVODES.
+- These 2 nodes (f_H 0.7, η 0.1, rho 80, Z_N 0 and 0.3) do have a fall. Their rows read `n_no_fall` 0, with c0 3.0086e4 and 2.3967e4 below c_eq 3.7108e4 and 2.8743e4, and their upper branches have zero span (c_eq = c_cp, T_eq 986 and 984 K).
+- So the strict fall from c_a to c_cp fails somewhere along the lower branch itself. The node report does not record where.
+- Inferred, not checked: at rho 80 kg/m³ and about 985 K (hundreds of MPa), the path through HO2 and H2O2 is not monotone in N.
+- 2(a) stays failed, no new rule is made, and the widened table stays out of tier 1 until the hot window's count with it is measured.
+
+**b3, the 3-level lead (B4's configuration), 0 to 0.1 ms** (routes on, 2 threads, binary md5 4d615aa2, RAM disk; measured): **0 CVODES updates at all four levels.**
+
+| Level | Skipped | Route I | Route P | CVODES | Total | Lever A's October count (SPEED.md 5b): CVODES of the same total |
+|---|---|---|---|---|---|---|
+| 0 | 488,618 | 16,998 | 9,328 | 0 | 514,944 | 20,006 of 514,944 |
+| 1 | 656,536 | 39,980 | 49,848 | 0 | 746,364 | 71,674 of 746,364 |
+| 2 | 3,683,552 | 121,973 | 303,011 | 0 | 4,108,536 | 343,767 of 4,108,536 |
+| 3 | 12,216,247 | 261,308 | 1,194,477 | 0 | 13,672,032 | 1,288,078 of 13,672,032 |
+
+- The totals equal lever A's at every level: its 1,723,525 CVODES updates in this segment are now 0.
+- Budget (a) is 1.6e-15, and no pair cell was sent on.
+- (Lever A's run was on the Mac, so the skip's share differs slightly, by rounding: 1,996,923 routed here against its 1,723,525 integrated.)
