@@ -293,6 +293,31 @@ Protocol as registered above: FMA build unless stated, 5 untimed steps, then 3 t
 
 **The sequential LU-SGS smoother** (the implicit step). On a structured (i, j) mesh its lower sweep at (i, j) reads only (i-1, j) and (i, j-1), and the upper sweep the mirror. A wavefront ordering (all cells with i + j = const at once) therefore performs exactly the CPU's operations in the CPU's order: bit-for-bit checkable as G1, but with nz + nr - 1 wavefronts of at most min(nz, nr) cells (2,559 of at most 512 cells on 2048x512), which underfills the card. If its occupancy limits it, red-black symmetric Gauss-Seidel (two colours on the 5-point stencil, all cells of a colour at once) keeps LU-SGS's scalar diagonal with full parallelism, at some cost in convergence per sweep, to be measured against the wavefront on the same steps. Recommendation: the wavefront first (exact), red-black second (a measured choice).
 
+## Toward Ben's bar: a load-independent accounting (written 29 November, about 23:25 CST)
+
+The bar: one full engine simulation and evaluation in well under an hour on one desktop GPU. Below, the work each run needs, counted without any timing, and the rate each needs for 20 minutes. **The only measured device rate is still the provisional one** (3.0e7 cell updates per second, inviscid step, shared card, 2M cells), and the small-mesh floor of 2.5 to 3.0 ms per step (measured at 4k to 16k cells).
+
+| run | cell updates | label | steps (level-steps) | rate for 20 min [updates/s] |
+|---|---|---|---|---|
+| C1, 64x12, 0 to 6 ms (G6) | 102,227 steps x 768 cells = 7.85e7 | measured | 102,227 | 6.5e4 |
+| tier 1, three finer levels, central case (lead plus 85 ms) | 2e11 to 3e11 | derived (SPEED_PLAN.md 2: 525,000 base steps x 384,568 updates per base step, and the second route) | 525,000 base steps, 7.9e6 level-steps (1 + 2 + 4 + 8 per base step) | 1.7e8 to 2.5e8 |
+| tier 1, two finer levels | 2.2e10 to 2.9e10 | derived (SPEED_PLAN.md D: 7 to 9 times fewer; also 14% of 384,568 per base step at 1.3 times the step: 2.2e10) | about 404,000 base steps, 2.8e6 level-steps (1 + 2 + 4) | 1.8e7 to 2.4e7 |
+| tier 1, one finer level, or the base mesh alone | not on record | | | |
+
+- **C1** needs no speed-up. Even at the small-mesh floor its 102,227 steps take about 4 to 5 minutes on the device (derived from the floor measured at 4k cells; the 768-cell mesh is smaller still). Its run plus evaluation (G6, G7) is the first engine run and evaluation done on the GPU.
+- **Tier 1 with three finer levels** needs 6 to 8 times the provisional inviscid rate for 20 minutes, before the full step's extra cost (guessed at about 3 times, from the CPU's viscous-to-inviscid ratio).
+- **With two finer levels** (lever D, if it passes its accuracy test) the work fits the provisional inviscid rate. At the guessed full-step rate of about 1e7 it is 1.8 to 2.4 times short.
+- **The step count binds too.** At the measured small-mesh floor of 2.5 ms per step, 2.8e6 level-steps take 7,000 s, and 7.9e6 take 20,000 s (derived). On AMR the coarse levels are small, so they sit at that floor. For 20 minutes the floor per level-step must fall to about 0.4 ms (two levels) or 0.15 ms (three) (derived). Most of it is the supply face's bisection (about 0.75 ms per stage, measured) and three host round trips per step. So the supply face's Newton and fewer synchronisations are as necessary as the update rate.
+- **Lever I (the implicit step)** cuts the steps 7 to 11 times in the lead on the CPU (measured, SPEED_PLAN.md 7.4). It addresses the step count directly, if its smoother runs well on the device.
+
+## What the hour needs on the device next, in order (written 29 November, about 23:25 CST)
+
+1. **The per-step latency floor**: the supply face's bisection replaced by a safeguarded Newton (in core/ and on the device together, with its own check), and the status and stable-step round trips kept on the device. Every multi-level or implicit run pays this floor at every level-step.
+2. **The implicit step's smoother.** The implicit worker wrote red-black and Jacobi forms of LU-SGS tonight, on its branch. On the device the red-black form is the natural one: two colours on the 5-point stencil, each a full-width kernel, the scalar diagonal as now. The exact wavefront form stays the bit-for-bit reference for a check like G1. Then BDF2's dual-time loop on the device: the residual is the device step's right-hand side (on the device now), the defect norm a device reduction, and the time-error control on the host.
+3. **AMR's fill, reflux and regrid**, as planned in the next section, with the region lists first.
+4. **The spray's parcel kernel**: one thread per parcel with the drop law's sub-steps, the exchange summed per cell (atomics, or a sort by cell to keep the CPU's order for a bitwise check). Left on the CPU it caps the run's gain at 2.4 to 3 times (SPEED_PLAN.md 4).
+5. **The chemistry beyond Table A**: Table B's lookup (as Table A's), and the cells outside both (CVODES on the host at first, a device integrator later).
+
 ## The device step inside AMR: the plan (written 29 November, about 22:42 CST; nothing of it is built)
 
 `Amr` (core/amr.hpp, docs/evidence/AMR.md) holds levels 0..L as full-domain `Flow`s on (nz 2^l) x (nr 2^l) cells, ratio 2 in space and time, Berger and Colella's recursive subcycling with refluxing. In step B2, a level above the base runs its kernels over region lists, fills the children of its ghosts' parents from the level below before each stage, and keeps its other cells fixed. In step C, tags move the active cells with the flow. The device keeps that structure and Amr's arithmetic, so that each piece can be checked bit for bit against the CPU `Amr` with FMA off, as G1 to G5 were against `Flow`.

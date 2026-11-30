@@ -36,6 +36,14 @@ Nothing (G6 exited 23:17:27; the G5 rerun ran attached and exited 23:19).
 3. Fix compile errors if any; record G2, G2c (amended), G3 reruns, G4 and G5 in GPU_PORT.md; commit; rebase; "ready".
 4. Hard stop 00:35: everything of mine on backhouse finished or stopped by PID.
 
+## For the next owner (23:25)
+
+- State: the whole one-level explicit gas step plus Table A, the igniter and the budgets is on the device, checked against `Flow` (G1 to G5 PASS, G7 PASS; G6 FAIL on a mis-scaled balance bound, kept; G6b, with the budgets over the throughput, on the FMA-off build, see GPU_PORT.md). The provisional rate is still the only timing (3.0e7 inviscid, shared card); `gpu/bench.sh` is ready for a quiet machine and should gain the full-step (`gpu ... wallfn`) and `c1 64 12 6e-3 deviceonly` lines.
+- What the hour needs next, in order: GPU_PORT.md, *What the hour needs on the device next* (the per-step latency floor first: the supply face's bisection, then the round trips; then the implicit smoother in its red-black form from the implicit worker's branch; AMR; the spray; Table B).
+- The load-independent accounting toward the bar: GPU_PORT.md, *Toward Ben's bar*.
+- Do not rebuild Table A on backhouse (297 failed nodes there); use /home/greff/crucible_wf/table_a.bin.
+- Build on /dev/shm only (the Linux disk is near full and was corrupted tonight), -j 4, keep an ssh session attached to every run (keepalive down).
+
 ## Backhouse notes
 
 - A job started with `&` or `nohup setsid` from `wsl -- bash -s` dies when the ssh session closes; tmux sessions survive.
