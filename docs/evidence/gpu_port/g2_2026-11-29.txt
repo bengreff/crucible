@@ -1,0 +1,29 @@
+build exit 0
+nvidia-smi 22:14:30: 48 %, 2279 MiB
+G1 128x32 (4096 cells) on NVIDIA GeForce RTX 4070 Ti SUPER, sm_89, 66 SMs, 16375 MiB, device memory 4.4 MiB
+    n    t cpu [s]   dt cpu [s]     dt rel      t rel      D rho   D rho uz   D rho ur        D E        D Y identical verdict
+    1 2.776801e-08 2.776801e-08  0.000e+00  0.000e+00  0.000e+00  0.000e+00  0.000e+00  0.000e+00  0.000e+00    1.0000 PASS
+   10 2.756682e-07 2.732932e-08  0.000e+00  0.000e+00  0.000e+00  0.000e+00  3.581e-17  0.000e+00  3.296e-16    0.9985 PASS
+   50 1.333889e-06 2.582837e-08  0.000e+00  0.000e+00  6.325e-16  3.335e-16  1.893e-15  1.190e-15  1.739e-15    0.9668 -
+  100 2.608508e-06 2.535130e-08  0.000e+00  0.000e+00  5.907e-16  8.433e-16  3.597e-15  1.322e-15  2.363e-15    0.8884 PASS
+G1 128x32: PASS (bound D(n) <= 1e-13 n at n = 1, 10, 100); cpu rejected 0, device rejected 0
+exit 0
+nvidia-smi 22:14:32: 14 %, 2279 MiB
+G2 (transport) 128x32 (4096 cells) on NVIDIA GeForce RTX 4070 Ti SUPER, sm_89, 66 SMs, 16375 MiB, device memory 7.7 MiB
+    n    t cpu [s]   dt cpu [s]     dt rel      t rel      D rho   D rho uz   D rho ur        D E        D Y identical verdict
+    1 2.772052e-08 2.772052e-08  0.000e+00  0.000e+00  0.000e+00  0.000e+00  0.000e+00  0.000e+00  0.000e+00    1.0000 PASS
+   10 2.752100e-07 2.728475e-08  0.000e+00  0.000e+00  0.000e+00  0.000e+00  0.000e+00  0.000e+00  0.000e+00    1.0000 PASS
+   50 1.331736e-06 2.578902e-08  0.000e+00  0.000e+00  0.000e+00  0.000e+00  0.000e+00  0.000e+00  0.000e+00    1.0000 -
+  100 2.604511e-06 2.531601e-08  0.000e+00  0.000e+00  0.000e+00  0.000e+00  0.000e+00  0.000e+00  0.000e+00    1.0000 PASS
+G2 128x32: PASS (bound D(n) <= 1e-13 n at n = 1, 10, 100); cpu rejected 0, device rejected 0
+exit 0
+nvidia-smi 22:14:34: 12 %, 2279 MiB
+G2 (transport) 128x32 (4096 cells) on NVIDIA GeForce RTX 4070 Ti SUPER, sm_89, 66 SMs, 16375 MiB, device memory 7.7 MiB
+    n    t cpu [s]   dt cpu [s]     dt rel      t rel      D rho   D rho uz   D rho ur        D E        D Y identical verdict
+    1 2.772052e-08 2.772052e-08  3.581e-16  3.581e-16  1.654e-16  1.810e-16  2.603e-16  2.646e-16  1.654e-16    0.2424 PASS
+   10 2.752100e-07 2.728475e-08  2.425e-16  0.000e+00  4.944e-16  1.627e-15  1.829e-15  6.613e-16  9.889e-16    0.0093 PASS
+   50 1.331736e-06 2.578902e-08  5.132e-16  1.590e-16  1.265e-15  3.736e-15  4.437e-15  2.378e-15  3.162e-15    0.0000 -
+  100 2.604511e-06 2.531601e-08  3.921e-16  0.000e+00  1.772e-15  6.401e-15  7.042e-15  2.902e-15  3.839e-15    0.0000 PASS
+G2 128x32: PASS (bound D(n) <= 1e-13 n at n = 1, 10, 100); cpu rejected 0, device rejected 0
+exit 0
+nvidia-smi 22:14:36: 14 %, 2279 MiB

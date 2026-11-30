@@ -5,6 +5,7 @@ SPEED_PLAN.md section 5, item 1: the one-level gas step in CUDA, FP64, with a me
 ## Verdict
 
 - **The inviscid core of the explicit gas step is on the device and matches the CPU `Flow`** to 3.6e-15 after 100 steps with FMA off (bit for bit through step 10 on 256x64) and to 8.0e-15 with FMA on, against a pre-registered bound of 1e-11 (check G1, measured).
+- **Molecular transport is on the device too** (laminar: mixture-averaged properties, least-squares gradients, stress, conduction and species diffusion, isothermal no-slip walls) and matches the CPU bit for bit in every cell for all 100 steps with FMA off, and to 7.0e-15 with FMA on, against the same bound (check G2, measured on the RAM disk after backhouse's disk went read-only at 22:10).
 - **Provisional rate (shared card and loaded CPU): 3.0e7 cell updates per second** in FP64 on 2.07M cells (FMA build, measured; 2.35e7 with FMA off). This is the inviscid step only. Each missing term (below) will lower it. Ben's instruction at about 22:05: timings tonight are unreliable because the machines are busy, so this one figure stays provisional, and SPEED_PLAN.md's verdict is not rewritten from it.
 - Against `Flow::step` on the same case, mesh and state, at backhouse load average 34 to 39 on 28 threads (the CPU figures are therefore low): about 50 times one CPU thread and about 19 times four at 262k cells (measured both sides); about 66 and 25 at 2.07M cells (derived, with the CPU's 262k-cell rates). The plan guessed 50 to 400 against four threads, for the full step.
 - Not yet measured: the FP64 instruction count. Nsight Compute is refused the counters on this driver (ERR_NVGPUCTRPERM: on Windows, counter access is admin-only until "Allow access to the GPU performance counters to all users" is set in the NVIDIA Control Panel, which is Ben's call). The bound below comes from the achieved FP64 peak instead.
@@ -13,16 +14,18 @@ SPEED_PLAN.md section 5, item 1: the one-level gas step in CUDA, FP64, with a me
 
 On the device (gpu/device_solver.cu, each kernel a port of the `Flow` function it names, with the same operations in the same order):
 - `Flow::refresh` (normalised mass fractions, the admissibility test, `Medium::temperature`'s safeguarded Newton with the lowest-range logic, the frozen sound speed, the primitives);
-- `Flow::stableDt` without transport (a device-wide minimum by `atomicMin` on the bits of the positive doubles);
+- `Flow::stableDt` with its diffusive bound (a device-wide minimum by `atomicMin` on the bits of the positive doubles);
 - `Flow::axialSlopes` and `Flow::radialProfiles` (limited slopes, one-sided at the plate, exit and wall rows, r^2 curvature on the axis row, the pressure source);
 - `Flow::radialFace` and `Flow::axialFace` with `hllc`, `faceThermal`, the slip side wall, the Chamber outlet (including the non-reflecting option and ambient backflow), and `Flow::supplyFace` on the injector rings (run on a second stream beside the other faces);
 - `Flow::gather`, `rhs`'s finish, `firstStage` and `secondStage`'s updates, their admissibility checks, `Flow::step`'s up-to-14 halvings and its landing on the supplies' schedule events.
 
+Also on the device since G2: `Medium::transport`, `Flow::transportProperties` (no turbulence), `Flow::transportGradients`, `transportFluxes`' laminar faces and cell sums with the hoop stress.
+
 Not yet on the device, and refused by `gpu::unsupported` (gpu/device_flow.cpp):
-- molecular transport (properties, least-squares gradients, viscous, heat and species fluxes, the diffusive step bound);
 - SST (eddy viscosity, k and omega transport, the Strang-split sources);
 - wall functions;
 - Table A's lookup (the chemistry stays a host step);
+- with transport: the unity-Lewis discriminator; slip walls with transport are ported but not yet checked;
 - the igniter, open-area supplies, the low-Mach options, temperature reconstruction, the bounded-enthalpy options, Nozzle and other cases, species counts other than 1 and 10 (the kernels are templated on the count).
 
 Not on the device and not refused: the budgets (`Measurements`' boundary rates and their integrals; they do not touch the state), body force, heating and `Flow::exchange` (a caller must not set them), AMR regions, checkpoints and the implicit step.
@@ -66,6 +69,19 @@ Written and committed on 29 November 2026 at about 22:08 CST.
 **On the device for G2**: `Medium::transport` per cell (Wilke viscosity, the mean conductivity, mixture-averaged D_km, mole fractions), `Flow::transportGradients` over the four-neighbour least-squares stencil (the stencil and its inverse matrices computed on the host with `prepareTransport`'s arithmetic, `neighbours()` copied into gpu/device_flow.cpp), `transportFluxes`' laminar face fluxes (stress, conduction, species diffusion with the correction flux and its enthalpy flux; the isothermal walls; the zero-gradient outlet; no flux at the supply rings), the cell sums with the hoop stress, and the diffusive bound in the stable step.
 
 **The comparison and the bound**: as G1 (D(n), the time difference, n = 1, 10, 100, 100 free steps, both builds). Besides G1's sources, `log` now enters every cell's properties (CUDA's within 1 ulp, glibc's correctly rounded in nearly all cases): a 1-ulp change in a property moves a diffusive flux by about 1e-16 relative, again additive over the steps. **PASS if D(n) ≤ 1e-13 × n and the time difference ≤ 1e-13 × n at n = 1, 10 and 100**, for both builds.
+
+## Check G2: the result (measured, 29 November, about 22:14 CST, RAM-disk build)
+
+**PASS** (gpu_port/g2_2026-11-29.txt), 128x32, 100 free steps:
+
+| build | D(1) | D(10) | D(100) | bound at 100 | time difference at 100 | identical at 10, 100 |
+|---|---|---|---|---|---|---|
+| FMA off | 0 | 0 | 0 | 1e-11 | 0 | 100%, 100% |
+| FMA on | 2.6e-16 | 1.8e-15 | 7.0e-15 | 1e-11 | 0 | 0.9%, 0% |
+
+- With FMA off the device's state is the CPU's bit for bit in every cell at every step reported (1, 10, 50, 100): on this trajectory neither `log` nor `pow` nor the bisection's decisions differed.
+- Transport is active on both sides: the diffusive bound moves the first step from G1's 2.776801e-8 s to 2.772052e-8 s, and the wall shear and the 600 K walls change the wall cells' momentum far above the bound within the 100 steps (about 3e-4 of the field's largest rho u_z, derived from tau_w about mu u / (dr / 2)), so a device without the transport could not agree bit for bit.
+- The rerun of G1 at 128x32 on the RAM-disk build (same tree plus transport) reproduced its earlier lines exactly.
 
 ## Check G1: the result (measured, 29 November, about 21:56 CST)
 
