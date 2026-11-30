@@ -427,6 +427,29 @@ double PairRuntime::lnKc(double t) const {
   return -(gibbsOverRT(sp[m_], t) - 2 * gibbsOverRT(sp[a_], t)) + std::log(Medium::universalGasConstant * t / pRef_);
 }
 
+double PairRuntime::atomRate(double rho, double t, const double* y) const {
+  const auto& sp = medium_.species();
+  const double x = rho * y[a_] / sp[a_].molarMass, cm = rho * y[m_] / sp[m_].molarMass;
+  double g = 0;
+  for (const auto& rq : reactions_) {
+    double mr = 1;
+    if (!rq.unit) {
+      mr = 0;
+      for (std::size_t k = 0; k < sp.size(); ++k) mr += rq.efficiency[k] * rho * std::max(y[k], 0.0) / sp[k].molarMass;
+    }
+    g += rq.a * std::pow(t, rq.b) * std::exp(-rq.ea / (Medium::universalGasConstant * t)) * mr;
+  }
+  return -2 * g * (x * x - cm * std::exp(-lnKc(t)));
+}
+
+double PairRuntime::atomEquilibrium(double rho, double t, const double* y) const {
+  const auto& sp = medium_.species();
+  const double atoms = rho * (y[a_] / sp[a_].molarMass + 2 * y[m_] / sp[m_].molarMass);
+  const double inv = std::exp(-lnKc(t)), beta = 0.5 * inv, q = 0.5 * atoms * inv;
+  const double d = std::sqrt(beta * beta + 4 * q);
+  return 2 * q / (beta + d) * sp[a_].molarMass / rho;
+}
+
 PairRuntime::Result PairRuntime::advance(double e, double rho, double t, double* y, double dt) const {
   Result r;
   if (!(t >= tLo_ && t <= tHi_)) return r;

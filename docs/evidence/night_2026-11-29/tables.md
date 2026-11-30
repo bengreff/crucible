@@ -1,33 +1,47 @@
 # Night of 29 November 2026: worker "tables" (no CVODES in the march)
 
-Running notes, updated as the work goes. The design and its gates are in `docs/evidence/TABLE_ALL.md`.
+Running notes, updated as the work goes. The design, its gates and every result are in `docs/evidence/TABLE_ALL.md`.
 
 ## State
 
 - 21:40 CST: started. Brief: measure the CVODES fallback in tier 1's H2 lead by reason, design the cover (TABLE_ALL.md, committed before code), build it with tests, measure again.
 - 21:48: the fallback counters built on backhouse (c49b097 on main).
 - 21:57: TABLE_ALL.md's design and gates committed before any code (08d6f32 on main).
-- 22:00: the lead's direction from Ben: no benchmarking tonight (the machines are busy). Report counts, not wall shares. Gate runs one at a time at no more than 2 threads, builds at -j 4. The wall comparison (P3(d)) is left as a script, unlaunched.
-- 22:04: routes I and P coded (`core/manifold_runtime.*` PairRuntime, `adapters/reaction.*` pairReactions, `adapters/reacting_flow.*` setPairRoutes, `tests/chemistry_pair_tests.cpp`, tier 1 `CRUCIBLE_CHEM_ROUTES`, default 0 until P3 passes); building on backhouse.
+- 22:00: the lead passed on Ben's direction: no benchmarking tonight, because the machines are busy. Counts, not wall shares. Gate runs go one at a time at no more than 2 threads, builds at -j 4. P3(d) is left as a script, unlaunched (`tables_p3d_wall.sh` beside this file).
+- 22:06: routes I and P built. Pair-test run 1: I1 and P2(e) pass; P1 and P2(a), (b), (d) fail; the O2/O samples threw. Recorded, fixed, and P2' stated (2a8734e).
+- 22:09: pair-test run 2: I1, P1, P2(c), P2(e) pass; P2(a), (b), (d) and P2' fail (TABLE_ALL.md section 4).
+- 22:10: **backhouse's WSL root filesystem went read-only** (ext4: bad block bitmap checksum, journal aborted; the first ext4 error was at 19:31, per the lead). Reported to the lead and not touched: no remount, fsck or restart, which is Ben's call.
+- 22:11: b0 (routes on, base mesh) had reached 1 ms on the old disk before its end-dump write failed. **P3 passes on the base mesh:** 0 CVODES updates against a0's 771,022, and the series within 6.6e-12 of a0 (bar 1e-5).
 
-## The before-runs (done; counts measured)
+## What ran where
 
-| Run | Mesh | CVODES updates to 1 ms | no H or O (negative traces) | f_H 1 (H2, H, N2) |
+**On the old disk, before 22:10:**
+- a0 and a1 (the before-runs);
+- pair-test runs 1 and 2;
+- the skip and reaction tests (0 failures each, with the route code built in and the routes off);
+- b0's run to 1 ms (its log and series were read back whole; only its end dump failed).
+
+**On the RAM disk, after 22:12:** everything else. The tree is `/dev/shm/n29_tables` (`src`, `build`, `tmp` as TMPDIR, `runs`). It is lost if WSL restarts, so every result comes back through ssh and is committed here.
+
+| Run | What | Where | PID | done-file |
 |---|---|---|---|---|
-| a0 | base | 771,022 | 241,923 | 529,099 (201 to 1,261 K, Y_H at most 5.3e-16) |
-| a1 level 0 | base under 1 level | 1,233,578 | 650,164 | 583,414 (200 to 1,858 K, Y_H at most 1.4e-12) |
-| a1 level 1 | 1 level | 3,621,561 | 782,960 | 2,838,601 (200 to 2,345 K, Y_H at most 8.9e-12) |
+| a0 | before, base mesh, 0 to 1 ms, 4 threads | old disk `runs/a0` | done | `runs/a0/job_done` (exit 0) |
+| a1 | before, 1 level, 0 to 1 ms, 4 threads | old disk `runs/a1` | done | `runs/a1/job_done` (exit 0) |
+| b0 | routes on, base mesh, 2 threads | old disk `runs/b0` | exited 1 at the end dump | none (the disk) |
+| b1 | routes on, 1 level, 0 to 1 ms, 2 threads | `/dev/shm/n29tables_b1` (started 22:12, before the lead's layout) | 52051 | `/dev/shm/n29tables_b1/job_done` |
+| build | pair test, skip test, tier 1 | `/dev/shm/n29_tables/build`, tmux n29tables_build | | `/dev/shm/n29_tables/runs/build_done` |
 
-Both ran at 4 threads and nice 10 under load 35 to 49, before the 2-thread rule. They finished on their own: a0 at about 21:52, a1 at 22:00:15 (`runs/a*/job_done`: exit 0).
+## The counts (measured)
 
-## Running on backhouse (tree `/home/greff/crucible_n29_tables`; source in `src`, build in `build`, runs in `runs`)
-
-| Job | tmux | done-file |
-|---|---|---|
-| build (routes I and P, the pair test) | n29tables_build | `runs/build_done` |
+| Run | CVODES to 1 ms | no H or O | f_H 1 | route I | route P |
+|---|---|---|---|---|---|
+| a0 | 771,022 | 241,923 | 529,099 | | |
+| a1 level 0 | 1,233,578 | 650,164 | 583,414 | | |
+| a1 level 1 | 3,621,561 | 782,960 | 2,838,601 | | |
+| b0 | **0** | | | 242,305 | 527,974 |
 
 ## Next
 
-1. Run `crucible_chemistry_pair_tests` (gates I1, P1, P2), `chemistry_skip` and `reaction` on backhouse.
-2. b0 (base mesh, routes on, 2 threads, 0 to 1 ms) against a0, then b1 (1 level) against a1, one at a time: gate P3(a) to (c).
-3. The P3(d) wall-time script is to be written and left unlaunched.
+1. b1 against a1 (P3 at 1 level).
+2. Pair-test run 3 on the RAM disk, with the rate and K_c check against Cantera, to find P2'(a)'s 1.5e-4.
+3. Set tier 1's `CRUCIBLE_CHEM_ROUTES` default to 1 once P3 has passed at both meshes; SPEED_PLAN.md's table row and section 5 item 5.

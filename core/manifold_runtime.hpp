@@ -118,6 +118,9 @@ class PairRuntime {
   [[nodiscard]] std::size_t atom() const { return a_; }
   // ln K_c [m^3/kmol] of 2X <=> X2 at T.
   [[nodiscard]] double lnKc(double t) const;
+  // For checks: d[X]/dt [kmol/(m^3 s)] at the state, and the atom's equilibrium mass fraction at fixed T and rho.
+  [[nodiscard]] double atomRate(double rho, double t, const double* y) const;
+  [[nodiscard]] double atomEquilibrium(double rho, double t, const double* y) const;
   struct Result {
     bool ok{};       // false: the sub-step cap or the temperature range was left; y is untouched
     long substeps{};

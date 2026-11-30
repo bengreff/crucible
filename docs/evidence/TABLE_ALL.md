@@ -147,3 +147,41 @@ h2o2.yaml only. The run stopped in the O2/O samples on "Temperature iteration di
 - **(b')** |T_route − T_ref| ≤ max(1e-6 T_ref, |T_tier1 − T_ref|) at every sample.
 - (c), (d) and (e) unchanged.
 - *Why:* route P replaces tier 1's CVODES. Its bar is "no worse than that integrator, or within P2's bar", sample by sample.
+
+### Run 2 of `chemistry_pair` (22:09 CST, backhouse, both mechanisms; output kept in `night_2026-11-29/tables.md`)
+
+| Gate | h2o2.yaml | h2o2_highT | Verdict |
+|---|---|---|---|
+| I1(a), (b) | as run 1 | as run 1 | pass |
+| P2(e) | 2.3e-30 | 1.7e-29 | pass |
+| P1 | H: `2 H + M <=> H2 + M`, `2 H + H2 <=> H2 + H2`; O: `2 O + M <=> O2 + M` | the same | pass |
+| P2(a), H2/H and O2/O | 153 and 20 times the bar | 152 and 18 | FAIL |
+| P2(b) | 18 and 19 | 21 and 18 | FAIL |
+| P2(c) | atoms to 4.4e-16, no inert species moved | 4.4e-16 | pass |
+| P2(d), samples not taken | 63 and 23 of 1,800 | 104 and 23 | FAIL |
+| P2'(a) | 153 and 20 | 152 and 18 | FAIL |
+| P2'(b) | 18 and 19 | 21 and 18 | FAIL |
+| Reported: tier 1's CVODES on P2(a) and (b) | 7,783 and 33 (H); 195 and 15 (O) | 7,633 and 17; 195 and 15 | |
+
+- **P2(d)'s samples not taken:** every one printed is at 300 K with the X element half or more in atoms (Y_X 0.25 to 0.5). Recombining that heats the gas by thousands of K, which at 2e-5 T per sub-step needs more than the 100,000-sub-step cap. Such cells go to CVODES, counted. Nothing like them is in the lead.
+- **P2'(a)'s worst sample:** H2 at 1,600 K, rho 1 kg/m³, with no N2, Y_H 1.67e-6 (half its equilibrium value), and dt 1e-3 s, which is about 4 relaxation times (derived). Route P's Y_H is about 1.5e-4 off in relative terms. That is the size of a 3e-4 error in K_c or a 0.4% error in the rate (derived). A check of route P's rate and equilibrium against Cantera's at three states is added to the test, reported and not gated. It is not yet run: the disk failed first (below).
+
+### P3 on the base mesh: b0 against a0 (measured)
+
+**Caveat: backhouse's disk.** WSL's root filesystem went read-only at about 22:10 CST, on an ext4 error: "bad block bitmap checksum", the journal aborted. The lead reports that the first ext4 error was at 19:31, before any of tonight's work. a0 and a1 (section 1, and above) and pair-test runs 1 and 2 ran on the old disk before 22:10. b0 reached 1 ms on the old disk, then failed on writing its end dump ("Cannot write b0_DEVELOPMENT_end_amr.bin"). Its log and its 100-row series had been written by then and read back whole. Everything after 22:12 runs in the RAM disk `/dev/shm`.
+
+b0: as a0 (base mesh, lead 0 to 1 ms), with `CRUCIBLE_CHEM_ROUTES=1`, at 2 threads (a0 had 4), binary md5 6bbea506.
+
+| | a0 (routes off) | b0 (routes on) |
+|---|---|---|
+| Skipped (lever A; cold) | 6,345,218 (296) | 6,345,961 (443) |
+| Route I | | 242,305 |
+| Route P, H2/H (sub-steps) | | 527,974 (527,974) |
+| Route P sent on to CVODES | | 0 |
+| **CVODES** | **771,022** | **0** |
+| All updates | 7,116,240 | 7,116,240 |
+
+- **P3(a): pass.** 0 CVODES updates in the lead to 1 ms. The skip took 743 more updates (147 more cold) than in a0. That is consistent with route P's states differing from CVODES's by rounding (inferred).
+- **P3(b): pass.** Across all 100 samples, the largest relative difference from a0 is 6.6e-12 (q_wall, at 0.34 ms) against the bar's 1e-5. The others are 1.5e-13 to 1.2e-12 (`tools/compare_series_p3.py`, run on backhouse). a0 ran at 4 threads and b0 at 2, so the agreement also covers the thread count.
+- **P3(c): pass.** Budgets (a) and (c) are 1.55e-14 at 1 ms (a0's worst was 8.3e-15), under 1e-11.
+- P3(d): not run (Ben's direction above).

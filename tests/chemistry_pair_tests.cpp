@@ -150,11 +150,30 @@ void samples(const std::string& name) {
     for (const auto& r : found.reactions) reactions.push_back({r.a, r.b, r.ea, r.unit, r.efficiency});
     const std::size_t m = index(medium, molecule), x = index(medium, atom);
     const PairRuntime pair(medium, m, x, reactions, found.referencePressure);
+    // Reported, not gated (after run 2): route P's rate and equilibrium against Cantera's at a few states.
+    for (double t : {800.0, 1600.0, 3000.0}) {
+      const double rho = 1;
+      std::vector<double> z(ns + 1, 0.0), dz(ns + 1);
+      z[0] = t;
+      z[1 + m] = 1;
+      source.equilibrateTV(rho, z.data());
+      const double yEq = z[1 + x];
+      std::vector<double> y(ns, 0.0);
+      y[x] = 0.5 * yEq;
+      y[m] = 1 - y[x];
+      const double route = pair.atomRate(rho, t, y.data());
+      z[0] = t;
+      std::copy(y.begin(), y.end(), z.begin() + 1);
+      source.rates(rho, z.data(), dz.data());
+      const double cantera = rho * dz[1 + x] / medium.species()[x].molarMass;
+      std::printf("  check at %.0f K, rho 1, Y_X half its equilibrium: rate route/Cantera %.9f; Y_X,eq route/Cantera %.9f\n", t,
+                  route / cantera, pair.atomEquilibrium(rho, t, y.data()) / yEq);
+    }
     thermo::ReactionStep reference(source, 1e-10, 1e-20), tier1(source, 1e-6, 1e-12);
     double worstY = 0, worstT = 0, worstAtoms = 0, tierY = 0, tierT = 0;
     // P2' (amended after run 1, TABLE_ALL.md section 4): X alone, and each against the larger of its bar and tier 1's
     // own CVODES error at the same sample.
-    double worstYx = 0, worstYm = 0, amendedY = 0, amendedT = 0;
+    double worstYx = 0, worstYm = 0, amendedY = 0, amendedT = 0, leadY = 0, leadT = 0;
     long samplesRun = 0, notOk = 0, inertMoved = 0, substeps = 0, mostSubsteps = 0;
     char worstAt[160] = "", worstTAt[160] = "", amendedYAt[160] = "", amendedTAt[160] = "";
     for (double t : {300.0, 500.0, 800.0, 1200.0, 1600.0, 2000.0, 2500.0, 3000.0, 3500.0, 4000.0})
@@ -207,6 +226,10 @@ void samples(const std::string& name) {
               const double eT = std::abs(res.t - zr[0]) / (1e-6 * zr[0]);
               if (eT > worstT) worstT = eT, std::snprintf(worstTAt, sizeof worstTAt, "%s", at);
               tierT = std::max(tierT, std::abs(zt[0] - zr[0]) / (1e-6 * zr[0]));
+              if (ya <= 1e-10 && t <= 2500) {  // the lead's states (TABLE_ALL.md section 1): reported, not gated
+                leadY = std::max(leadY, std::abs(y[x] - zr[1 + x]) / scale);
+                leadT = std::max(leadT, eT);
+              }
               const double aY = std::abs(y[x] - zr[1 + x]) / std::max(scale, std::abs(zt[1 + x] - zr[1 + x]));
               if (aY > amendedY) amendedY = aY, std::snprintf(amendedYAt, sizeof amendedYAt, "%s", at);
               const double aT = std::abs(res.t - zr[0]) / std::max(1e-6 * zr[0], std::abs(zt[0] - zr[0]));
@@ -231,6 +254,8 @@ void samples(const std::string& name) {
     check(notOk == 0, what, static_cast<double>(notOk), 0);
     std::printf("  P2(a) by species: Y_%s %.3e, Y_%s %.3e of the bar; P2(b)'s worst at %s\n", atom, worstYx, molecule, worstYm,
                 worstTAt);
+    std::printf("  reported: the lead's states (start Y_X at most 1e-10, T at most 2500 K): Y_X %.3e of P2(a)'s bar, T %.3e of "
+                "P2(b)'s\n", leadY, leadT);
     std::snprintf(what, sizeof what, "P2'(a) %s/%s: largest |dY_X| over max(bar, tier 1's)", molecule, atom);
     check(amendedY <= 1, what, amendedY, 1);
     std::printf("    at %s\n", amendedYAt);
