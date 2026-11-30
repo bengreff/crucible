@@ -409,3 +409,35 @@ The registered command, with f_H nodes 0.133333, 0.142857, 0.153846, 0.166667, 0
 - The builder did not write the table, so H0's rich class stays on CVODES. B2' and B3' are not run.
 - "No fall in N" covers many of the new rich nodes (for example every η 0.8 to 1 node at f_H 0.99, Z_N 0.3). Which nodes fail 2(a) and 2(c) is in the node report, `runs/widened/nodes.csv`, not yet read.
 - **B1's result says more than the widening does.** Every node shared with rl10_s moved, and nodes are built independently, so today's builder gives different numbers from 23 October's at the same node and command. The gpu worker's report tonight fits that pattern: a rebuild of Table A with its builder found 297 failed nodes where 5 October's had 0. The cause is traced next, before any widened table is judged.
+
+### Why today's builders do not reproduce October's tables: the platform, not the code (23:05 to 23:15 CST; RAM disk; measured)
+
+**The question** (B1's failure, and the gpu worker's report tonight of 297 failed nodes in a rebuild of Table A, against 0 on 5 October). Every test below is the registered 5-node Table B command, or TABLE_A.md's command (`20 64 1e-4 129 97 1e-8 30 4`, h2o2.yaml). Each is compared with October's node report or failure count.
+
+| Test | Table B against October's report | Table A failed nodes |
+|---|---|---|
+| Today's builder (8 threads) | all 990 rows differ; 2(c) 2 integrator failures | 297 |
+| 23 October's source (3888dc4), built today | all 990 differ, and **identical to today's builder at every row** | |
+| An October-built binary (`crucible_sd3p`, 23 October 01:09; `crucible_s7`, 13 October), run today | at the columns the builder fixes do not touch: **979 of 990 rows identical to today's build, 0 of 990 to October's** | 297 |
+| Today's builder under glibc 2.39-0ubuntu8.8 (July; extracted from apt's cache, its own loader) | all 990 differ, as today; 2 integrator failures | 297 |
+| Today's builder at the registered 3 threads | all 990 differ, as at 8 | |
+
+- **Ruled out:** the code (old source = new source), the build (an October binary gives today's numbers), the glibc step from 8.8 to 8.12 (8.12 is installed now, October ran on 8.9), and the thread count. backhouse's CPU shows FMA and AVX2 as expected. Cantera is linked statically, from its 5 October build.
+- **The cause: the October tables were built on the Mac.**
+  - TABLE_A.md's results say "Runs on this Mac (M2 Pro), 5 October 2026".
+  - `rl10_s.bin`'s provenance, and that of the decision-(i) build B1 compares with, name the mechanism as `/Users/ben/inquiry-project/tools/mechanisms/h2o2_highT.yaml`.
+  - Every build tonight ran on backhouse: Linux on x86-64, gcc 13, glibc's libm. The two platforms' math libraries and compilers round differently, and the builders' integrations carry that to the printed digits: up to about 1.6e-5 relative in round-off-dominated quantities (the spans at η 0), about 2e-3 in the 2(b) residual's last digits (0.007096 against 0.007113 K), and 1e-6 in E2 (derived from the rows shown).
+- **Which nodes are right:** neither platform's. Both run the same algorithm within the same tolerances, and the differences are rounding carried through. AGENTS.md asks for no bitwise agreement across hardware.
+- **What differs in kind is robustness.** On Linux, a few extreme nodes fail where the Mac's passed:
+  - Table B: 2 upper branches at rho 80 kg/m³, η 0.9, f_H 0.1333 and 0.1667, starting at about 5,512 K with dT/dt −2.5e13 K/s;
+  - Table A: 297 equilibria at f_st, 325 to 375 K, rho_r 1e-8 to about 1.3e-8 kg/m³.
+- **What this means:**
+  - The tables in use (built on the Mac) are unaffected.
+  - Any table built on backhouse from now on differs from them by rounding, and fails 2(c) or Table A's criterion 1 at those corners until the builders are made robust there. That is a builder fix, stated before its code as TABLE_B.md's fixes 1 and 2 were, with the gates unchanged.
+  - B1 as registered cannot pass on backhouse, since its reference is the Mac's.
+
+**Cover 1's build, read again on the same platform** (reported; the registered verdicts above stand):
+- The widened build's 990 shared rows are identical, every column, to today's Linux build of rl10_s's five f_H nodes. So widening the axis moves no existing node on one platform, which is what B1 meant to check.
+- Its 41 integrator failures (2(c)) are all at the dense end: 36 at rho 80 and 5 at rho 19.5 kg/m³, spread over f_H 0.1333 to 0.99 (the most at 0.9, 12).
+- Its 2(a) failure is the N gate at 2 nodes, both at f_H 0.7.
+- H0's rich class reaches rho 2.96 kg/m³ at most, so its cells would use only corners at rho 4.76 or below (inferred from the axis), none of the failing ones. The gates as registered still fail, and the table is not written.
