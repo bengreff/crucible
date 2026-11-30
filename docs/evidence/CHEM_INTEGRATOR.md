@@ -126,3 +126,25 @@ What it says:
 
 - **The element projection weighted by the species' amounts:** Y ← Y + W Bᵀ (B W Bᵀ)⁻¹ (Z₀ - B Y) with W = diag(|Y_k| + atol), so each species takes a share of the correction in proportion to its amount (a species at zero at most atol's). B W Bᵀ (at most 6 by 6) is factored inline after every accepted sub-step. Everything else as registered.
 - R1 to R4 rerun with the same bars; R5 and R6 rerun as registered. If R1 still fails on the ignition states, the next cover is a scheme of higher stiff order (Hairer and Wanner's RODAS, order 4 with stiff order conditions) or an internal tolerance below the route's, each registered here before its code.
+
+### Run 3: amendment A1 (23:46 CST, de7fe62 built, test md5 049f365a; measured)
+
+| Check | Run 2 | Run 3 (A1) | Verdict |
+|---|---|---|---|
+| R0' | pass | pass (unchanged) | pass |
+| R1 Y, burnt, h2o2_highT / h2o2 | 1,571 / 8,030 | **1.03 / 10.8** | pass |
+| R1 Y, fresh | 1,304 / 1,206 | 1,050 / 974 | **FAIL** |
+| R1 Y, between | 850 / 817 | 620 / 597 | **FAIL** |
+| R1 T, every kind | at most 0.35 | at most 0.51 | pass |
+| R2, elements / energy | at most 4.4e-16 / 1.0e-13 | at most 3.3e-16 / 1.0e-13 | pass |
+| R3 refused share, fresh / burnt / between | 8.0% / 2.8% / 22.6% | 8.0% / 2.4% / 22.6% | **FAIL** |
+| R4 rows refused (cap), all / rich class | 1,026 (24.4%) / 819 | **476 (11.3%) / 269 (7.1%)** | **FAIL** |
+| R4 attempts per update, median / largest | 102 / 500 | 110 / 500 (CVODES's internal steps 76 / 388) | reported |
+| R4 R1 Y largest (median) | 4,500 (1.12) | 958 (8.86) | **FAIL** |
+| R4 R1 T largest (median) | 9.4 (6.8e-5) | 61 (4.3e-3): 0.074 K at 2,691 K | pass |
+| R5 | pass | pass (both outputs the same as main's) | pass |
+| R6 | pass | pass (32 by route R, 5.6e-11) | pass |
+
+The medians of R4 are over different rows (3,177 integrated in run 2, 3,727 in run 3), so they do not compare one to one. Worst R4 row: the rich class at 2,691 K, rho 0.21, dt 1e-6, Y_O 1.06e-4 off by 1.0e-7 after 443 attempts.
+
+**Not registered, reported only (23:48 CST):** whether RODAS3 can meet R1 by a tighter internal tolerance. The test's `--tighten 10` runs route R at rtol 1e-7, atol 1e-13 against the same bars, and the attempts and refusals are reported. It changes no default.
