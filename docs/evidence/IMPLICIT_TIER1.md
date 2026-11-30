@@ -158,6 +158,15 @@ Runs and logs: `/home/greff/crucible_n29_implicit/runs/` on backhouse; the judge
 - The gain on the wall is therefore the per-step costs only (the chemistry hook, the two half sources' refreshes, the time error, the sample), not measured tonight. The timing run is prepared (below).
 - 7.1's baseline for the same window (5 November): i10u 1,561 steps on [0.5, 5] ms and 2,061 on [0.5, 10] ms, e1 16,004 and 32,346 (measured then). b10 takes 1,573 and 2,084 on today's source.
 
+### R1, the restart at a 10 μs cap: PASS
+
+- r1a (uninterrupted) against r1b (killed at sample 130 with exit 75, resumed at 2 threads from its checkpoint at 1 ms, 100 samples, 2,904 base steps), to 2 ms, `t1_new` f2780444 (whose default then had item 2 on, so the restart also carries its counts): the state files identical (1,757,416 bytes, holding the BDF2 history), the series identical (202 lines), the end lines identical, and the implicit line at 2 ms identical (3,838 steps, 1.32 inner iterations a step, 82 redone on the time error).
+- **The base control (reported) shows the defect the check guards:** r1c against r1d on the base binary (0f330b70), the same kill and restart (from 1 ms, 917 base steps): the state files differ, and the series is identical on samples 1 to 100 and differs from sample 101, the first after the restart (mdot largest 9.2e-5 of its RMS to 2 ms). Its first resumed step was backward Euler.
+
+### R2, the restart in the passing regime: PASS
+
+- n40x (with `CRUCIBLE_STATE_OUT`) against r2b, the turbulence off (the fourth amendment): k = 329, so K = 380; r2b was killed at sample 380 and resumed at 2 threads from its checkpoint at 3.5309 ms (353 samples, 1,941 base steps: written at the end of a step that had passed samples 351 to 353), to 10 ms. The state files identical (1,757,416 bytes), the series identical (1,002 lines), the end lines identical, and the implicit line at 10 ms identical (2,108 steps, 6.09 inner iterations a step, 102 redone).
+
 ### K1, the laminar case unchanged: PASS
 
 - **(a) PASS.** Case P 192 columns under the time error at tolerance 1e-6: 271 steps (2 redone on the time error) with and without the turbulence in the error, the last time error 4.8085521668226407e-09 in both (turbulence part 0), every step and the final state identical bit for bit (the program's check).
