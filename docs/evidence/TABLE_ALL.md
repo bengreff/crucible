@@ -353,3 +353,59 @@ Each is endothermic by 230 to 500 kJ/mol (derived from the heats of formation), 
 - *The bound is now 1e-12* in every Y (`kColdMixY`): tier 1's own CVODES atol, below which the integrator it replaces does not resolve a change. That leaves 2.5 times over the derived worst case.
 - *The T bound stays at 1e-8 K:* the heat of converting the H trace (205 kJ/mol) is at most about 2e-9 K (derived).
 - C2(b)'s duct bar (1e-13 of the density, with traces of 1e-15) and the rest stand. C3's bar becomes 1e-12 with the check's.
+
+### Built and checked after the all-clear (22:58 to 23:02 CST, backhouse's RAM disk)
+
+**Run 7 of `chemistry_pair`** (b95d795 built, md5 of tier 1 4d615aa2; both mechanisms):
+- **C1 passes:** the check's largest |dY| is 3.88e-13 against the 1e-12 bound, and its |dT| 2.73e-9 K against 1e-8 K (worst at rho 80, f_H 0.5).
+  - The 3.88e-13 is the trace conversion derived before the amendment (about 4e-13). It would have failed the first bound of 1e-13, as the amendment said.
+- **C2 passes:** (a) the counts, route C 32 and integrated 16, and off 16 and 48; (b) 2.8e-14 of the density against 1e-13; (c) bit for bit.
+- I1, P1, P2''(b) to (f): pass, as in run 6. P2''(a): FAIL as worded, on X2, as in run 6.
+- `chemistry_skip`: 0 failures.
+
+**H0 needed a format-1 binary.** f21dbb6 (the implicit worker's, tonight) moved the checkpoint format to version 2, so i10s's checkpoint is "not a checkpoint of this version" to a binary built from today's main.
+- H0 therefore ran on main just before f21dbb6 (ed529a0, which already holds routes I and P on by default), with this worker's `adapters/reacting_flow.*` laid over it: the dump, and route C held off by `TABLES_NO_ROUTE_C=1`, outside the signature, so that H0 counts the classes before cover 2.
+- Binary md5 3d50438e. The restart read the checkpoint at 21.18 ms (2,118 samples, 4,750 base steps, 45,210 parcels).
+
+### H0, measured: the hot window's CVODES fallback (base mesh, implicit, 21.18 to 21.20 ms, 19 steps, 2 threads)
+
+| Reason | CVODES updates | Share | T [K] | rho [kg/m³] | f_H | eta |
+|---|---|---|---|---|---|---|
+| f_H above the axis (O present) | **33,312** | **98.8%** | 200 to 3,413 | 1.5e-4 to 2.96 | 0.18184 to 0.9998 | 0.001 to 0.74 |
+| dY above dY_max (in the band) | 212 | 0.6% | 594 to 3,290 | 0.31 to 1.42 | 0.147 to 0.172 | 0.52 to 0.76 |
+| off the curve in s, below the blended start (in the band) | 190 | 0.6% | 244 to 459 | 1.74 to 3.43 | 0.137 to 0.177 | 0.63 to 0.80 |
+| everything else | 0 | | | | | |
+| **All** | **33,714** | | | | | |
+
+- Routes I and P took **0**: past t_L every cell on the base mesh holds O. Nothing was refused below f_H's band, nothing came from the induction cut, and no hot pair was sent on.
+- Budgets (a) 5.2e-15 and (c) 1.4e-14 at 21.20 ms.
+- The dump holds 4,203 states: 3,801 of the rich class, 212 and 190 of the others.
+- *The rich class by f_H,* over its 3,801 dumped states (the dump favours each worker's first 100):
+
+| 0.18 to 0.2 | 0.2 to 0.3 | 0.3 to 0.5 | 0.5 to 0.7 | 0.7 to 0.9 | 0.9 to 0.95 | 0.95 to 0.99 | above 0.99 |
+|---|---|---|---|---|---|---|---|
+| 17.7% | 41.3% | 12.7% | 8.6% | 11.6% | 2.7% | 4.0% | 1.4% |
+
+**The decision rule applied, as written:**
+- The largest class is "f_H off the band, with O present", so cover 1, Table B with the f_H axis widened.
+- The class's range is 0.18184 to 0.9998. Rounding outward on the list, the nodes added are the list's values above the band, **0.2, 0.3, 0.5, 0.7, 0.9, 0.95 and 0.99**.
+- 0.9998 lies past the list's last value. So states above 0.99 (1.4% of the dumped class) stay refused and are counted, and the rule's list is not extended after seeing them.
+- The build was started at 23:03 (`tables_build_widened.sh`, 8 threads, RAM disk).
+- *Route C* (cover 2) has no class here: H0 counted no cold premixed refusal. It stays built, off for H0, and on by default with the routes.
+
+### Cover 1's first build: the gates FAIL as registered (23:03 CST; RAM disk, `runs/widened/`)
+
+The registered command, with f_H nodes 0.133333, 0.142857, 0.153846, 0.166667, 0.181818, 0.2, 0.3, 0.5, 0.7, 0.9, 0.95 and 0.99, ran in 26 s on 8 threads: 2,376 nodes and 4,052 branches.
+
+| Gate | Result | Verdict |
+|---|---|---|
+| E2, eighth points (3 K, dY 0.01) | 2.21 K (f_H 0.7, Z_N 0.3, η 0.4, rho 4.1e-3), 7.1e-3 | pass |
+| 2(b) (3 K) | 0.037 K | pass |
+| criterion 1 | 3.9e-16 after projection | pass |
+| 2(a), the progress variable | "no candidate passed on every node" | **FAIL** |
+| 2(c), integrator failures (0) | 41 | **FAIL** |
+| B1, the shared nodes unchanged | **all 990 rows differ** from 23 October's report, by about 1e-5 relative or less (for example span_lower 9.882169e-7 to 9.882006e-7 at f_H 0.1333, η 0) | **FAIL** |
+
+- The builder did not write the table, so H0's rich class stays on CVODES. B2' and B3' are not run.
+- "No fall in N" covers many of the new rich nodes (for example every η 0.8 to 1 node at f_H 0.99, Z_N 0.3). Which nodes fail 2(a) and 2(c) is in the node report, `runs/widened/nodes.csv`, not yet read.
+- **B1's result says more than the widening does.** Every node shared with rl10_s moved, and nodes are built independently, so today's builder gives different numbers from 23 October's at the same node and command. The gpu worker's report tonight fits that pattern: a rebuild of Table A with its builder found 297 failed nodes where 5 October's had 0. The cause is traced next, before any widened table is judged.

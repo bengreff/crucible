@@ -234,6 +234,9 @@ void ReactingFlow::setPairRoutes(bool on) {
         worstY = std::max(worstY, dY), worstT = std::max(worstT, dT);
       }
     coldMix_ = worstY <= kColdMixY && worstT <= kColdMixDT;
+    // TABLES_NO_ROUTE_C=1 (outside a checkpoint's CRUCIBLE_* signature) keeps route C off, for H0's count of the classes
+    // before cover 2 (TABLE_ALL.md section 5).
+    if (std::getenv("TABLES_NO_ROUTE_C")) coldMix_ = false;
     char text[512];
     std::snprintf(text, sizeof text, "; route C (cold premixed, at most %.0f K): %s, its check's largest |dY| %.3e (bound %.0e) and |dT| %.3e K "
                   "(bound %.0e) over %.0e s at %.0f K (worst at %s)", kColdMixT, coldMix_ ? "on" : "OFF", worstY, kColdMixY, worstT,

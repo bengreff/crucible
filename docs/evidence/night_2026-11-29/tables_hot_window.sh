@@ -28,7 +28,7 @@ cd $R
 export TMPDIR=$T/tmp
 export CRUCIBLE_MANIFOLD_TABLE=$P/rl10_s.bin CRUCIBLE_T1_LEVELS=0 CRUCIBLE_T1_THREADS=2 CRUCIBLE_T1_END=21.20e-3
 export CRUCIBLE_T1_SEED=1 CRUCIBLE_T1_OUT=i10s CRUCIBLE_CHECKPOINT=$R/ck CRUCIBLE_CHECKPOINT_EVERY=1000000
-export CRUCIBLE_RESTART=$R/case.ckpt OMP_NUM_THREADS=2 CRUCIBLE_T1_IMPLICIT="10e-6,8.975e-5,400,3,1,3e-3" FALLBACKDUMP=$R/refused
+export CRUCIBLE_RESTART=$R/case.ckpt OMP_NUM_THREADS=2 CRUCIBLE_T1_IMPLICIT="10e-6,8.975e-5,400,3,1,3e-3" FALLBACKDUMP=$R/refused TABLES_NO_ROUTE_C=1
 echo "start \$(date '+%F %T'), load \$(cut -d' ' -f1 /proc/loadavg), \$(md5sum $BIN)" > run.log
 timeout 1200 bash -c "exec -a $P/t1_f $BIN run development" >> run.log 2>&1
 echo "exit \$? at \$(date '+%F %T')" >> run.log
