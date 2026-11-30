@@ -1281,8 +1281,10 @@ template <int NS, int NT> __global__ void projectKernel(const double* __restrict
 }
 
 // G8: the report block's slots (8 bytes each): the status bits, the stable step's bits, the table projection's three
-// counts, then the 12 rates of a stage (Rates' order). One copy brings it back at each synchronisation.
-constexpr int kReportStatus = 0, kReportDt = 1, kReportCounts = 2, kReportRates = 5, kReportSlots = 17;
+// counts, then the 12 rates of a stage (Rates' order); G8b: the second stage's status and rates, when it is launched
+// behind the first without a synchronisation. One copy brings it back at each synchronisation.
+constexpr int kReportStatus = 0, kReportDt = 1, kReportCounts = 2, kReportRates = 5, kReportStatus2 = 17, kReportRates2 = 18,
+              kReportSlots = 30;
 __global__ void setBitsKernel(unsigned long long* to, unsigned long long bits) { *to = bits; }
 // Flow::rhs's boundary rates (one level, no body force or heating), then transportFluxes', from the boundary faces'
 // fluxes in the CPU's order: the host's sums of before G8 line by line, one thread, with __dmul_rn, __dadd_rn and
@@ -1397,6 +1399,7 @@ struct Solver::Impl {
     int* outside{};
     double *U[3]{}, *P[3]{}, *K[3]{};  // state, stage, next (K: rho k and rho omega, with turbulence)
     double *Kstart{}, *S{}, *Sstart{};  // Flow's turbulenceStart_, sources_ and sourcesStart_
+    double* Tsave{};  // G8b: the temperature guesses before the second stage
     Fields F{};
     unsigned long long* report{};      // the device's report block (kReportSlots slots)
     unsigned long long* hostReport{};  // its pinned mirror
@@ -1470,6 +1473,14 @@ struct Solver::Impl {
     // beside the others), the transport, then the update. Returns the status bits.
     template <int NS, int NT> int stage(const double* u, const double* p, const double* k, double t, double dt, bool second,
                                         double* uout, double* pout, double* kout) {
+        launchStage<NS, NT>(u, p, k, t, dt, second, uout, pout, kout, kReportRates);
+        const int code = status(kReportSlots);
+        std::memcpy(&stageRates[second ? 1 : 0], hostReport + kReportRates, sizeof(Rates));
+        return code;
+    }
+    // The stage's launches only, its status into the slot F.status names and its rates into report slot `rates`.
+    template <int NS, int NT> void launchStage(const double* u, const double* p, const double* k, double t, double dt, bool second,
+                                               double* uout, double* pout, double* kout, int rates) {
         resetStatus();
         refresh<NS, NT>(u, p, k);
         timed("slopes", [&] { slopesKernel<NS, NT><<<blocks(N), kBlock, 0, main>>>(F); });
@@ -1499,10 +1510,33 @@ struct Solver::Impl {
         timed("update", [&] {
             updateKernel<NS, NT><<<blocks(N), kBlock, 0, main>>>(F, U[0], P[0], K[0], U[1], P[1], K[1], uout, pout, kout, dt, second, igniterPower);
         });
-        timed("rates", [&] { ratesKernel<<<1, 1, 0, main>>>(F, igniterPower, reinterpret_cast<double*>(report + kReportRates)); });
-        const int code = status(kReportSlots);
-        std::memcpy(&stageRates[second ? 1 : 0], hostReport + kReportRates, sizeof(Rates));
-        return code;
+        timed("rates", [&] { ratesKernel<<<1, 1, 0, main>>>(F, igniterPower, reinterpret_cast<double*>(report + rates)); });
+    }
+    // G8b (docs/evidence/GPU_PORT.md): both stages launched with one synchronisation after the second, where nothing
+    // synchronises between them (no wall functions). The first stage's status and rates go to their slots, the second's
+    // to theirs; then Flow::step's decisions in its order: the first stage's error bits thrown, else its non-admissible
+    // state rejects the attempt whatever the second holds (the temperature guesses restored from Tsave, taken before
+    // the second stage, so the retry starts where the CPU's does), else the second stage's bits as before.
+    template <int NS, int NT> bool bothStages(double t, double dt) {
+        launchStage<NS, NT>(U[0], P[0], K[0], t, dt, false, U[1], P[1], K[1], kReportRates);
+        copy(Tsave, F.T, static_cast<std::size_t>(N));
+        int* first = F.status;
+        F.status = reinterpret_cast<int*>(report + kReportStatus2);
+        launchStage<NS, NT>(U[1], P[1], K[1], t + dt, dt, true, U[2], P[2], K[2], kReportRates2);
+        F.status = first;
+        check(cudaGetLastError(), "launch");
+        check(cudaMemcpyAsync(hostReport, report, kReportSlots * sizeof(unsigned long long), cudaMemcpyDeviceToHost, main), "report");
+        check(cudaStreamSynchronize(main), "sync");
+        ++traffic.deviceToHost; ++traffic.synchronisations;
+        int a, b;
+        std::memcpy(&a, hostReport + kReportStatus, sizeof a);
+        std::memcpy(&b, hostReport + kReportStatus2, sizeof b);
+        std::memcpy(&stageRates[0], hostReport + kReportRates, sizeof(Rates));
+        std::memcpy(&stageRates[1], hostReport + kReportRates2, sizeof(Rates));
+        if(a & ~kInadmissible) throw std::runtime_error("device step: " + statusText(a));
+        if(a) { copy(F.T, Tsave, static_cast<std::size_t>(N)); return false; }
+        if(b & ~kInadmissible) throw std::runtime_error("device step: " + statusText(b));
+        return b == 0;
     }
     double nextEvent(double t) const {
         double next = std::numeric_limits<double>::infinity();
@@ -1538,8 +1572,10 @@ struct Solver::Impl {
                 timed("admissible", [&] { admissibleKernel<NS, NT><<<blocks(N), kBlock, 0, main>>>(U[0], P[0], K[0], F); });
                 ok = status() == 0;
             }
-            ok = ok && stage<NS, NT>(U[0], P[0], K[0], time, dt, false, U[1], P[1], K[1]) == 0 && prescribe<NS, NT>(U[1], P[1], K[1]) &&
-                 stage<NS, NT>(U[1], P[1], K[1], time + dt, dt, true, U[2], P[2], K[2]) == 0 && prescribe<NS, NT>(U[2], P[2], K[2]);
+            if(!F.wallFunctions) ok = ok && bothStages<NS, NT>(time, dt);
+            else
+                ok = ok && stage<NS, NT>(U[0], P[0], K[0], time, dt, false, U[1], P[1], K[1]) == 0 && prescribe<NS, NT>(U[1], P[1], K[1]) &&
+                     stage<NS, NT>(U[1], P[1], K[1], time + dt, dt, true, U[2], P[2], K[2]) == 0 && prescribe<NS, NT>(U[2], P[2], K[2]);
             if(ok && NT) {
                 // secondStage's end: the coefficients at the new state, then the second half source.
                 resetStatus();
@@ -1739,6 +1775,8 @@ Solver::Solver(const Setup& s) : impl_(new Impl) {
     F.dtbits = m.report + kReportDt;
     m.counts = m.report + kReportCounts;
     check(cudaMallocHost(&m.hostReport, kReportSlots * sizeof(unsigned long long)), "pinned");
+    check(cudaMalloc(&m.Tsave, N * sizeof(double)), "temperature copy");
+    m.bytes += N * sizeof(double);
     check(cudaStreamCreateWithFlags(&m.main, cudaStreamNonBlocking), "stream");
     check(cudaStreamCreateWithFlags(&m.side, cudaStreamNonBlocking), "stream");
     check(cudaEventCreateWithFlags(&m.slopesDone, cudaEventDisableTiming), "event");
@@ -1755,6 +1793,7 @@ Solver::~Solver() {
     if(impl_->igniterBase) cudaFree(impl_->igniterBase);
     if(impl_->tableBase) cudaFree(impl_->tableBase);
     cudaFree(impl_->report);
+    cudaFree(impl_->Tsave);
     cudaFreeHost(impl_->hostReport);
     cudaStreamDestroy(impl_->main); cudaStreamDestroy(impl_->side);
     cudaEventDestroy(impl_->slopesDone); cudaEventDestroy(impl_->injectorDone);
