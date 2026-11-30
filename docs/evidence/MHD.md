@@ -456,6 +456,32 @@ What is left in the residual with this storage (derived): the pulse's work on th
 
 Addendum before the rerun (23:40 CST): the duct's upstream end z = 0 is transmissive and the pulse, centred 0.1 m from it and expanding at about 1e4 m/s, reaches it within about 8e-6 s (derived), so part of it leaves there, where no line looks. The driver also prints (print only, no bar) the mass, the pulse's mass and the gas energy flow (E + p) u_z leaving through z = 0 from the first column's cell values, and the residual less G less that whole upstream energy (G holds the exit's efflux only, so the background's upstream share is in the residual too).
 
+**Results** (backhouse, 23:37 and 23:39 CST, the same run as section 25 rebuilt; measured; every step line identical to the 23:33 run, and PF1 to PF3 unchanged):
+
+| Line | J | Share of E (45.03 J) |
+|---|---|---|
+| the pulse's share of E at t0 (against E_th + E_dir = 40 J) | 39.946 (-0.054) | |
+| storage amended: the pulse's share of E at t1, frozen ionization inside, W's change | 5.230 + 3.918 + 0.028 = 9.177 | 20.4% |
+| PF4 residual with the amended storage (section 22's: 72.7 J) | 28.81 | 64.0% |
+| G, the background's energy gain (13.07 out at the exit, its share of E 1.94 at t0 and 5.36 at t1) | 16.49 | 36.6% |
+| gas energy (E + p) u_z out through the upstream end z = 0 (cell values); the pulse's share of it | 11.46; 9.61 | 25.5%; 21.3% |
+| residual less G less the upstream energy | 0.86 | 1.9% |
+
+Mass through z = 0: 3.53e-7 kg, of which 2.74e-7 kg pulse, more than the 2.16e-7 kg of pulse at the exit (measured).
+
+What it says: with the amended storage, the pulse ledger closes to 1.9% of its available energy once two things it does not yet see are counted: the energy the pulse hands the background (one fluid, 36.6%) and what leaves through the duct's upstream end (25.5%), which in this driver carries more pulse than the exit does. The 1.9% left is within what the cell-value upstream estimate, the ends' Poynting flux and the elements' half-cell offset could hold (guessed, not separated). So the pulse ledger's arithmetic and the plume fraction are right, and this driver is the wrong control volume for a pulse ledger: an open duct with two exhaust planes, where only one is booked. The next owner's choice (an engineering one): close the upstream end (a reflecting end: a pusher plate, whose force is then the device's) or book both ends as efflux stations, impulse with sign. The pulse-to-background transfer is the declared background's influence on the result (section 14's V4), not an error.
+
 ## 27. Where I2's largest error sits (a print-only diagnostic, written before it is run, 29 November about 23:38 CST)
 
 I2's verdicts are not changed (section 16: FAIL on the largest value, 1.73e-2 against 1e-2; PASS on both orders). The check now also prints, at each resolution, the cell holding the largest |b_theta| and the largest |b_theta| / S over four sets of cells: the axis row (j = 0), the wall row (j = nr - 1), the end columns (i = 0 and nz - 1, off those rows) and the interior. No bar. What would follow (stated before the run): if the largest value sits on one of the boundary sets and the interior's falls at second order, the first-order largest value is a boundary treatment's (the axis's hoop term, the line-tied wall's EMF, or the transmissive ends), and the interior converges as the RMS says.
+
+**Results** (backhouse, 23:37 CST, one thread; measured; I2's numbers and verdicts unchanged: largest 1.729e-2 FAIL, orders 0.95 and 1.66 PASS):
+
+| n | largest at (column, ring) | axis row | wall row | end columns | interior |
+|---|---|---|---|---|---|
+| 16 | (0, 0): z 0.031, r 0.042 | 6.41e-2 | 8.79e-3 | 5.57e-2 | 4.82e-2 |
+| 32 | (0, 0): z 0.016, r 0.021 | 3.34e-2 | 2.73e-3 | 2.99e-2 | 2.79e-2 |
+| 64 | (63, 0): z 0.992, r 0.010 | 1.73e-2 | 7.43e-4 | 1.59e-2 | 1.54e-2 |
+| order 32 to 64 | | 0.95 | 1.88 | 0.91 | 0.86 |
+
+What it implies: the largest error sits where the axis meets an end, at every resolution. But the prediction above does not hold: the interior's largest value is within 11% of it and also falls at first order (0.86), so the first-order maximum is not one boundary row's; only the wall row converges at second order. With the RMS at 1.66, the large errors are local (inferred). The interior's largest cell was not located (the print gives its value only), so whether it sits next to the ends, next to the axis, or elsewhere is open; that print is the next step, then I2 rerun with the end treatment changed to tell the ends from the axis.

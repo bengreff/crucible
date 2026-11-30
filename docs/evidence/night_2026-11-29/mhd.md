@@ -38,3 +38,28 @@ Goal: the first working piece of milestone M: the MHD step as a module beside `F
 3. I2's first-order largest value: locate it (axis, ends or wall row).
 4. Section 10's steps 3, 7, 8 (the face-flux policy, stableDt's hooks, the field as a block of Flow's state).
 5. MHD.md section 8, the rest in order (the vacuum region of section 14 with V1 to V4; the insulating wall; Hall).
+
+## mhd2 (worker "mhd2", from 23:23 CST)
+
+Took over at the previous owner's context limit. Worktree rebased onto main (e6d6e21). Tree on backhouse's RAM disk: /dev/shm/n29_mhd2 (src, build, tmp), TMPDIR there; nothing on the Linux disk. Every build and run a foreground ssh, one at a time, one thread.
+
+- 23:30 MHD.md sections 22 to 24 registered and committed before the code (plume fraction with PF1 to PF3; applicability with AP1 to AP3 on hand values; both drivers re-registered with dual energy on, N-DE and P-DE).
+- 23:32 built (no warnings) and run: AP1 to AP3 PASS (largest 2.3e-7 against the hand values); A, A2 bit for bit; F, S as before.
+- 23:33 N-DE PASS (nozzle dual on is bit for bit the off run: sync 0, no entropy cells). P-DE PASS on both backgrounds (DE4's numbers to their digits, budgets at most 1.6e-14). PF1 2.3e-15, PF2 6.1e-15, PF3 1.9e-15 PASS.
+- The applicability report (measured): the nozzle driver is OUTSIDE the resistive MHD range (70% of the domain's mass and 20% of the exit column's in outside cells; d_i / L up to 1.7). The pulsed driver is "marginal" everywhere because the Coulomb logarithm is at its floor in nearly every cell: the declared pulse is a cold gas (about 0.035 eV, derived), ionized only by declaration. The monitor needs an ionization-equilibrium (Saha) row; "marginal" understates this case.
+- 23:34 found (derived): section 22's pulse-ledger storage counted the initially present pulse twice (residual 161%). Section 26 registered the amended storage before the code; then an addendum (upstream end) before the rerun.
+- 23:37 to 23:39 rebuilt and rerun: amended residual 64%; the background's gain 36.6%; the upstream end z = 0 carries 25.5% (more pulse mass leaves there than at the exit); the rest 1.9%. The driver's open duct is the wrong control volume for a pulse ledger.
+- 23:37 I2's location (print only, section 27): the largest error sits where the axis meets an end, but the interior's maximum is within 11% and also first order, so it is not one boundary row's; the wall row is second order.
+- Messages: "ready" sent to main after 9f7965d (rebased).
+
+### Running on backhouse
+
+- none (every run returned). Scratch: /dev/shm/n29_mhd2 (safe to clear).
+
+### Next (in order)
+
+1. The pulsed driver's control volume: close the upstream end (a reflecting pusher plate whose force is booked as the device's) or book both ends as efflux stations; register, then rerun the pulse ledger (its residual should then be about the background's gain plus about 2%).
+2. The applicability monitor's next rows: ionization equilibrium (Saha, so a cold "plasma" is reported outside), the ion gyroradius, the omitted Ohm's-law terms (VALIDITY_MONITOR.md rows 4 and 6), and the share of each reported integral from outside cells (the monitor's report rule, section 14) in place of tonight's mass shares.
+3. I2: print the interior maximum's location, then rerun with a changed end treatment to separate the ends from the axis.
+4. V4 (the background's influence) on the pulse ledger, since the pulse hands 37% of its energy to the 1e-4 kg/m^3 background in this window.
+5. The previous owner's items 4 and 5 (section 10's steps 3, 7, 8; the vacuum region V1 to V4; the insulating wall; Hall). Hall is what the nozzle driver's d_i / L says it needs.
