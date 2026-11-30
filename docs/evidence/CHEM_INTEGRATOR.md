@@ -185,3 +185,26 @@ So the error falls about 9 to 17 times for 10 times the tolerance, and the cap r
 - **The switch:** rodas3::Control::scheme (3 or 4; 3 stays the default); `CRUCIBLE_CHEM_STIFF=4` turns route R on with RODAS4, `=1` with RODAS3 as before; the test's `--scheme 4`.
 - **R0' at order 4:** z_new's observed local order 4.7 to 5.3 and K_6's 3.7 to 4.3 on y' = -y³, at the last two halvings of h = 0.1 to 0.0125 (a step of h 0.0125 may reach round-off: then the halvings 0.2 to 0.025 are used and said).
 - **R1 to R4, R6 with RODAS4:** the bars as registered. R5 needs no rerun if the default path's code is untouched (it is: the switch reads the environment only in ReactingFlow's constructor, as before).
+
+### Run 5: amendment A2, RODAS4 (23:54 CST, 845ed9d built on main dc1cf60, test md5 44dfac33; measured)
+
+RODAS3's path first: with `--scheme 3` (the default) every R1 to R6 line prints as in run 3 (diff, the wall-time line aside), and chemistry_skip and chemistry_pair print the same lines as main's (R5 again).
+
+| Check (h2o2_highT; h2o2.yaml alike) | RODAS3 + A1 (run 3) | RODAS4 + A1 (run 5) | Verdict for RODAS4 |
+|---|---|---|---|
+| R0', z_new's local order (4.7 to 5.3) | | 5.28 and **5.34** | **FAIL** as worded: above the band at the last halving (errors 2.6e-7 to 5.6e-12, h 0.1 to 0.0125) |
+| R0', the estimate's order (3.7 to 4.3) | | 3.71 and 3.86 | pass |
+| R1 Y, fresh / burnt / between | 1,050 / 1.03 / 620 | **232** / 1.29 / 14.7 (h2o2: 197 / 2.5 / 14.2) | **FAIL** on fresh only |
+| R1 on H0's dump: Y largest (median), T largest | 958 (8.86), 61 | **51.4 (0.27), 3.3** | **pass** |
+| R1 by dump class: rich / dY above dY_max / off the curve | 958 / 2.98 / 13.4 | 51.4 / 0.16 / 3.6 | pass |
+| R2, elements / energy | 4.4e-16 / 1.0e-13 | 3.3e-16 / 9.9e-14 | pass |
+| R3 refused, fresh / burnt / between | 8.0% / 2.4% / 22.6% | 6.5% / 3.2% / 17.3% | **FAIL** |
+| R3 on the dump: refused (rich class) | 476, 11.3% (269) | 559, 13.3% (363) | **FAIL** |
+| Attempts per update on the dump, median / largest | 110 / 500 | **89** / 500 (CVODES's internal steps 76 / 388) | reported |
+| R6 | pass | pass (5.2e-11) | pass |
+
+- *The fresh failure* is one state, f_H 0.9998 at 1,300 K, rho 3, dt 1e-5: H2O at 6.1e-7 off by 3.7e-10 after 60 attempts (232 units).
+- *The dump's refusals* are the hard rows: 196 of the 212 "dY above dY_max" rows (their CVODES needs 270 internal steps at the median) and 363 of the 3,801 rich rows.
+- The test's R0' header line still says "RODAS3" when run with `--scheme 4` (a print slip; the step lines name the scheme).
+
+**So RODAS4 meets R1 on every one of H0's 3,644 integrated dumped rows,** at the working tolerance, and is 20% cheaper per update than RODAS3 by attempts (89 against 110, median). What still fails: R3, the 500-attempt cap, on 13.3% of the dumped rows, and R1 on one ignition sample.

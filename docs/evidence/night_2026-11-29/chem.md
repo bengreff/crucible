@@ -20,3 +20,8 @@ The design, every check and every result are in `docs/evidence/CHEM_INTEGRATOR.m
 2. Scale the (T, Y) linear system; measure the element drift before the projection.
 3. Our own rates, Jacobian and NASA-7 energy as a rodas3 system (the device kernel).
 4. H0 with route R: `CRUCIBLE_CHEM_STIFF` is in a checkpoint's signature, so it cannot be set on i10s's restart (the lead's call).
+
+## Update 23:56 CST: amendment A2, RODAS4 (measured)
+- RODAS4 (Hairer and Wanner's coefficients via Boost 1.83's rosenbrock4.hpp; `CRUCIBLE_CHEM_STIFF=4`, `--scheme 4`) passes R1 on all 3,644 of H0's dumped rows it integrates (largest 51 units against 100; T 3.3), R2, R5, R6.
+- Still failing: R3 (559 of 4,203 dumped rows, 13.3%, refused by the 500-attempt cap), R1 on one ignition sample (232 units), R0' as worded (order 5.34 at the last halving, above the 5.3 band).
+- Route R stays OFF in the march: with R3 failing, 1 in 8 of the hot window's CVODES cells would still go to CVODES, so the device path keeps its CPU fallback.
