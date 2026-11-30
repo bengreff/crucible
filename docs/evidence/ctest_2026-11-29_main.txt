@@ -152,3 +152,157 @@ G4 128x32: PASS (bound D(n) <= 1e-13 n at n = 1, 10, 100); cpu rejected 0, devic
 exit 0 (fma wallfn)
 G5 128x32: PASS (bound D(n) <= 1e-13 n at n = 1, 10, 100); cells outside the table: device 0, cpu fallbacks 0
 exit 0 (fma table)
+
+# ===== Pass 2 (interim): main at 12db9f613125132c780656e5ed907ab59e8245e3, 23:36:49 to 23:48:45 CST =====
+BUILD default exit 0 23:37:21 warnings 0 errors 0
+BUILD gpu exit 0 23:38:29 warnings 2 errors 0
+/dev/shm/n29_integrate/src/gpu/device_solver.cu(249): warning #128-D: loop is not reachable
+      for(int k = 0; k < NS; ++k) {
+      ^
+--
+/dev/shm/n29_integrate/src/gpu/device_solver.cu(249): warning #128-D: loop is not reachable
+      for(int k = 0; k < NS; ++k) {
+      ^
+executables 50; gpu: 5
+Total Tests: 23
+CTEST start 23:38:35
+CTEST exit 8 end 23:45:09
+Test project /dev/shm/n29_integrate/build
+ 1/20 Test  #4: ledger_verification ..............***Failed    0.04 sec
+ 2/20 Test  #7: amr_verification .................***Failed    0.01 sec
+ 3/20 Test  #5: energetic_verification ...........***Failed   30.26 sec
+ 4/20 Test  #8: amr_subcycling_verification ......***Failed   63.92 sec
+ 5/20 Test #17: chemistry_pair ...................***Failed   18.14 sec
+ 6/20 Test #19: spray_verification ...............***Failed   21.31 sec
+ 7/20 Test #11: transport_verification ...........***Failed  233.29 sec
+ 8/20 Test #23: low_temperature_verification .....Subprocess aborted***Exception:   0.17 sec
+ 9/20 Test #12: turbulence_verification ..........   Passed   58.84 sec
+10/20 Test  #1: core_verification ................   Passed   35.93 sec
+11/20 Test #21: spray_amr_verification ...........   Passed  276.71 sec
+12/20 Test #22: mixture_verification .............   Passed    5.57 sec
+13/20 Test #15: face_inlet .......................   Passed    3.08 sec
+14/20 Test  #6: mhd_verification .................   Passed    0.76 sec
+15/20 Test #10: reaction_verification ............   Passed    0.62 sec
+16/20 Test  #2: wall_function_verification .......   Passed    0.20 sec
+17/20 Test #14: wall_function_threads ............   Passed    0.10 sec
+18/20 Test #16: chemistry_skip ...................   Passed    0.04 sec
+19/20 Test #20: spray_transfer ...................   Passed    0.01 sec
+20/20 Test  #9: thermo_cea_verification ..........   Passed   35.95 sec
+
+60% tests passed, 8 tests failed out of 20
+
+Total Test time (real) = 394.45 sec
+
+The following tests FAILED:
+	  4 - ledger_verification (Failed)
+	  5 - energetic_verification (Failed)
+	  7 - amr_verification (Failed)
+	  8 - amr_subcycling_verification (Failed)
+	 11 - transport_verification (Failed)
+	 17 - chemistry_pair (Failed)
+	 19 - spray_verification (Failed)
+	 23 - low_temperature_verification (Subprocess aborted)
+Errors while running CTest
+Output from these tests are in: /dev/shm/n29_integrate/build/Testing/Temporary/LastTest.log
+Use "--rerun-failed --output-on-failure" to re-run the failed cases verbosely.
+=== FAIL lines per test
+ledger_verification: FAIL L6a low-speed limit, every line, of the scale              8.291e-07 (bar 1.0e-09)
+ledger_verification: FAIL L6a low-speed limit, eta                                   8.291e-07 (bar 1.0e-09)
+ledger_verification: 2 failed
+amr_verification:   level 3 (1200 x 128) closure, relative to the faces                        8.024e-14 (limit 1e-14)  FAIL
+amr_verification:   level 2 (600 x 64) closure, relative to the faces                          3.943e-14 (limit 1e-14)  FAIL
+amr_verification:   level 1 (300 x 32) closure, relative to the faces                          1.912e-14 (limit 1e-14)  FAIL
+amr_verification: FAILED (3 failures)
+energetic_verification: FAIL P4 error ratio, Omega dt 0.2 over 0.1                          0.8736 (bar 3.50 to 4.50)
+energetic_verification: FAIL P4 error ratio, Omega dt 0.1 over 0.05                         0.8544 (bar 3.50 to 4.50)
+energetic_verification: FAIL P7a ledger mdot, M and kinetic power against the tallies       2.529e-13 (bar 1.0e-13)
+energetic_verification: 3 failed
+amr_subcycling_verification:   64 columns: |p - p_uniform coarse| / jump, interface to 5 cells behind the shock 5.503e-03 (limit 0.001)  FAIL
+amr_subcycling_verification:   128 columns: |p - p_uniform coarse| / jump, interface to 5 cells behind the shock 3.856e-03 (limit 0.001)  FAIL
+amr_subcycling_verification:   256 columns: |p - p_uniform coarse| / jump, interface to 5 cells behind the shock 1.440e-03 (limit 0.001)  FAIL
+amr_subcycling_verification:   observed order, 192 to 384 columns (at least)                              1.591e+00 (limit 1.8)  FAIL
+amr_subcycling_verification:   observed order, 384 to 768 columns (at least)                              1.529e+00 (limit 1.8)  FAIL
+amr_subcycling_verification: FAILED (5 failures)
+chemistry_pair:   P2''(a) H2/H: largest |dY| over its bar (kept samples)                         4.430e+00 (limit 1.0e+00)  FAIL
+chemistry_pair:   P2''(a) O2/O: largest |dY| over its bar (kept samples)                         3.331e+00 (limit 1.0e+00)  FAIL
+chemistry_pair:   P2''(a) H2/H: largest |dY| over its bar (kept samples)                         5.340e+00 (limit 1.0e+00)  FAIL
+chemistry_pair:   P2''(a) O2/O: largest |dY| over its bar (kept samples)                         3.331e+00 (limit 1.0e+00)  FAIL
+spray_verification:   (b) |h_medium - h_NIST| on the engine's zero [J/kg]                            1.245e+03 (limit 1e+03)  FAIL
+spray_verification:   (b) KH-RT: liquid mass through every child and RT event                        1.044e-12 (limit 1e-13)  FAIL
+spray_verification: FAIL: 2 failure(s)
+transport_verification:   radial momentum: observed order (two finest grids)         1.218e+00 (limit 1.8e+00)  FAIL
+transport_verification:   4b. radial momentum: observed order (two finest grids)     1.444e+00 (limit 1.8e+00)  FAIL
+low_temperature_verification: terminate called after throwing an instance of 'std::runtime_error'
+low_temperature_verification:   what():  Temperature iteration did not converge.
+EXTRAS start 23:45:09
+EXTRAS end 23:48:21
+FAIL B plateau rho at z 0.55 (nz 800 against 3200; ref 0.69244)     3.179e-02 (bar 1.0e-02)
+1 failed
+### exit 1 : ./crucible_mhd_tests b
+### exit 0 : ./crucible_mhd_tests c
+FAIL D L1 b_theta order, 200 to 400                                 1.526e+00 (bar 1.6e+00)
+1 failed
+### exit 1 : ./crucible_mhd_tests d
+### exit 0 : ./crucible_mhd_tests e
+### exit 0 : ./crucible_mhd_tests g
+### exit 0 : ./crucible_mhd_tests b2
+FAIL D2(b) minmod L1 b_theta order, 400 to 800 (in [1.4, 1.6])      1.711e+00 (bar 1.4e+00)
+1 failed
+### exit 1 : ./crucible_mhd_tests d2
+### exit 0 : ./crucible_mhd_tests h
+FAIL I largest b_theta over Omega c R t at 64                       3.666e+00 (bar 1.0e-02)
+FAIL I largest b_theta order, 32 to 64                              3.384e-03 (bar 1.8e+00)
+2 failed
+### exit 1 : ./crucible_mhd_tests i
+### exit 0 : ./crucible_mhd_tests a2
+FAIL I2 largest b_theta over S at 64                                1.729e-02 (bar 1.0e-02)
+1 failed
+### exit 1 : ./crucible_mhd_tests i2
+FAIL K upwind L1 psi order, 32 to 64                                1.094e+00 (bar 1.4e+00)
+FAIL K upwind magnetic energy kept at nr 64, |ratio - 1|            3.621e-01 (bar 5.0e-02)
+2 failed
+### exit 1 : ./crucible_mhd_tests k
+### exit 0 : ./crucible_mhd_tests fd
+FAIL K upwind L1 psi order, 32 to 64                                1.094e+00 (bar 1.4e+00)
+FAIL K upwind magnetic energy kept at nr 64, |ratio - 1|            3.621e-01 (bar 5.0e-02)
+2 failed
+### exit 1 : ./crucible_mhd_tests --upwind k
+### exit 0 : ./crucible_mhd_nozzle
+### exit 0 : ./crucible_mhd_pulse
+### exit 0 : ./crucible_beamed_core
+### exit 0 : ./crucible_energetic_tests --field
+### exit 0 : ./crucible_rl10_tier1 selftest
+GPU start 23:48:21 card 68 %, 2629 MiB
+  40488       01:16 timeout 900 ./crucible_gpu_bench_nofma c1 64 12 6e-3
+  40489       01:16 ./crucible_gpu_bench_nofma c1 64 12 6e-3
+GPU checks.sh exit 0 end 23:48:45
+build exit 0
+Table A: /home/greff/crucible_wf/table_a.bin
+G1 128x32: PASS (bound D(n) <= 1e-13 n at n = 1, 10, 100); cpu rejected 0, device rejected 0
+exit 0 (nofma )
+G2 128x32: PASS (bound D(n) <= 1e-13 n at n = 1, 10, 100); cpu rejected 0, device rejected 0
+exit 0 (nofma viscous)
+G2c 128x32: PASS (bound D(n) <= 1e-13 n at n = 1, 10, 100); cpu rejected 0, device rejected 0
+exit 0 (nofma cold)
+G3 128x32: PASS (bound D(n) <= 1e-13 n at n = 1, 10, 100); cpu rejected 0, device rejected 0
+exit 0 (nofma sst)
+G4 128x32: PASS (bound D(n) <= 1e-13 n at n = 1, 10, 100); cpu rejected 0, device rejected 0
+exit 0 (nofma wallfn)
+G5 table /home/greff/crucible_wf/table_a.bin: Table A built 2026-10-05 22:18 CDT by crucible_build_equilibrium_table from h2o2.yaml, Cantera 3.2.0; f 131 nodes (20 lean, 64 rich uniform, node at f_st 
+G5 128x32: PASS (bound D(n) <= 1e-13 n at n = 1, 10, 100); cells outside the table: device 0, cpu fallbacks 0
+exit 0 (nofma table)
+G1 128x32: PASS (bound D(n) <= 1e-13 n at n = 1, 10, 100); cpu rejected 0, device rejected 0
+exit 0 (fma )
+G2 128x32: PASS (bound D(n) <= 1e-13 n at n = 1, 10, 100); cpu rejected 0, device rejected 0
+exit 0 (fma viscous)
+G2c 128x32: PASS (bound D(n) <= 1e-13 n at n = 1, 10, 100); cpu rejected 0, device rejected 0
+exit 0 (fma cold)
+G3 128x32: PASS (bound D(n) <= 1e-13 n at n = 1, 10, 100); cpu rejected 0, device rejected 0
+exit 0 (fma sst)
+G4 128x32: PASS (bound D(n) <= 1e-13 n at n = 1, 10, 100); cpu rejected 0, device rejected 0
+exit 0 (fma wallfn)
+G5 table /home/greff/crucible_wf/table_a.bin: Table A built 2026-10-05 22:18 CDT by crucible_build_equilibrium_table from h2o2.yaml, Cantera 3.2.0; f 131 nodes (20 lean, 64 rich uniform, node at f_st 
+G5 128x32: PASS (bound D(n) <= 1e-13 n at n = 1, 10, 100); cells outside the table: device 0, cpu fallbacks 0
+exit 0 (fma table)
+pass2 done 23:48:45
+
