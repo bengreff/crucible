@@ -8,7 +8,8 @@
 //   3. At 200 K the lowest ranges join TM-4513's: |cp jump| / cp <= 1e-14, |h jump| <= 1e-12 of |h| plus 1e-9 J/kg,
 //      |s jump| <= 1e-12 of s, per species (H2, O2, H2O), taken between 200 K and the double below it.
 //   4. Below 200 K the inversion round-trips (|T - T0| <= 1e-9 T0) from 20 to 199.99 K for every composition,
-//      cv > 0 from 1 K, and the energy floor lies below e(20 K).
+//      cv > 0 from 1 K, and the energy floor lies below e(20 K). Added 29 November 2026 (LOW_T_THERMO.md (f)): the state
+//      that threw on backhouse (composition 30, T0 21.349925 K) inverts from its three guesses, to the same 1e-9.
 //   5. A shock tube of H2, O2 and H2O (Y 0.2, 0.3, 0.5), 10 bar 1,500 K | 1 bar 300 K, every state above 200 K:
 //      the run with the lowest ranges is bit for bit the run without them (state and partial densities after the
 //      same steps). The control, the right side at 120 K: the two runs differ (the check discriminates).
@@ -165,6 +166,14 @@ int main() {
       floorMargin = std::min(floorMargin, now.internalEnergy(20, y.data()) - now.energyFloor(y.data()));
     }
     check(worst <= 1e-9, "largest |T - T0| / T0", worst, 1e-9);
+    {
+      // The state that threw on backhouse before the adjacent-doubles stop (LOW_T_THERMO.md (f)): composition 30, i 3.
+      const auto& y = compositions[30];
+      const double t0 = 20 + (199.99 - 20) * 3 / 400.0, e = now.internalEnergy(t0, y.data());
+      double error = 0;
+      for (double g : {t0, 300.0, 20.0}) error = std::max(error, std::abs(now.temperature(e, y.data(), g) - t0) / t0);
+      check(error <= 1e-9, "composition 30 at 21.349925 K (threw on backhouse), |T-T0|/T0", error, 1e-9);
+    }
     check(leastCv > 0, "least cv from 1 to 200 K [J/(kg K)]", leastCv, 0);
     check(floorMargin > 0, "least e(20 K) - floor [J/kg]", floorMargin, 0);
   }

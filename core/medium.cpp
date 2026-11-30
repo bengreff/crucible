@@ -124,6 +124,10 @@ double Medium::temperature(double e,const double* y,double guess) const {
         if(std::abs(next-t)<=1e-13*t) return next;
         if(f>0) hi=t; else lo=t;
         if(!(next>lo && next<hi)) next=std::isfinite(hi)?0.5*(lo+hi):2*t;
+        // No double lies strictly inside the bracket, so bisection returned its end, which t already is: from here
+        // every iteration would repeat this one. The residual changes sign within one double of t, and the step
+        // test above cannot pass where one ulp of e over cv exceeds 1e-13 t (LOW_T_THERMO.md (f)).
+        if(next==t) return t;
         t=next;
     }
     throw std::runtime_error("Temperature iteration did not converge.");
