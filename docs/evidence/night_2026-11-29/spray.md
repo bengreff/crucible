@@ -87,3 +87,16 @@ only; every result is committed.
 3e43dfa is 5435908 on main (the Zeno fix and F5); 40e1a9a is 4bd93b4 (the exponential heating, F4 then, F6 now);
 8d8a199 is 6a4075a (the film floor); f4d2236 is 58a1503 on the branch (the implicit end state). Each was committed before
 its code was built: the build logs' times are later than the commit times.
+
+## spray2 (took over at 23:37 CST; the two rates() calls a parcel outside the sub-steps)
+
+- 23:40, read from the code (SPRAY_SPEED.md 10.1): applyLoads' and exchangeDt's rates() calls hold **no** value that
+  moveParcel already has bit for bit. applyLoads is at the gathered gas, every stage 1 at the loaded gas (every cell with
+  a moving parcel is loaded), and a new eddy or a flash can come between. exchangeDt is at the parcel's end state, which no
+  sub-step evaluates, and at the gas after Flow::exchange. So the pure reuse the brief asked for does not exist.
+- 23:40, registered instead (SPRAY_SPEED.md 10.2, commit 9eb3e55, before any build): exchangeDt from each parcel's last
+  stage-1 G and mdot, with check E1 (within 10% of the fresh bound at every step). Patch:
+  `spray_speed_2026-11-29/exchange_reuse.patch` (md5 760c2956). It changes the bound's value, so it does not land before
+  the tier 1 run-level check on main from a version-2 checkpoint (section 9's first item).
+- 23:43, on backhouse's RAM disk `/dev/shm/n29_spray2` (attached ssh, -j 4, at most 2 threads): A = HEAD's code, B = A plus
+  the patch; the spray tests, spray_transfer, spray_amr on both, tier 1's selftest on B.

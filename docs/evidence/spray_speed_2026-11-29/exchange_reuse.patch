@@ -1,0 +1,203 @@
+diff --git a/core/spray.cpp b/core/spray.cpp
+index c1a169b..e28b7c3 100644
+--- a/core/spray.cpp
++++ b/core/spray.cpp
+@@ -697,6 +697,7 @@ void Spray::moveParcel(std::size_t index, double dt, int worker) {
+   slot.wallImpulse = slot.wallLoss = slot.swirl = slot.flashed = slot.outMass = slot.outEnergy = slot.outMomentum = 0;
+   slot.alive = true;
+   slot.substeps = slot.wallHits = slot.flashes = slot.vaporised = slot.clamped = slot.finer = slot.coarser = 0;
++  slot.exchangeRates = {std::numeric_limits<double>::quiet_NaN(), std::numeric_limits<double>::quiet_NaN()};
+   Parcel& p = parcels_[index];
+   auto& work = work_[static_cast<std::size_t>(worker)];
+   const auto& mesh = finest();
+@@ -765,6 +766,7 @@ void Spray::moveParcel(std::size_t index, double dt, int worker) {
+     // Stage 1 and the sub-step's length.
+     const auto r1 = rates(p, gas, work);
+     if (r1.clamped) ++slot.clamped;
++    slot.exchangeRates = {r1.conductance, r1.mass};  // exchangeDt's, from the last sub-step (SPRAY_SPEED.md 10)
+     if (newEddy) {
+       const double slip = std::sqrt(sq(gas.uz - p.uz) + sq(gas.ur - p.ur) + sq(gas.ut - p.ut));
+       const auto c = static_cast<std::size_t>(cell) * 2;
+@@ -1036,6 +1038,7 @@ void Spray::moveParcel(std::size_t index, double dt, int worker) {
+             p.count *= ratio;
+             p.shed /= ratio;
+             p.d = w.rtLength;
++            slot.exchangeRates = {std::numeric_limits<double>::quiet_NaN(), std::numeric_limits<double>::quiet_NaN()};  // breakup changed the drop after its stage 1
+             m = p.dropMass(l.density);
+             p.rtTime = 0;
+           }
+@@ -1047,6 +1050,7 @@ void Spray::moveParcel(std::size_t index, double dt, int worker) {
+             p.shed += m - mNew;
+             m = mNew;
+             p.d = 2 * aNew;
++            slot.exchangeRates = {std::numeric_limits<double>::quiet_NaN(), std::numeric_limits<double>::quiet_NaN()};
+             if (p.count * p.shed >= breakup.shedFraction * p.injectedMass) {
+               Parcel child = p;
+               child.d = 2 * stable;
+@@ -1167,10 +1171,15 @@ void Spray::move(double dt, int phase) {
+   std::vector<char> deposited(levels_.size(), 0);
+   std::vector<Parcel> kept;
+   kept.reserve(parcels_.size());
++  // exchangeDt's pairs travel with the kept parcels; children have none (SPRAY_SPEED.md 10).
++  constexpr double none = std::numeric_limits<double>::quiet_NaN();
++  std::vector<std::array<double, 2>> keptRates;
++  keptRates.reserve(parcels_.size());
+   std::size_t next = 0;  // moved_ is in list order
+   for (std::size_t i = 0; i < parcels_.size(); ++i) {
+     if (next == moved_.size() || moved_[next] != i) {
+       kept.push_back(parcels_[i]);
++      keptRates.push_back(i < exchangeRates_.size() ? exchangeRates_[i] : std::array<double, 2>{none, none});
+       continue;
+     }
+     ++next;
+@@ -1205,14 +1214,17 @@ void Spray::move(double dt, int phase) {
+     if (s.alive) {
+       kept.push_back(parcels_[i]);
+       kept.back().phase = phase;
++      keptRates.push_back(s.exchangeRates);
+     }
+     for (const auto& c : s.children) {
+       kept.push_back(c);
+       kept.back().phase = phase;
++      keptRates.push_back({none, none});
+       ++ledger_.children;
+     }
+   }
+   parcels_.swap(kept);
++  exchangeRates_.swap(keptRates);
+   if (settings_.twoWay)
+     for (std::size_t l = 0; l < levels_.size(); ++l)
+       if (!amr_ || deposited[l]) levels_[l]->exchange(amounts_[l]);
+@@ -1279,6 +1291,7 @@ void Spray::afterStep(int level, double dt) {
+ void Spray::redo() {
+   if (!amr_ || snapshotStep_ != amr_->steps()) return;  // the failed attempt did not reach the spray
+   parcels_ = snapshot_.parcels;
++  exchangeRates_.clear();
+   ledger_ = snapshot_.ledger;
+   pending_ = snapshot_.pending;
+   injectorRandom_ = snapshot_.injectorRandom;
+@@ -1294,11 +1307,12 @@ double Spray::nextEvent(double time) const {
+   return out;
+ }
+ 
+-double Spray::exchangeDt(double fraction) const {
++double Spray::exchangeDt(double fraction, bool fresh) const {
+   if (parcels_.empty()) return std::numeric_limits<double>::infinity();
+   const auto& medium = flow_.medium();
+   const auto ns = medium.size();
+   const std::size_t n = parcels_.size(), threads = static_cast<std::size_t>(flow_.threads());
++  const bool reuse = settings_.reuseExchangeRates && !fresh;
+   // The gas of level l's cell q as it stands (its own temperature guess; the spray's cache is not touched).
+   auto gasOf = [&](std::size_t c, double* y) {
+     const int l = levelOf(c);
+@@ -1322,6 +1336,11 @@ double Spray::exchangeDt(double fraction) const {
+       const Parcel& p = parcels_[i];
+       cell[i] = locate(p.z, p.r);
+       if (cell[i] < 0) continue;
++      if (reuse && i < exchangeRates_.size() && !std::isnan(exchangeRates_[i][0])) {
++        conductance[i] = p.count * exchangeRates_[i][0];
++        vapour[i] = p.count * exchangeRates_[i][1];
++        continue;
++      }
+       Gas gas = gasOf(static_cast<std::size_t>(cell[i]), y);
+       gas.uz += p.eddyZ;
+       gas.ur += p.eddyR;
+@@ -1415,5 +1434,8 @@ template <class Self, class Io> void Spray::checkpoint(Self& self, Io& io) {
+   io.field(self.cellGas_);
+ }
+ void Spray::writeCheckpoint(CheckpointWriter& out) const { checkpoint(*this, out); }
+-void Spray::readCheckpoint(CheckpointReader& in) { checkpoint(*this, in); }
++void Spray::readCheckpoint(CheckpointReader& in) {
++  checkpoint(*this, in);
++  exchangeRates_.clear();
++}
+ }  // namespace crucible
+diff --git a/core/spray.hpp b/core/spray.hpp
+index d18bea5..48708be 100644
+--- a/core/spray.hpp
++++ b/core/spray.hpp
+@@ -99,6 +99,9 @@ class Spray {
+     // stiff and near its quasi-steady state (true), or always the sub-steps at that limit (false, the 5 November sub-step
+     // with the Zeno fix, kept for comparisons; SPRAY_SPEED.md 7).
+     bool implicitHeating{true};
++    // exchangeDt from each parcel's last stage-1 rates of the move just taken where it has them (true), or rates() at
++    // every parcel's state as it stands (false; SPRAY_SPEED.md 10).
++    bool reuseExchangeRates{true};
+     // false: one-way, the drop model alone in a fixed gas (tests): the exchange is booked in the ledger
+     // but not given to the gas, and the seen gas takes no implicit loads.
+     bool twoWay{true};
+@@ -147,8 +150,10 @@ class Spray {
+   // The base step's bound from the exchange (tier1_run_definition.md, registration B): `fraction` of the
+   // smallest owning cell's gas thermal relaxation time toward its drops, m c_v / sum N G, and vapour time,
+   // m / sum N mdot, from the parcels in it now; level l's cells count 2^l times. Infinity with no exchange.
+-  // Reads the levels' states only, so taking it changes nothing; a driver passes it as a step limit.
+-  [[nodiscard]] double exchangeDt(double fraction = 0.25) const;
++  // Reads the levels' states only, so taking it changes nothing; a driver passes it as a step limit. With
++  // reuseExchangeRates a parcel's G and mdot are those of its last sub-step's stage 1 where it has them (SPRAY_SPEED.md
++  // 10); fresh true takes rates() at every parcel as it stands.
++  [[nodiscard]] double exchangeDt(double fraction = 0.25, bool fresh = false) const;
+   // Every injector's parcel rate [1/s] from the next release, between steps (tier 1's parcel-rate check:
+   // the same liquid in more, lighter parcels).
+   void setParcelRate(double rate);
+@@ -215,6 +220,7 @@ class Spray {
+     bool alive{true};
+     long substeps{}, wallHits{}, flashes{}, vaporised{}, clamped{}, finer{}, coarser{};
+     double conductance{}, drag{}, surface{};  // implicit-coupling loads of the parcel (all its drops)
++    std::array<double, 2> exchangeRates{};  // its last stage 1's per-drop G and mdot (NaN: none)
+   };
+   struct Pending { double mass{}, energy{}, time{}; };  // delivered, not yet released
+   Flow& flow_;  // on AMR, the base level
+@@ -227,6 +233,9 @@ class Spray {
+   Settings settings_;
+   std::size_t oxygen_{};
+   std::vector<Parcel> parcels_;
++  // Per parcel, aligned with parcels_ (shorter after a release): the per-drop G and mdot of its last stage 1, NaN
++  // where it has none (exchangeDt; SPRAY_SPEED.md 10).
++  std::vector<std::array<double, 2>> exchangeRates_;
+   std::vector<Slot> slots_;
+   Ledger ledger_;
+   std::vector<Pending> pending_;  // per injector
+diff --git a/tests/spray_tests.cpp b/tests/spray_tests.cpp
+index 3a182a1..9d93ebf 100644
+--- a/tests/spray_tests.cpp
++++ b/tests/spray_tests.cpp
+@@ -514,6 +514,10 @@ struct Run {
+   double liquidMass{}, liquidEnergy{}, liquidMomentum{}, wall{};
+   double boundRatio = std::numeric_limits<double>::infinity();  // smallest exchange bound / dt (registration B)
+   long steps{};
++  // E1 (SPRAY_SPEED.md 10): the bound from the last stage-1 rates over the fresh one, its range, and the steps where it
++  // is smaller or differs.
++  double reuseLow = std::numeric_limits<double>::infinity(), reuseHigh = 0;
++  long reuseSmaller{}, reuseDiffer{}, reuseSteps{};
+ };
+ 
+ // turbulent: SST with S8(c)'s inflow (intensity 0.05, viscosity ratio 10) and the Spalart-Rumsey ambient
+@@ -561,7 +565,15 @@ Run chamberRun(thermo::ReactionSource& source, int threads, bool withSpray, doub
+   run.start = flow.measurements();
+   const auto t0 = std::chrono::steady_clock::now();
+   while (flow.time() < endTime) {
+-    const double bound = spray.exchangeDt();
++    const double bound = spray.exchangeDt(), fresh = spray.exchangeDt(0.25, true);
++    if (std::isfinite(fresh) || std::isfinite(bound)) {
++      const double ratio = bound / fresh;
++      run.reuseLow = std::min(run.reuseLow, std::isnan(ratio) ? 0.0 : ratio);
++      run.reuseHigh = std::max(run.reuseHigh, std::isnan(ratio) ? std::numeric_limits<double>::infinity() : ratio);
++      run.reuseSmaller += bound < fresh;
++      run.reuseDiffer += bound != fresh;
++      ++run.reuseSteps;
++    }
+     run.boundRatio = std::min(run.boundRatio, bound / reacting.step(endTime - flow.time()));
+     ++run.steps;
+   }
+@@ -642,6 +654,11 @@ void budgets(thermo::ReactionSource& source) {
+   const bool happened = l.parcelsInjected > 0 && l.exchangedMass > 0 && l.wallHits > 0 && l.outflowMass > 0;
+   closes(run, "(a)", "(b)");
+   check(run.boundRatio > 1, "B1: the exchange bound never binds (smallest bound / dt)", run.boundRatio, 1);
++  std::printf("  E1: reused / fresh exchange bound from %.9g to %.9g over %ld steps; smaller in %ld, different in %ld\n",
++              run.reuseLow, run.reuseHigh, run.reuseSteps, run.reuseSmaller, run.reuseDiffer);
++  check(run.reuseSteps > 0 && run.reuseLow >= 0.9 && run.reuseHigh <= 1.1,
++        "E1: exchangeDt from the last stage-1 rates within 10% of the fresh one (worst |ratio - 1|)",
++        std::max(1 - run.reuseLow, run.reuseHigh - 1), 0.1);
+   check(happened, "injection, evaporation, wall rebounds and parcels leaving all occurred", happened ? 0 : 1, 0.5);
+ 
+   std::printf("S4. Threads\n");
