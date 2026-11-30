@@ -325,3 +325,57 @@ Its passing branch (steps over the sample spacing) interpolates point values bet
 last call would lag by half a step there. `sample()` therefore keeps the step end's own rates when the implicit step
 may pass samples (`s.implicitDt > kSample`), bit for bit as before (pm (d)), and takes period means otherwise. The
 implicit worker takes its own period means from the composite's integrals, which hold every rate `sample()` reports.
+
+## For the worker taking tier 1's evaluation step (written 22:50 CST; you start on my branch at c89d187)
+
+**The state of what you build on.** Eight commits above main db76479 are NOT BUILT (no compiler has seen them): the
+period-mean port, the energy flows, L4c. After the all-clear I run `runfail/pa.sh` and fix what the compiler finds,
+so expect small corrections under you in `core/amr.cpp`, `core/flow.*`, `core/ledger.*`, `tests/rl10_tier1.cpp`.
+Rebase when the lead says they are merged.
+
+**Names you can code against** (all in `namespace crucible`).
+- `Measurements Amr::measurements() const`: the composite. Rates summed over the levels (`inletMassFlow`,
+  `outletMassFlow`, `inletMomentumFlux`, `outletMomentumFlux`, `wallAxialForce`, `bodyAxialForce`, `wallHeatFlow`,
+  `plateHeatFlow`, `inletEnergyFlow`, `outletEnergyFlow`), their `integrals`, and the composite's `mass`, `energy`,
+  `axialMomentum`, `time`, `dt`, `steps`. Every other field is zero: `supplyMassFlow`, `igniterEnergy`,
+  `injectorPressure`, `correctionEnergy` and the like are NOT filled. Take those from `amr.level(0).measurements()`
+  or sum them yourself.
+- `periodMean(now, previous)` works on two composites as on two single-level `Measurements`.
+- A single level is the same code path with `flow.measurements()`, so one function taking
+  (`const Measurements& mean`, the exit cells' owner) serves both.
+- `ledger::ofChamber(const Flow&, const Measurements& mean, double storage, bool atFace)` is single-level: it walks
+  `mesh.index(nz - 1, j)` of ONE Flow. For the composite you need each level's owned exit cells
+  (`amr.active(l)`, `amr.covered(l, q)`; the driver's `owned(l, q)` lambda in `tests/rl10_tier1.cpp` does this for
+  the face pressure) and each cell's own face area. `ofChamber` also takes the supplies from
+  `flow.definition().supplies`, which describe the gas supplies only: tier 1's LOX enters as parcels, not through a
+  `Supply`, so the available power must add the liquid's enthalpy flow (`Spray::ledger().injectedEnergy` and
+  `injectedMass`, as changes over the window) or the ledger will miss the oxidizer's power in.
+- Liquid leaving the exit: `Spray::ledger()` has `outflowMass`, `outflowEnergy`, `outflowMomentum` as running totals;
+  their changes over the window make one liquid element (mass flow, axial velocity = momentum / mass). Its enthalpy
+  split needs the liquid's enthalpy on the medium's zero (`LiquidOxygen` is loaded with
+  `medium.enthalpy(298.15, o2)` as its reference in the driver).
+- `ledger::Band`, `Contribution`, `Source::{Discretization, Settling, Model, Input, Closure}` are in
+  `core/ledger.hpp` as the ledger worker left them.
+- The judged window and its batches: `settle(series, dt, span)` and `runCheck` in the driver; `Settle` holds `mean`,
+  `se`, `halves`, `tau`, `batch`. The settling contribution to a band is that SE (the rule in
+  `tier1_run_definition.md`, *Settled*), not a new estimator.
+
+**What `sample()` returns now.** Explicit runs and implicit runs that land on every sample: the mean since the last
+call (10 us) for mdot, the gas's part of F_vac, q_wall, q_face. Implicit runs that may pass samples
+(`s.implicitDt > kSample`): the step end's own rates, as before; the implicit worker replaces those with means
+from interpolated integrals. The spray's part of F_vac (`ledger().injectionThrust + wallThrust`) is still the last
+step's in every mode. p0, the face pressure and c*'s numerator are point values.
+
+**Transport below 60 K** is a model (the polynomials held at the floor), only for fits made from a stated minimum.
+e1, e1h and i10k are not references for any binary after f2296f5.
+
+**Backhouse, things that cost me time tonight.**
+- The shell wrapper on the Mac refuses many compound commands and some heredocs with "too complex", and prints that
+  as the FIRST result of a batch: read every result. Two of my edits silently did not happen that way. Write
+  scripts and Python edits to a file in the scratchpad and run the file.
+- `ssh backhouse "wsl ... "` goes through cmd.exe: pipe a script (`bash -s < file`), never inline quotes or pipes.
+- A job launched with `setsid nohup ... &` dies if the ssh session ends in the same second: `sleep 3` after it.
+- Files sent with `git archive | tar -x` carry the commit's time, files sent with `tar` carry the Mac's file time:
+  either can be older than the objects, and make then rebuilds nothing. `touch` what you send.
+- The Mac's clock and my sense of elapsed time disagreed by a factor of several all night: run `date`.
+- Table A: `/home/greff/crucible_wf/table_a.bin` (md5 75b15a1c, the lead's note). Table B: `/home/greff/crucible_p0/rl10_s.bin`.
