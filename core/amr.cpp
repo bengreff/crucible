@@ -629,6 +629,29 @@ Amr::Budget Amr::budget() const {
     }
     return c;
 }
+Measurements Amr::measurements() const {
+    Measurements c;
+    const Budget b=content();
+    c.time=time_;c.dt=level(0).dt_;c.steps=steps_;c.rejectedSteps=rejected_;
+    c.mass=b.mass;c.energy=b.energy;c.axialMomentum=b.momentum;
+    for(const auto& v:levels_) {
+        const Measurements m=v.flow->measurements();
+        c.inletMassFlow+=m.inletMassFlow;c.outletMassFlow+=m.outletMassFlow;
+        c.inletMomentumFlux+=m.inletMomentumFlux;c.outletMomentumFlux+=m.outletMomentumFlux;
+        c.wallAxialForce+=m.wallAxialForce;c.bodyAxialForce+=m.bodyAxialForce;
+        c.wallHeatFlow+=m.wallHeatFlow;c.plateHeatFlow+=m.plateHeatFlow;
+        auto& i=c.integrals;const auto& j=m.integrals;
+        i.inletMass+=j.inletMass;i.outletMass+=j.outletMass;i.inletMomentum+=j.inletMomentum;i.outletMomentum+=j.outletMomentum;
+        i.wallAxial+=j.wallAxial;i.bodyAxial+=j.bodyAxial;i.wallHeat+=j.wallHeat;i.plateHeat+=j.plateHeat;
+        // The ambient force is the whole exit's on every level: the base's, once.
+        if(&v==&levels_.front()) c.ambientAxialForce=m.ambientAxialForce;
+    }
+    if(c.steps>0) {
+        c.exitPlaneThrust=c.outletMomentumFlux-c.ambientAxialForce;
+        c.deviceThrust=c.inletMomentumFlux+c.wallAxialForce+c.bodyAxialForce-c.ambientAxialForce;
+    }
+    return c;
+}
 double Amr::step(double maxDt) {
     if(!(maxDt>0)) throw std::invalid_argument("Step interval must be positive.");
     // Level l's tags read its active cells, so the initial levels take one pass per level to reach the top.

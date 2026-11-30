@@ -229,6 +229,12 @@ and is not compiled or run until then.
 - With the implicit step every step ends on a sample, so its series does not change (derived from the driver's loop).
   The explicit series changes: its mdot, F_vac, q_wall and q_face become period means.
 
+**Written at about 22:36 CST, NOT BUILT, NOT RUN** (no compiler has seen it; backhouse closed at 22:45 and nothing
+may be built on the Mac): `Amr::measurements()` in `core/amr.hpp` and `core/amr.cpp`; tier 1's `sample`, its
+checkpoint fields and P2's line at the end of the run in `tests/rl10_tier1.cpp`. `tests/amr_c4.cpp` is not ported
+(a study driver, not a ctest; its `sample` would take the same `periodMean` of `Amr::measurements()`). First thing
+after the all-clear: build `crucible_amr_subcycling_tests` and `crucible_rl10_tier1`, run `pm`, the selftest and P2.
+
 **Checks, pre-registered** (written 29 November at about 22:35 CST, before `Amr::measurements` was written).
 - **pm** in `tests/amr_subcycling_tests.cpp` (`crucible_amr_subcycling_tests pm` runs it alone): 1(a)'s chamber on
   the base plus two levels with both supplies opening from 0, 20 periods of 4.3 base steps. (a) the period means

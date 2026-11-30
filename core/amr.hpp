@@ -108,6 +108,13 @@ public:
         double massResidual{}, energyResidual{}, momentumResidual{}, momentumGross{}, igniterEnergy{};
     };
     [[nodiscard]] Budget budget() const;
+    // The composite's Measurements, for a history (docs/evidence/PERIOD_MEAN.md): the levels' booked boundary rates
+    // (mass flows, momentum fluxes, axial forces, wall and plate heat) and their time integrals, summed in level
+    // order (each boundary face is booked by the one level that owns its cell), with the composite's mass, energy
+    // and axial momentum (the base's content), the base step's time, dt and counts, and the thrusts from the sums
+    // and the base's ambient force. periodMean of two of them gives the rates over a sample period. The other
+    // fields of Measurements belong to one mesh and are left at zero.
+    [[nodiscard]] Measurements measurements() const;
     // A restart checkpoint (core/checkpoint.hpp, docs/evidence/RESTART.md): every level's Flow with its active
     // cells, the clock, the counts and the budget's reference. Read into an Amr built from the same base
     // Definition and levels, with the same tags set, before its next step.
