@@ -37,6 +37,30 @@ Ledger evaluate(const Inputs& inputs);
 // The lines as fractions of the available power, one per row, for a log.
 std::string table(const Ledger& ledger);
 
+// Uncertainty by source (LEDGER.md, section 5). The classes are the same in every regime.
+enum class Source { Discretization, Settling, Model, Input, Closure };
+// One source's bracket: the quantity's signed deviations from its central value at the bracket's two ends.
+struct Contribution {
+    Source source{Source::Model};
+    std::string name;
+    double first{}, second{};
+    [[nodiscard]] double fall() const;  // the larger fall of the two ends, never negative
+    [[nodiscard]] double rise() const;  // the larger rise, never negative
+};
+// The judged band: the central value less the sum of the falls and plus the sum of the rises (an envelope of
+// one-at-a-time intervals, as docs/validation/RL10A33A_PROTOCOL.md); the quadrature sums are carried beside it.
+struct Band {
+    double central{};
+    std::vector<Contribution> contributions;
+    [[nodiscard]] double lower() const;
+    [[nodiscard]] double upper() const;
+    [[nodiscard]] double quadratureBelow() const;
+    [[nodiscard]] double quadratureAbove() const;
+    // One class's subtotal of falls (below) or rises.
+    [[nodiscard]] double below(Source source) const;
+    [[nodiscard]] double above(Source source) const;
+};
+
 // H/O gas. The lowest-enthalpy composition the mass fractions y can form at T = 0 as a gas: every O in H2O while
 // H lasts, then O2; the left-over H as H2. Species made of anything but H and O keep their mass fraction. The
 // medium must hold H2, O2 and H2O by those names when y holds both elements.

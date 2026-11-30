@@ -113,4 +113,6 @@ Written on 29 November 2026 before `core/ledger.*` and `tests/ledger_tests.cpp` 
 | L3 pressure credit fraction, error against 0.106090055070 | 1.7e-16 | 1e-12 |
 | L3 residual fraction | 9.5e-17 | 1e-12 |
 
-L4 is not run yet.
+**L5: PASS** (same machine and binary; measured). The six values (lower edge 92.5, upper edge 107.5, the two quadrature sums, the model class's two subtotals) all match to 0 in the last place printed, against 1e-12.
+
+L4: the 64x12 run to 8 ms was launched on backhouse at 21:57 CST (`runs/c1`, done-file `done`); its result is entered below when it ends.

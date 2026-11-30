@@ -64,6 +64,23 @@ std::string table(const Ledger& l) {
     return out;
 }
 
+double Contribution::fall() const { return std::fmax(0.0,std::fmax(-first,-second)); }
+double Contribution::rise() const { return std::fmax(0.0,std::fmax(first,second)); }
+double Band::lower() const { double sum=0;for(const auto& c:contributions) sum+=c.fall();return central-sum; }
+double Band::upper() const { double sum=0;for(const auto& c:contributions) sum+=c.rise();return central+sum; }
+double Band::quadratureBelow() const { double sum=0;for(const auto& c:contributions) sum+=c.fall()*c.fall();return std::sqrt(sum); }
+double Band::quadratureAbove() const { double sum=0;for(const auto& c:contributions) sum+=c.rise()*c.rise();return std::sqrt(sum); }
+double Band::below(Source source) const {
+    double sum=0;
+    for(const auto& c:contributions) if(c.source==source) sum+=c.fall();
+    return sum;
+}
+double Band::above(Source source) const {
+    double sum=0;
+    for(const auto& c:contributions) if(c.source==source) sum+=c.rise();
+    return sum;
+}
+
 double zeroEnthalpy(const Medium& medium,const double* y) {
     // e = h - R T, so the two share their limit as T -> 0.
     return medium.energyFloor(y);

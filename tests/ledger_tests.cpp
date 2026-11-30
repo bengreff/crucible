@@ -125,12 +125,30 @@ void idealNozzle() {
           std::fabs(l.pressureCredit/l.availablePower-credit),1e-12);
     check(std::fabs(l.residual/l.availablePower)<=1e-12,"L3 residual fraction",std::fabs(l.residual/l.availablePower),1e-12);
 }
+
+// L5: the band rule on a hand example.
+void bandRule() {
+    ledger::Band band;
+    band.central=100;
+    band.contributions={{ledger::Source::Discretization,"mesh",-2,3},{ledger::Source::Model,"a",1,4},
+                        {ledger::Source::Model,"b",-5,-1},{ledger::Source::Settling,"scatter",-0.5,0.5}};
+    auto near=[](const char* name,double value,double expected) {
+        check(std::fabs(value-expected)<=1e-12,name,std::fabs(value-expected),1e-12);
+    };
+    near("L5 lower edge",band.lower(),92.5);
+    near("L5 upper edge",band.upper(),107.5);
+    near("L5 quadrature below",band.quadratureBelow(),std::sqrt(4+25+0.25));
+    near("L5 quadrature above",band.quadratureAbove(),std::sqrt(9+16+0.25));
+    near("L5 model subtotal below",band.below(ledger::Source::Model),5);
+    near("L5 model subtotal above",band.above(ledger::Source::Model),4);
+}
 } // namespace
 
 int main() {
     identity();
     coneFlow();
     idealNozzle();
+    bandRule();
     std::printf("%d failed\n",failures);
     return failures?1:0;
 }
