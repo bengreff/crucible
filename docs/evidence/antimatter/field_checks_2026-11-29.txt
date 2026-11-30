@@ -1,4 +1,4 @@
-crucible_energetic_tests (field part), backhouse RAM disk /dev/shm/n29_antimatter, gcc 13 Release, 0 warnings, 29 November 2026 22:41 CST
+crucible_energetic_tests (field part), backhouse RAM disk /dev/shm/n29_antimatter, gcc 13 Release, 0 warnings, 29 November 2026 about 22:21 CST
 PASS C0 K(0.5)                                                      2.220e-16 (bar 1.0e-14)
 PASS C0 E(0.5)                                                      2.220e-16 (bar 1.0e-14)
 PASS C0 Legendre's relation, worst of 200 m                         1.776e-15 (bar 1.0e-13)

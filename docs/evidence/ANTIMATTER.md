@@ -39,7 +39,7 @@ SI throughout. c = 299,792,458 m/s; e = 1.602176634e-19 C; mu_0 = 1.25663706212e
 
 ## 4. Checks, pre-registered
 
-Written on 29 November 2026 at 22:20 CST, before core/coil.*, core/energetic.* or tests/energetic_tests.cpp exist. Binary: `crucible_energetic_tests` (ctest `energetic_verification`). The ledger's own check L6 is in LEDGER.md section 6.
+Written on 29 November 2026 before 22:18 CST (the commit time; first written here as 22:20 by mistake), before core/coil.*, core/energetic.* or tests/energetic_tests.cpp exist. Binary: `crucible_energetic_tests` (ctest `energetic_verification`). The ledger's own check L6 is in LEDGER.md section 6.
 
 **The field (core/coil).**
 - **C0, the elliptic integrals.** K(0.5) = 1.8540746773013719 and E(0.5) = 1.3506438810476755 within 1e-14; Legendre's relation E(m) K(1-m) + E(1-m) K(m) - K(m) K(1-m) = pi/2 within 1e-13 at 200 random m in [1e-6, 1 - 1e-6].
@@ -70,7 +70,7 @@ The band follows LEDGER.md section 5: discretization (Omega dt halved; the parti
 
 ## 6. Results
 
-**C0 to C5: PASS** (29 November 2026, 22:41 CST, backhouse, gcc 13 Release, 0 warnings, tree on the RAM disk /dev/shm/n29_antimatter; all measured; output in antimatter/field_checks_2026-11-29.txt).
+**C0 to C5: PASS** (29 November 2026, about 22:21 CST, backhouse, gcc 13 Release, 0 warnings, tree on the RAM disk /dev/shm/n29_antimatter; all measured; output in antimatter/field_checks_2026-11-29.txt).
 
 | Check | Measured | Bar |
 |---|---|---|
