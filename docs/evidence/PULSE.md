@@ -57,3 +57,22 @@ E_pulse = E_th + E_dir + E_ion: the supplied pulse's energy above its dead state
 - **U3, the identities on accumulated pulses.** 1,000 random pulses of 1 to 50 steps, each step a random set as in L1 with random dt and random coil power of either sign: kinetic energy = momentum energy + non-uniform + transverse, and jet = momentum energy + credit, each within 1e-12 of the scale; non-uniform and transverse never below -1e-12 of the kinetic energy; the residual equals E less the lines within 1e-12; the coil's two lines are each never negative, and E = E_pulse + in - out exactly.
 - **U4, the refactor changes nothing.** `crucible_ledger_tests` prints L1 to L6's lines exactly as before the split of `evaluate` into sums and lines (diff against the 22:33 output).
 - **U5, the supplied pulse on a mesh.** (Amended at 22:51 CST, before any code: the default `Definition` is the cosine nozzle, whose ring boundaries are not symmetric about z0, so U5 uses its straight duct, `Case::UniformDuct`, radius 0.035 m.) The `Definition` mesh of `Case::UniformDuct` (0.6 m, radius 0.035 m, 160 x 24), a synthetic pulse of M = 1e-6 kg, a = 0.01 m at z0 = 0.3 m, E_th = 10 J, E_dir = 30 J, E_ion = 5 J, background 1e-6 kg/m^3 at 1 Pa. Pass: the mesh's pulse mass equals M within 1e-12 relative; its directed kinetic energy equals E_dir and its internal energy above the background's equals E_th, each within 1e-12 relative; the axial momentum within 1e-10 of M U (the sphere is symmetric about z0, which lies on a column boundary at 0.3 m); U within 5% of sqrt(10 E_dir / (3 M)) (the mesh resolves the radius with about 2.7 columns and about 10 rings, so the discrete sphere differs from the continuous one; the 5% is guessed).
+
+## 7. Results (measured on backhouse after the disk repair, 22:58 CST)
+
+Built with 0 warnings and run on one thread; output in docs/evidence/antimatter/run_2026-11-29_2258.txt. **U1 to U5: all PASS.**
+
+| Check | Measured | Bar |
+|---|---|---|
+| U1 top-hat: every line against the steady line times T; eta | 8.9e-16; 2.0e-15 | 1e-12 |
+| U2 impulse 7,000 N s; non-uniform 1.333333e6 J; eta 0.859649122807 | 0; 4.1e-14; 6.7e-15 | 1e-12 |
+| U3 kinetic identity, jet identity, residual | 6.6e-17, 4.6e-17, 0 | 1e-12 |
+| U3 lowest non-uniform, lowest transverse | -1.3e-16, 0 | -1e-12 |
+| U3 coil lines never negative; E = E_pulse + in - out exactly | yes, yes | exact |
+| U4 L1 to L6 lines after the split of evaluate | identical, digit for digit | identical |
+| U5 pulse mass, directed energy, thermal energy | 2.2e-16, 4.4e-16, 0 | 1e-12 |
+| U5 axial momentum, of M U | 5.1e-17 | 1e-10 |
+| U5 U 10,114.5 m/s against the continuous sphere's 10,000 m/s | 1.1e-2 | 5e-2 |
+| U5 tracer: fractions sum to 1; pulse species' mass against M | 0; 2.2e-16 | 1e-15; 1e-12 |
+
+U5's background (1e-6 kg/m^3 at 1 Pa over the duct) holds 2.30e-9 kg and 5.77e-3 J (measured), 0.23% of the pulse's mass and 0.06% of its thermal energy: small, and reported, as section 3 requires. Not yet done: the pulse run through core/mhd (the mhd worker's step, with the interface of section 5 as amended).

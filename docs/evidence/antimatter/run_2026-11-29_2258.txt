@@ -1,0 +1,53 @@
+backhouse after the disk repair, RAM disk /dev/shm/n29_antimatter, gcc 13 Release, 0 warnings in all three targets, one thread, one run at a time.
+Built 22:58:28 to 22:58:30 CST; crucible_ledger_tests 22:58:30; crucible_energetic_tests 22:58:30 to 22:58:57; crucible_beamed_core 22:58:57 to 23:00:06.
+Source: the branch at a1c958b plus the driver's struct renamed Case -> NozzleCase (it now met crucible::Case through ledger.hpp's include of flow.hpp).
+
+Unchanged lines (compared by eye, digit for digit, with the earlier files):
+- crucible_ledger_tests: L1, L2, L3 and L5 identical to ledger_before_2026-11-29.txt; L6a to L6e identical to particle_checks_2026-11-29.txt's second run.
+- crucible_energetic_tests: C0 to C5, P1 to P7d identical to field_checks_2026-11-29.txt and particle_checks_2026-11-29.txt (P4 and P7a still FAIL, P4b passes).
+- crucible_beamed_core: the table, the central ledger and the band identical to beamed_core_2026-11-29.txt.
+- "2 failed" (L6a) and "3 failed" (P4 twice, P7a), as before.
+
+New lines, crucible_ledger_tests:
+PASS U1 top-hat: every line against the steady line times T     8.882e-16 (bar 1.0e-12)
+PASS U1 top-hat: eta against the steady eta                     1.998e-15 (bar 1.0e-12)
+U2 impulse 7.000000000e+03 N s, non-uniform 1.333333333e+06 J, eta 0.859649122807 (closed form 0.859649122807)
+PASS U2 impulse against m1 u1 + m2 u2                           0.000e+00 (bar 1.0e-12)
+PASS U2 non-uniform against m1 m2 (u1 - u2)^2 / (2 m)           4.063e-14 (bar 1.0e-12)
+PASS U2 eta against I^2 / (2 m E)                               6.661e-15 (bar 1.0e-12)
+PASS U3 kinetic = momentum + non-uniform + transverse           6.585e-17 (bar 1.0e-12)
+PASS U3 jet = momentum + pressure credit                        4.598e-17 (bar 1.0e-12)
+PASS U3 residual closes the lines                               0.000e+00 (bar 1.0e-12)
+PASS U3 non-uniform never negative (lowest, of kinetic)         -1.270e-16 (bar -1.0e-12)
+PASS U3 transverse never negative (lowest, of kinetic)          0.000e+00 (bar -1.0e-12)
+PASS U3 coil lines never negative; E = E_pulse + in - out exactly 0.000e+00 (bar 0.0e+00)
+U5 U 10114.518124 m/s (continuous sphere 10000.000000); background mass 2.304901e-09 kg, energy 5.772677e-03 J
+PASS U5 the mesh's pulse mass against M                         2.220e-16 (bar 1.0e-12)
+PASS U5 directed kinetic energy against E_dir                   4.441e-16 (bar 1.0e-12)
+PASS U5 internal energy above the background against E_th       0.000e+00 (bar 1.0e-12)
+PASS U5 axial momentum, of M U                                  5.058e-17 (bar 1.0e-10)
+PASS U5 U against sqrt(10 E_dir / (3 M))                        1.145e-02 (bar 5.0e-02)
+PASS U5 tracer: the two mass fractions sum to 1 in every cell   0.000e+00 (bar 1.0e-15)
+PASS U5 tracer: the pulse species' mass against M               2.220e-16 (bar 1.0e-12)
+
+New lines, crucible_energetic_tests:
+C6 on-axis B_z at z = -0.5, 0, 3.8, 4.5 m: 13.1434 11.9944 0.0191 -1.0464 T
+PASS C6 largest on-axis deviation over [0.2, 3.6] m, of 12 T        6.754e-04 (bar 2.0e-02)
+PASS C6 the normal equations' residual                              1.806e-16 (bar 1.0e-08)
+P7e naive tally sum equals the tally's own; its distance from the compensated sum 2.518e-13
+PASS P7e compensated sums by the two formulas agree                 0.000e+00 (bar 1.0e-14)
+PASS P7e the naive sum's drift is at least half of P7a's 2.5e-13    2.518e-13 (bar 1.3e-13)
+PASS D3 a Flow attached, stopping off: the tallies bit for bit      0.000e+00 (bar 0.0e+00)
+D: pi+ at beta 0.5, kinetic 21.5916 MeV, Bethe loss 49.2584 MeV/m at rho 100 kg/m^3
+D1 deposited 3.459358e+02 J, stopped 100000000000000, coarse steps 14000
+PASS D1 the Flow's exchanged energy against the deposited           1.799e-14 (bar 1.0e-12)
+PASS D1 the Flow's exchanged axial momentum against the deposited   2.416e-13 (bar 1.0e-12)
+PASS D1 the gas's energy rise against the deposited                 4.463e-14 (bar 1.0e-12)
+PASS D1 the population's energy identity with deposition            3.894e-14 (bar 1.0e-12)
+D2 stopped after 0.250652 m; CSDA range 0.250204 m
+PASS D2 the path to stopping against the CSDA range                 1.790e-03 (bar 1.0e-02)
+
+New lines, crucible_beamed_core:
+B1 central, idealized field, 4,000 eta_n 0.19889 +- 0.01160  thrust ratio 0.22241  eta 0.06717  axial fraction 0.20675  left by back 0.5002 exit 0.4998 side 0.0000, absorbed 0.0000
+B1 central, fitted coils, 4,000    eta_n 0.19881 +- 0.01160  thrust ratio 0.22228  eta 0.06710  axial fraction 0.20665  left by back 0.5002 exit 0.4998 side 0.0000, absorbed 0.0000
+B1 eta_n, fitted coils minus idealized on the same draws: -0.00008

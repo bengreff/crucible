@@ -171,3 +171,5 @@ The cause is the one named when the bars were guessed: the elements are cell val
 | L6d L1 to L3 and L5 lines against those before the extension | identical (diff of the 23 lines) | identical |
 
 L6a's failure is in its premise, not the arithmetic. In L1's random sets the thrust per mass flow F / mdot is set by the random pressure forces (up to 1e4 N on elements of 1e-3 kg/s), and the run measured (u_F / c)^2 up to 3.3e-6, so the jet line's relativistic correction is real and of that order, not (5 km/s / c)^2. L6e was registered after that failure and before it was run; it removes the pressure forces and passes with 6.0e-11.
+
+**The split of `evaluate` into `sums` and `fromSums`** (29 November, for the pulse ledger, docs/evidence/PULSE.md; measured on backhouse at 22:58 CST): L1 to L6 print the same digits as before the split (PULSE.md check U4), and the pulse ledger's U1 to U5 pass. The pulse ledger is this ledger's time integral: the same element sums, added over the steps, and the same lines formed from them.

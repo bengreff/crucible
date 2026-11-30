@@ -182,3 +182,25 @@ The lead's next items (22:38): the corrections section 6 names, with amended che
 Section 7's prediction uses the idealized field the brief describes (no fringe). Real coils cannot make that field: B_z cannot jump to zero at the ends. To see how much the idealization matters, the same case runs in the field of real loops fitted to the same axial profile. This comes after the prediction and does not change its band; it is reported beside it.
 - **C6, the fit.** `Coils::fitAxial`: 48 loops of radius 1.6 m (just outside the 1.5 m bore) at equal spacing from z = -1.2 m to 4.0 m; their currents by least squares, with a Tikhonov weight of 1e-6 times the normal matrix's largest diagonal, to b(z) = 12 (1 - z / 3.8) T at 191 points on the axis in [0, 3.8] m. Pass: the largest on-axis deviation over [0.2, 3.6] m at most 2% of 12 T; the solved currents satisfy the normal equations within 1e-8 relative. The on-axis field at z = -0.5, 0, 3.8 and 4.5 m is printed (the fringes).
 - **B1, the central entry in the fitted field** (a measurement, no bar): z_a = 0, the faces as the central entry (0 <= z <= 3.8 m, r <= 1.5 m, all open), the fringe fields included inside the control volume, decay on. Amended at 22:46 CST, before any of it was built or run: the fitted field evaluates 48 loops per step, so B1 takes 4,000 draws, run in both fields on the same draws, and prints the paired difference.
+
+## 10. Results of sections 8 and 9 (measured on backhouse after the disk repair, 22:58 to 23:00 CST)
+
+All built with 0 warnings and run one at a time on one thread; output in antimatter/run_2026-11-29_2258.txt. Every earlier line printed identically (C0 to C5, P1 to P7, L1 to L6, and the beamed-core table, central ledger and band), so neither the deposition code nor the ledger's split into sums and lines moved a digit.
+
+| Check | Measured | Bar | |
+|---|---|---|---|
+| P7e compensated sums by the two formulas | 0 | 1e-14 | PASS |
+| P7e the naive tally sum's drift from its compensated sum | 2.52e-13 | at least 1.26e-13 | PASS |
+| D1 Flow's exchanged energy, axial momentum against the deposited | 1.8e-14, 2.4e-13 | 1e-12 | PASS |
+| D1 the gas's energy rise against the deposited (345.9 J) | 4.5e-14 | 1e-12 | PASS |
+| D1 the population's energy identity with deposition | 3.9e-14 | 1e-12 | PASS |
+| D2 path to stopping 0.250652 m against the CSDA range 0.250204 m | 1.8e-3 | 1e-2 | PASS |
+| D3 a Flow attached, stopping off: tallies bit for bit | identical | identical | PASS |
+| C6 the fit's largest on-axis deviation over [0.2, 3.6] m, of 12 T | 6.8e-4 | 2e-2 | PASS |
+| C6 the normal equations' residual | 1.8e-16 | 1e-8 | PASS |
+
+P7a's failure is therefore explained, as P7e set out to show. Both formulas give the same compensated sum to the last bit, and the tally's naive sum of 10,000 equal terms is the one that drifts, by 2.5e-13. P7a stays FAIL as registered; its bar should have been the naive sum's bound, N eps.
+
+D1's 1,000 pions (21.59 MeV, Bethe loss 49.26 MeV/m at 100 kg/m^3, declared air Z/A and I) all stopped inside the duct, and 14,000 of their steps lost more than 5% of their kinetic energy (the last steps before stopping, where the loss rate rises as 1 / beta^2). The Bethe values themselves are not yet checked against PDG's tables (section 8).
+
+**B1 (a measurement, no bar).** The fitted coils reproduce the profile to 6.8e-4 of 12 T over [0.2, 3.6] m. Outside it they have fringes: 11.99 T at z = 0, 13.14 T at z = -0.5 m behind the annihilation point (the fit's free region rises behind the peak), 0.019 T at the exit and -1.05 T at 4.5 m beyond it. On the same 4,000 draws, eta_n is 0.19881 in the fitted field against 0.19889 in the idealized one, a difference of -0.00008. Read with care: the central entry's control volume starts at z = 0 with the back face open, so a pion crossing z = 0 backward is booked as escaped before it can meet the field behind. B1 therefore tests the field's shape and fringe inside the nozzle and at the exit, and finds them negligible, but not a mirror behind the annihilation point. That would need the control volume extended behind z = 0, which is a change of the declared case, not of the field.

@@ -18,7 +18,7 @@ using energetic::Particle;
 using energetic::Population;
 
 namespace {
-struct Case {
+struct NozzleCase {
     double length{3.8}, radius{1.5}, peak{12}, exitField{0}, birth{0};  // m, m, T, T, z of the annihilation point
     bool backOpen{true}, sideOpen{true}, decay{true};
     bool fittedCoils{false};  // the field of loops fitted to the profile (ANTIMATTER.md, section 9) in place of the idealized one
@@ -29,7 +29,7 @@ struct Case {
 };
 struct Result { double etaN{}, sigma{}, thrustRatio{}, eta{}, axialFraction{}, back{}, exit{}, side{}, absorbed{}; ledger::Ledger l; };
 
-Result run(const Case& c) {
+Result run(const NozzleCase& c) {
     std::unique_ptr<field::Field> owned;
     if(c.fittedCoils) {
         auto target=[&](double z) { return c.peak+(c.exitField-c.peak)*z/c.length; };
@@ -87,11 +87,11 @@ void print(const char* label,const Result& r) {
 
 int main() {
     std::printf("Beamed-core case: idealized linear field B0 (1 - z / L) for 0 <= z <= L, r <= R, zero outside; pi+ isotropic at z_a\n");
-    const Case central;
+    const NozzleCase central;
     std::printf("Table (decay on, beta 0.81, Omega dt 0.05 at the peak, %d pions):\n",central.count);
     for(bool backOpen:{true,false}) {
         for(double fraction:{0.0,0.25,0.5,0.75}) {
-            Case c=central;
+            NozzleCase c=central;
             c.backOpen=backOpen;
             c.birth=fraction*c.length;
             char label[64];
@@ -104,8 +104,8 @@ int main() {
     print("central",mid);
     ledger::Band band;
     band.central=mid.etaN;
-    auto deviation=[&](Case c) { return run(c).etaN-mid.etaN; };
-    Case c;
+    auto deviation=[&](NozzleCase c) { return run(c).etaN-mid.etaN; };
+    NozzleCase c;
     c=central;c.omegaDt=0.025;const double fine=deviation(c);
     c=central;c.omegaDt=0.1;const double coarse=deviation(c);
     band.contributions.push_back({ledger::Source::Discretization,"step (Omega dt 0.025, 0.1)",fine,coarse});
