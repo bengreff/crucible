@@ -363,7 +363,9 @@ Both match the derived numbers exactly (gpu_port/g8_before_2026-11-29.txt, gpu_p
 
 **The correctness bar (a): PASS.** gpu/checks.sh on the changed tree: G1 to G5 PASS on both builds, and every printed D(n) line is identical to the record: G1, G2, G2c, G3 and G4 to gpu_port/checks_2026-11-29.txt, G5 to gpu_port/g5_october_table_2026-11-29.txt (the record's own G5 ran on tonight's rebuilt table, so its lines differ, as expected). Output: gpu_port/checks_g8_2026-11-29.txt. The build has the same one warning as before (device_solver.cu line 249, an unreachable loop).
 
-**The correctness bar (b), G6b on the FMA-off build:** running at 23:47.
+**The correctness bar (b), G6b on the FMA-off build: PASS** (23:47 to 23:54, gpu_port/g6b_g8_2026-11-29.txt). Every line it prints is identical to gpu_port/g6b_2026-11-29.txt, wall times aside: the twelve progress lines, the drift, the final means, the worst differences, G6b PASS (mass 2.363e-15, energy 4.274e-14), G6 and G6 amended FAIL as before, both ledgers, G7 PASS. So the device's budget sums equal the host's bit for bit over 102,227 steps. One line is new, the count over the whole run: 4 device-to-host copies, 4 synchronisations, 0 pageable, 0 host-to-device, 0 host loops per step (408,908 of each over 102,227 steps), and 9,006 pageable downloads for the 3,002 samples' measurements. The integrate worker's checks shared the card from 23:48:21 to 23:48:45; that cannot change a count or a bit.
+
+**G8: PASS** (the count, and both bars).
 
 ## Check G8b: the first stage's status read with the second's (pre-registered before its code was written or run)
 
