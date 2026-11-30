@@ -216,3 +216,19 @@ Built at 22:05 on the old disk. A and B differ in `core/spray.cpp` alone; both c
 - Reported: the 21.19 ms row, A against B, differs at about 1e-9 relative (p0 667,816.47606 against 667,816.47651 Pa;
   liquid 6.0597762e-3 against 6.0597761e-3 kg). So some retake below a quarter came before 21.19 ms (the probe counted 168
   retakes in those steps).
+
+## 6. The film's transport below the fits' floor (pre-registered: written and committed before it is built or run)
+
+runfail's f2296f5 holds `Medium::transport`'s polynomials at the fits' floor (TransportFits::floor, 60 K for the fits tier 1
+and the spray tests use) while T's explicit powers continue. `Spray::filmTransport` evaluates the same fits by its own copy,
+so below the floor the two now disagree. That matters only for films that reach below 60 K, which needs a drop under 60 K
+(the table starts at 54.361 K).
+
+**The change:** in `filmTransport`, ln T is taken at max(T, floor), exactly as in `Medium::transport`.
+
+**Checks:**
+- S1(c) is extended to draw T from 50 K, not 60, to 3,500 K. Same 10,000 states otherwise; the bar is unchanged (1e-13).
+  - Expected: FAIL without the change (the draws below 60 K differ), PASS with it.
+- Every other spray check line is unchanged against the same build without the change (no other check's film reaches
+  below 60 K, inferred). The failures stay the known ones (S0(b), KH-RT's mass, the AMR spray's dt). F3, F4 and F5 pass.
+- Tier 1's selftest: 0 failed.
