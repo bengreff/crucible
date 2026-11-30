@@ -384,8 +384,9 @@ Written and committed on 29 November 2026 at about 23:50 CST.
 
 - **The count: PASS.** C1 64x12 to 0.1 ms, device only, 985 steps, none rejected: per accepted step 3 device-to-host copies (none pageable), 0 host-to-device, 3 synchronisations, 3 host waits, 0 host loops, the target exactly (gpu_port/g8b_after_2026-11-29.txt); the final period means print the same ten digits as before.
 - **G1 to G5: PASS on both builds, and checks.sh's whole output is identical to G8's run** (nvidia-smi lines aside), which was itself identical to the record (gpu_port/checks_g8b_2026-11-29.txt). G4 (wall functions) runs the unchanged serial path; G1, G2, G2c, G3 and G5 run the new one.
-- **G6b** on the FMA-off build: running from 23:56.
-- Not run by any check: a rejected attempt on the new path (none of the checks rejects a step). Covered by the registered argument only.
+- **G6b** on the FMA-off build (23:55 to 00:02, gpu_port/g6b_g8b_2026-11-29.txt): **every line identical to the record**, wall times aside (G6b PASS, G6 FAIL as before, both ledgers, G7 PASS); over the whole run 3 device-to-host copies and 3 synchronisations per step (306,681 of each over 102,227 steps), 0 pageable, 0 host-to-device, 0 host loops.
+- **G8b: PASS** (the count, G1 to G5, G6b).
+- Not run by these checks: a rejected attempt on the new path (none of them rejects a step). G8c below forces one.
 
 ## Check G8c: a forced rejection on G8b's path against the serial path (pre-registered before its code was written or run)
 
