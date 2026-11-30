@@ -17,6 +17,7 @@ using namespace crucible;
 namespace {
 int failures=0;
 const double kRoot=std::sqrt(mhd::kMu0);  // tesla per b unit
+EmfAverage gEmf=EmfAverage::Mean;  // --upwind: every check with the upwinded EMF (MHD.md section 17, K-regression)
 void check(bool ok,const char* name,double value,double bar) {
     std::printf("%s %-62s %.3e (bar %.1e)\n",ok?"PASS":"FAIL",name,value,bar);
     std::fflush(stdout);
@@ -63,7 +64,7 @@ void a0() {
 void a() {
     Definition d;d.nz=100;d.nr=4;d.length=1;d.experiment=Case::ShockTube;
     Flow flow(d);
-    MhdDefinition md;md.gas=d;Mhd mhd(md);
+    MhdDefinition md;md.emf=gEmf;md.gas=d;Mhd mhd(md);
     std::vector<Primitive> cells(mhd.mesh().cells.size());
     for(int i=0;i<d.nz;++i) for(int j=0;j<d.nr;++j)
         cells[mhd.mesh().index(i,j)]=i<d.nz/2?Primitive{1,0,0,1}:Primitive{0.125,0,0,0.1};
@@ -97,7 +98,7 @@ void a2() {
     }
     d.composition={1.0,0.0};
     Flow flow(d);
-    MhdDefinition md;md.gas=d;Mhd mhd(md);
+    MhdDefinition md;md.emf=gEmf;md.gas=d;Mhd mhd(md);
     const std::size_t n=mhd.mesh().cells.size();
     std::vector<Primitive> cells(n);std::vector<double> y(2*n);
     for(int i=0;i<d.nz;++i) for(int j=0;j<d.nr;++j) {
@@ -127,7 +128,7 @@ void a2() {
 // F: a static applied field stays static.
 void f() {
     Definition d;d.nz=80;d.nr=12;d.experiment=Case::Nozzle;
-    MhdDefinition md;md.gas=d;md.applied=linearField(1.0,0.5/(2*0.6));
+    MhdDefinition md;md.emf=gEmf;md.gas=d;md.applied=linearField(1.0,0.5/(2*0.6));
     Mhd m(md);
     m.setInitialState(uniform(m,{1e5/(287.05*300),0,0,1e5}),zeros(m),zeros(m),{});
     for(int n=0;n<1000;++n) m.step();
@@ -140,7 +141,7 @@ void f() {
 // C: div B at round-off over 2,000 steps with a moving field.
 void c() {
     Definition d;d.nz=80;d.nr=12;d.experiment=Case::Nozzle;
-    MhdDefinition md;md.gas=d;Mhd m(md);
+    MhdDefinition md;md.emf=gEmf;md.gas=d;Mhd m(md);
     const double rho=1e5/(287.05*300);
     auto induced=[](double z,double r){
         return 0.05*r*r/2+2e-6*r*r/sq(0.01)*std::exp(-(sq(z-0.1)+sq(r-0.008))/sq(0.006));
@@ -156,7 +157,7 @@ void c() {
 // E: budgets with the Lorentz force and Joule heating booked.
 void e() {
     Definition d;d.nz=80;d.nr=12;d.experiment=Case::Nozzle;d.inletRadius=d.throatRadius;d.backPressure=1;
-    MhdDefinition md;md.gas=d;md.applied=linearField(0.5,0.25/(2*0.6));
+    MhdDefinition md;md.emf=gEmf;md.gas=d;md.applied=linearField(0.5,0.25/(2*0.6));
     md.resistivity=Resistivity::Constant;md.magneticDiffusivity=1.0;
     const double p=1e5,t=300,rho=p/(287.05*t),a=std::sqrt(1.4*287.05*t);
     md.inflow={true,rho,2*a,0,0,p,0};
@@ -186,7 +187,7 @@ Definition slab(int nz,double gamma) {
 }
 // Brio-Wu at time 0.1; rho, u_z, p, b_theta of row 1 per column.
 std::vector<std::array<double,4>> brioWu(int nz,bool judge=true) {
-    MhdDefinition md;md.gas=slab(nz,2.0);Mhd m(md);
+    MhdDefinition md;md.emf=gEmf;md.gas=slab(nz,2.0);Mhd m(md);
     std::vector<Primitive> cells(m.mesh().cells.size());std::vector<double> bt(cells.size());
     for(int i=0;i<nz;++i) for(int j=0;j<2;++j) {
         const bool left=(i+0.5)/nz<0.5;const auto q=m.mesh().index(i,j);
@@ -238,7 +239,7 @@ void b() {
 // D: the Alfven pulse. Returns b_theta of row 1 and the pulse's centroid at t = 0.4.
 struct Pulse { std::vector<double> bt; double centroid0{},centroid{},l1{}; };
 Pulse alfven(int nz,bool applied,bool unlimited=false) {
-    MhdDefinition md;md.gas=slab(nz,5.0/3);md.unlimitedAxialSlopes=unlimited;
+    MhdDefinition md;md.emf=gEmf;md.gas=slab(nz,5.0/3);md.unlimitedAxialSlopes=unlimited;
     if(applied) { md.applied.flux=[](double,double r){return kRoot*r*r/2;};md.applied.field=[](double,double){return std::array<double,2>{kRoot,0};}; }
     Mhd m(md);
     const double eps=1e-3;
@@ -278,7 +279,7 @@ void dcheck() {
 struct Decay { double rateError,energy,joule; };
 Decay bessel(int nr) {
     Definition d;d.nz=4;d.nr=nr;d.length=0.25;d.inletRadius=1;d.experiment=Case::UniformDuct;
-    MhdDefinition md;md.gas=d;md.resistivity=Resistivity::Constant;md.magneticDiffusivity=0.01;
+    MhdDefinition md;md.emf=gEmf;md.gas=d;md.resistivity=Resistivity::Constant;md.magneticDiffusivity=0.01;
     Mhd m(md);
     const double alpha=3.8317059702075125,bb=0.01;
     m.setInitialState(uniform(m,{1e4,0,0,1}),zeros(m),zeros(m),[&](double,double r){return kRoot*bb*r*std::cyl_bessel_j(1.0,alpha*r)/alpha;});
@@ -369,7 +370,7 @@ Definition cylinder(int nz,int nr,double length) {
 // H: the z-pinch equilibrium, b_theta = c r, p = p0 - c^2 r^2, at rest. Returns the largest and the volume-weighted
 // RMS speed over c_f, and the mass and energy balance errors.
 std::array<double,4> pinch(int nr) {
-    MhdDefinition md;md.gas=cylinder(4,nr,0.5);Mhd m(md);
+    MhdDefinition md;md.emf=gEmf;md.gas=cylinder(4,nr,0.5);Mhd m(md);
     const double c=1,p0=2;
     std::vector<Primitive> cells(m.mesh().cells.size());std::vector<double> bt(cells.size());
     for(std::size_t q=0;q<cells.size();++q) {
@@ -400,7 +401,7 @@ void h() {
 // I: Ferraro's isorotation, u_theta = Omega r in the applied linear field. Returns the largest |b_theta| over Omega c R t.
 double isorotation(int n) {
     const double b0=1,c=0.25,omega=0.1,p0=1;
-    MhdDefinition md;md.gas=cylinder(n,n,1.0);md.applied=linearField(b0*kRoot,c*kRoot);Mhd m(md);
+    MhdDefinition md;md.emf=gEmf;md.gas=cylinder(n,n,1.0);md.applied=linearField(b0*kRoot,c*kRoot);Mhd m(md);
     std::vector<Primitive> cells(m.mesh().cells.size());std::vector<double> ut(cells.size());
     for(std::size_t q=0;q<cells.size();++q) {
         const auto& cell=m.mesh().cells[q];
@@ -424,7 +425,7 @@ void i() {
 // J1, so the wall is a field line). Returns the largest and the volume-weighted RMS |b_theta| over S.
 std::array<double,2> isorotation2(int n) {
     const double b0=1,eps=0.05,k=3.8317059702075125,omega=0.1,p0=1;
-    MhdDefinition md;md.gas=cylinder(n,n,1.0);
+    MhdDefinition md;md.emf=gEmf;md.gas=cylinder(n,n,1.0);
     md.applied.flux=[=](double z,double r){return kRoot*(b0*r*r/2+eps*r*std::cyl_bessel_j(1.0,k*r)*std::cosh(k*(z-0.5)));};
     md.applied.field=[=](double z,double r){
         return std::array<double,2>{kRoot*(b0+eps*k*std::cyl_bessel_j(0.0,k*r)*std::cosh(k*(z-0.5))),
@@ -457,6 +458,40 @@ void i2() {
     check(rmsOrder>=1.4,"I2 RMS b_theta order, 32 to 64",rmsOrder,1.4);
 }
 
+// K (MHD.md section 17): a flux ring advected by uniform u_z. Returns the L1 error of psi1 over its norm, the induced
+// magnetic energy over its initial value, and the largest divergence over the run.
+std::array<double,3> fieldLoop(int nr,EmfAverage emf) {
+    MhdDefinition md;md.gas=cylinder(2*nr,nr,2.0);md.emf=emf;Mhd m(md);
+    const double eps=1e-3;
+    auto ring=[&](double z,double r){return eps*r*r*std::exp(-(sq(z-0.5)+sq(r-0.5))/sq(0.1));};
+    m.setInitialState(uniform(m,{1,1,0,1}),zeros(m),zeros(m),[&](double z,double r){return kRoot*ring(z,r);});
+    m.refreshCells();const double w0=m.field().magneticEnergy;double divergence=m.field().maxDivergence;
+    while(m.time()<1.0) { m.step(1.0-m.time());m.refreshCells();divergence=std::max(divergence,m.field().maxDivergence); }
+    double error=0,norm=0;
+    for(int i=0;i<=m.mesh().nz;++i) for(int j=0;j<=m.mesh().nr;++j) {
+        const double z=i*m.mesh().dz,r=m.nodeRadius(i,j),exact=ring(z-1.0,r);
+        error+=std::abs(m.flux()[m.node(i,j)]-exact);norm+=std::abs(exact);
+    }
+    const double w=m.field().magneticEnergy/w0;
+    std::printf("K %s nr %d: steps %llu, L1 psi error %.4e, magnetic energy ratio %.6f, largest divergence %.2e\n",
+                emf==EmfAverage::Upwind?"upwind":"mean",nr,static_cast<unsigned long long>(m.measurements().steps),error/norm,w,divergence);
+    return {error/norm,w,divergence};
+}
+void k() {
+    for(EmfAverage emf:{EmfAverage::Mean,EmfAverage::Upwind}) {
+        std::vector<std::array<double,3>> r;for(int nr:{16,32,64}) r.push_back(fieldLoop(nr,emf));
+        const double order=std::log2(r[1][0]/r[2][0]);
+        double divergence=0;for(const auto& x:r) divergence=std::max(divergence,x[2]);
+        if(emf==EmfAverage::Mean) {
+            std::printf("K mean (reported, not judged): L1 order 32 to 64 %.3f, energy ratio at 64 %.6f, divergence %.2e\n",order,r[2][1],divergence);
+            continue;
+        }
+        check(order>=1.4,"K upwind L1 psi order, 32 to 64",order,1.4);
+        check(std::abs(r[2][1]-1)<=0.05,"K upwind magnetic energy kept at nr 64, |ratio - 1|",std::abs(r[2][1]-1),0.05);
+        check(divergence<=1e-13,"K upwind largest divergence",divergence,1e-13);
+    }
+}
+
 // S: Spitzer against the Formulary's hand values.
 void s() {
     const double hi=spitzerResistivity(1e20,100,1),lo=spitzerResistivity(1e20,1,1);
@@ -468,13 +503,13 @@ void s() {
 
 int main(int argc,char** argv) {
     std::vector<std::string> run;
-    for(int n=1;n<argc;++n) run.emplace_back(argv[n]);
+    for(int n=1;n<argc;++n) { if(std::strcmp(argv[n],"--upwind")==0) gEmf=EmfAverage::Upwind; else run.emplace_back(argv[n]); }
     if(run.empty()) run={"a0","a","f","s"};
     for(const auto& name:run) {
         try {
             if(name=="a0") a0(); else if(name=="a") a(); else if(name=="b") b(); else if(name=="c") c();
             else if(name=="d") dcheck(); else if(name=="e") e(); else if(name=="f") f(); else if(name=="g") g();
-            else if(name=="s") s(); else if(name=="b2") b2(); else if(name=="d2") d2(); else if(name=="h") h(); else if(name=="i") i(); else if(name=="a2") a2(); else if(name=="i2") i2(); else { std::printf("unknown check %s\n",name.c_str());++failures; }
+            else if(name=="s") s(); else if(name=="b2") b2(); else if(name=="d2") d2(); else if(name=="h") h(); else if(name=="i") i(); else if(name=="a2") a2(); else if(name=="i2") i2(); else if(name=="k") k(); else { std::printf("unknown check %s\n",name.c_str());++failures; }
         } catch(const std::exception& x) { std::printf("FAIL %s threw: %s\n",name.c_str(),x.what());++failures; }
     }
     std::printf("%d failed\n",failures);

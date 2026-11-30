@@ -533,16 +533,43 @@ Mhd::Rates Mhd::rhs(const std::vector<State>& s,const std::vector<double>& psi,c
             rt.joule+=etaCell_[q]*jc*jc*cell.volume;
         }
     }
-    // Node EMFs: the mean of the adjacent faces'; psi = 0 on the axis; the conducting wall's nodes frozen.
+    // Node EMFs: the mean of the adjacent faces' (or, with EmfAverage::Upwind, Gardiner and Stone's E^contact at
+    // interior nodes); psi = 0 on the axis; the conducting wall's nodes frozen.
     std::fill(dpsi.begin(),dpsi.end(),0.0);
+    const bool upwind=df.emf==EmfAverage::Upwind;
+    std::vector<double> cellEmf;
+    if(upwind) {
+        cellEmf.resize(cells_.size());
+        for(std::size_t q=0;q<cells_.size();++q) {
+            const auto& w=cells_[q];const auto& b0=b0Cell_[q];
+            cellEmf[q]=w.uz*(w.br+b0[1])-w.ur*(w.bz+b0[0]);  // (u x b)_theta at the cell, total field
+        }
+    }
+    auto pick=[](double flux,double first,double second){return flux>0?first:flux<0?second:0.5*(first+second);};
     for(int i=0;i<=m.nz;++i) for(int j=1;j<m.nr;++j) {
         double e=0;int n=0;
         if(j>0)    { e+=axialEmf_[static_cast<std::size_t>(i)*m.nr+j-1];++n; }
         if(j<m.nr) { e+=axialEmf_[static_cast<std::size_t>(i)*m.nr+j];++n; }
         if(i>0)    { e+=radialEmf_[static_cast<std::size_t>(i-1)*(m.nr+1)+j];++n; }
         if(i<m.nz) { e+=radialEmf_[static_cast<std::size_t>(i)*(m.nr+1)+j];++n; }
+        double emf=e/n;
+        if(upwind && i>0 && i<m.nz) {
+            // Cells A (z-, r-), B (z+, r-), C (z-, r+), D (z+, r+) around the node; the axial faces below (A|B) and
+            // above (C|D) it, the radial faces before (A|C) and after (B|D) it.
+            const std::size_t A=m.index(i-1,j-1),B=m.index(i,j-1),C=m.index(i-1,j),D=m.index(i,j);
+            const std::size_t aLo=static_cast<std::size_t>(i)*m.nr+j-1,aHi=aLo+1;
+            const std::size_t rLo=static_cast<std::size_t>(i-1)*(m.nr+1)+j,rHi=static_cast<std::size_t>(i)*(m.nr+1)+j;
+            const double Ealo=axialEmf_[aLo],Eahi=axialEmf_[aHi],Erlo=radialEmf_[rLo],Erhi=radialEmf_[rHi];
+            // The r-derivatives along the axial faces (upwind by their mass flux), and the z-derivatives along the radial
+            // faces, each between a cell centre and the face crossing it, in units of half a cell.
+            const double dLo=pick(axialFlux[aLo][0],Erlo-cellEmf[A],Erhi-cellEmf[B]);
+            const double dHi=pick(axialFlux[aHi][0],cellEmf[C]-Erlo,cellEmf[D]-Erhi);
+            const double eLo=pick(radialFlux[rLo][0],Ealo-cellEmf[A],Eahi-cellEmf[C]);
+            const double eHi=pick(radialFlux[rHi][0],cellEmf[B]-Ealo,cellEmf[D]-Eahi);
+            emf=0.25*(Ealo+Eahi+Erlo+Erhi)+0.25*(dLo-dHi)+0.25*(eLo-eHi);
+        }
         const double r0=nodeRadius(i,j);
-        dpsi[node(i,j)]=r0*e/n-(resist?r0*nodeE_[node(i,j)]:0.0);
+        dpsi[node(i,j)]=r0*emf-(resist?r0*nodeE_[node(i,j)]:0.0);
     }
     return rt;
 }

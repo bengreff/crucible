@@ -31,6 +31,9 @@ AppliedField appliedField(const field::Field& coils);
 // Scalar resistivity, a declared closure. Constant: magneticDiffusivity eta_m = eta / mu0 [m^2/s], a stated parameter.
 // Spitzer (a candidate): transverse Spitzer at full ionization, charge ionCharge, n_e = Z rho / ionMass, T_e = T.
 enum class Resistivity { Ideal, Constant, Spitzer };
+// The node EMF of the constrained transport (MHD.md section 17): Mean, the plain mean of the four adjacent face EMFs;
+// Upwind, Gardiner and Stone's (JCP 205, 2005) E^contact at interior nodes (the axis, wall and end nodes keep the mean).
+enum class EmfAverage { Mean, Upwind };
 struct MhdDefinition {
     // Mesh, gas (or species and composition), CFL and order. Case::ShockTube and UniformDuct have transmissive ends;
     // any other case's mesh is used with transmissive ends too unless inflow is enabled.
@@ -48,6 +51,7 @@ struct MhdDefinition {
     double boundEnthalpy{0};
     // Test only (MHD.md, check D2): central axial slopes at interior columns without the limiter. Not a supported scheme.
     bool unlimitedAxialSlopes{false};
+    EmfAverage emf{EmfAverage::Mean};
 };
 // Coulomb logarithm and transverse Spitzer resistivity [ohm m] (NRL Plasma Formulary 2019, p. 34), n_e in m^-3, T_e in eV.
 double coulombLogarithm(double electronDensity, double electronTemperature, double charge);
