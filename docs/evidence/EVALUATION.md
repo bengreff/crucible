@@ -106,3 +106,30 @@ Registered here; code to follow on the evaluate worker's branch, NOT BUILT. The 
 - E3b's comparison holds when the igniter is off, or firing through the whole last period: the evaluation takes the igniter's mean power over the window from its booked energy, `ofChamber` its present power. The line prints both.
 
 **E2b, pre-registered** (29 November, about 23:15 CST, after E2's first run failed two of its eight bars and before E2b is written or run). E2's mass-flow and thrust bars failed at 3.6e-12 and 5.0e-12 against 1e-12 (measured). The cause, derived: the test's reference sums each sample's flows with the periods it drew, but the evaluation is given only the records' times and takes each period as a difference of two times near the window's start time (up to 1 s), whose round-off is up to about 2.2e-16 s on periods of 1 to 20 us, so each weight carries a relative error up to about 2e-10 and typically about 1e-11. It is the reference's precision, not the evaluation's arithmetic. E2b: E2's windows with the reference built from the periods the records carry (the difference of successive record times, as the evaluation takes them). The two bars as before, 1e-12. E2 stays as registered, FAIL on those two bars; its six other bars passed.
+
+## 9. Results
+
+Built and run on 29 November 2026, 23:12 to 23:15 CST, on backhouse's RAM disk (`/dev/shm/n29_evaluate`, gcc 13.3.0, Release, one thread each; the branch rebased onto main 4808504). All values measured. The four targets built with 0 compiler warnings.
+
+| Check | Measured | Bar | Verdict |
+|---|---|---|---|
+| E1 (a) settling contribution against 0.01 / sqrt(19) | relative 1.61e-11; batch 1 ms, not short | 1e-9 | PASS |
+| E1 (b) a constant series | -0, +0 | 0 and 0 | PASS |
+| E2 kinetic identity, worst of 200 windows | 0 | 1e-12 | PASS |
+| E2 jet identity | 0 | 1e-12 | PASS |
+| E2 residual is P_av less every line plus the credit | 1.6e-16 | 1e-12 | PASS |
+| E2 `totalEnergyFlow` against the rings' and the liquid's total energy | 9.8e-14 | 1e-12 | PASS |
+| E2 mass flow against the time mean of the samples' sums | 3.6e-12 | 1e-12 | **FAIL** |
+| E2 thrust against the same | 5.0e-12 | 1e-12 | **FAIL** |
+| E2 identical samples against one sample, every line | 2.3e-14 | 1e-12 | PASS |
+| E2 lowest non-uniform or transverse (minus) | 0 | 1e-12 | PASS |
+| E2b mass flow, the reference on the records' periods | 2.7e-15 | 1e-12 | PASS |
+| E2b thrust, the same | 1.8e-15 | 1e-12 | PASS |
+| E3b (P2's run, base alone, no liquid) the last period against `ofChamber` | 0 (bit for bit; igniter 0 W) | 1e-12 | PASS |
+| E4 (a) L5's hand example through files: 92.5, 107.5, 5.40832691319598, 5.02493781056044, 5, 4, no slot left | each exact to the digits printed | 1e-12 | PASS |
+| E4 (b) a mesh run at ratio 2: rise 2 at order 1, 0.666666666666667 at order 2, no fall | exact | 1e-12 | PASS |
+| E5 P2's run prints its evaluation, labelled not the judged window; the file (110 rows: 7 meta, 13 lines, 19 beside, 5 quantities, 66 contributions) read back by the tool | the 5 central values identical to every digit written | prints and round-trips | PASS |
+
+- E2's two failures are in the test's reference, as E2b (registered after them, before it was written) shows: with the periods the records carry, the same windows agree to 3e-15.
+- Unchanged beside the new code: tier 1's selftest 0 failed (R4's seven lines as before); `crucible_ledger_tests` prints its 61 lines identical to runfail's run of main without the liquid line (L6a's two registered FAILs among them, 8.291e-7 as recorded in LEDGER.md).
+- P2's evaluation is of a chamber filling at 1 ms of the H2 lead (storage -43% of the available power, eta from the elements 26.7, the elements' thrust 24% of the booked F_vac): development output that only exercises the path. Not a performance value.
