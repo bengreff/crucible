@@ -157,7 +157,9 @@ public:
 private:
   static constexpr std::uint64_t kMagic = 0x54504b4349435243ull;  // "CRCICKPT"
   // 2 (29 November 2026): Flow's implicit BDF2 history and tier 1's interpolant ends (IMPLICIT_TIER1.md, item 3);
-  // 3 (the same night, part 2): the increment before the last and its step, for the second-order first iterate.
+  // 3 (the same night, part 2): the increment before the last and its step, for the second-order first iterate; also
+  // the first version to carry tier 1's previous composite (runfail's period means, 4a4406a) and the energy flows'
+  // integrals, which changed the layout at version 2 without a bump.
   // An older file is refused by name.
   static constexpr std::uint64_t kVersion = 3;
   std::string stem_, restart_, signature_;
