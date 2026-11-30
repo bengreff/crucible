@@ -93,7 +93,9 @@ Speed-ups are on wall per simulated ms, against the basis above.
    - k and omega in the time error: **built, and off by default**: its per-cell norm set 94% of the lead's steps, took 3.2 times the steps to 8.5 ms and then stalled (K2). Next: a print-only probe of the cells that set it, then a norm that does not stall;
    - the BDF2 history in the checkpoint: **done** (R1, R2 bit for bit; the checkpoint version is now 2);
    - unconverged steps: done, redone at a smaller step (37fde78, 7.4);
-   - the wall-time measure of all this waits for a quiet machine (`implicit_tier1/timing.sh`, prepared, not launched).
+   - the wall-time measure of all this waits for a quiet machine (`implicit_tier1/timing.sh`, prepared, not launched);
+   - **the inner iterations (29 November, IMPLICIT_TIER1.md part 2, measured counts):** the turbulence's defect sets them. Anderson acceleration (depth 4) cuts the inner iterations over [0.5, 10] ms by a third (6,687 against 10,021) with the series within 6.2e-4; a pseudo-CFL schedule cuts 17%, a second-order first iterate 4%, separate damping of k and omega nothing. All off by default; Anderson is the one to turn on after its restart check;
+   - **a parallel smoother for the device:** two-colour Gauss-Seidel on LU-SGS's own block takes 0.986 of LU-SGS's inner iterations on tier 1's lead (S-T), at about twice the neighbour work per iteration (derived).
    It ranks below the port because it does not reach the bar on the CPU (130 to 610 against 1,100 to 1,800, derived).
 7. G, F and E: CPU-side and small; G is folded into the port.
 
