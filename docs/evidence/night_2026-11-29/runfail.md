@@ -379,3 +379,39 @@ e1, e1h and i10k are not references for any binary after f2296f5.
   either can be older than the objects, and make then rebuilds nothing. `touch` what you send.
 - The Mac's clock and my sense of elapsed time disagreed by a factor of several all night: run `date`.
 - Table A: `/home/greff/crucible_wf/table_a.bin` (md5 75b15a1c, the lead's note). Table B: `/home/greff/crucible_p0/rl10_s.bin`.
+
+## After the all-clear: the first build and run of everything written while backhouse was closed (22:58 to 23:06 CST)
+
+On the RAM disk (`/dev/shm/n29_runfail/pa`, a `git archive` of the branch at 299bfc3 plus `pa.sh`), gcc 13, builds at
+-j 4, runs one at a time on one thread in the foreground of the ssh session. All numbers measured.
+
+- **Build:** all nine targets compile and link at the first attempt, 0 compiler warnings (34 s): amr_subcycling,
+  core, ledger tests, transport, tier 1, reaction, turbulence, chemistry_skip, ledger_c1.
+- **pm** (the composite's period means, two levels, 101 base steps, 0 redone):
+  - (a) momentum: 1.079e-14 N s at worst, 2.27e-13 of the scale (bar 1e-10). **PASS.**
+  - (c) the levels' summed last-step rates miss by 4.163e-07 N s, 3.86e7 times as much (bar 1,000). **PASS.**
+  - (d) the composite's own rates equal the levels' sums exactly. **PASS.**
+  - (b) mass: **FAILED as registered**, 1.119e-08 of the inlet's mass per period against 1e-10. The miss is 5.684e-16
+    kg on a content of 5.207 kg, 1.09e-16 of it and under one ulp of the content (8.9e-16 kg, derived). The registered
+    scale (the inlet's 5.08e-8 kg per period, early on the ramp) put the bar under the round-off of the reference.
+    Corrected with a dated note in the test: (b) also allows 1e-14 of the composite's mass. Rerun: **PASS** at
+    1.09e-16. Momentum has no such floor because the gas starts at rest.
+- **core_tests:** "All core verification checks passed" (34 s). The new energy-flow check: the period means close
+  the gas's energy change to 6.44e-14 J at worst on a scale of 1.959 J (3.3e-14 of it, derived; bar 1e-10); the last
+  step's rates miss by 0.4388 J. The older period-mean momentum check keeps its digits (7.6e-17 N s, 5.5e-4 N s).
+- **P2** (tier 1 development, base alone, explicit, to 1 ms, 100 samples, exit 0): the series' outlet flow summed
+  over its periods is 1.5979056020669503e-06 kg against the booked 1.5979056020669503e-06 (relative difference 0);
+  the hot-gas wall heat -35.666959176848856 J against -35.666959176848842 (4.0e-16). Bar 1e-10. **PASS.** Budgets at
+  most 8.3e-15.
+- **Tier 1's selftest:** 0 checks failed. **chemistry_skip:** 0 failures.
+- **crucible_ledger_tests:** 2 failed, both L6a at 8.291e-07, the failure already on record in LEDGER.md ("L6a FAILS
+  as registered", 8.3e-7). No other line fails, so the turbulent line left L1 to L3, L5 and L6 as they were.
+- **transport_tests** (233 s): 2 failures, the two long-standing order checks with their old digits (1.218, 1.444).
+  The new **3b: PASS**, inlet - outlet + wall heat against the gas's energy change to 2.17e-12 of the largest term
+  (bar 1e-10): inlet 0 J (the plate is closed), outlet -1.202856e-03 J, wall heat -2.102366e-03 J, change
+  -8.995101e-04 J. Check 5 (a) to (f) pass as before.
+- **reaction_tests:** 0 failures. **turbulence:** 0 failures (43 s).
+- So the march is unchanged by the booking (every budget and order check keeps its verdict and digits), the two
+  format changes stand (tier 1's checkpoint; every driver's, through `BoundaryRates`), and nothing written while
+  backhouse was closed needed a correction from the compiler. One test bar was wrong (pm (b), above).
+- Not run: a restart of a tier 1 run on the new checkpoint format (RESTART.md's tier 1 case); L4c's run (next).

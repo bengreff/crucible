@@ -25,6 +25,12 @@
 //       the composite's P_z, within 1e-10 of the largest inlet momentum per period;
 //   (b) the period mean's inlet less outlet mass flow times the period is the change of the composite's mass, within
 //       1e-10 of the largest inlet mass per period;
+//       Test correction (29 November 2026, 23:02 CST, after the first run; (a), (c) and (d) unchanged): as registered
+//       (b) FAILED at 1.119e-08 of that scale. The scale was ill-chosen: early on the ramp the inlet brings 5.08e-8 kg
+//       a period into a chamber holding 5.207 kg, so the bar (5e-18 kg) lay under the round-off of the content's own
+//       sum (an ulp of the content is 8.9e-16 kg; the miss was 5.684e-16 kg, 1.09e-16 of the content). Momentum has
+//       no such floor, the gas starting at rest. (b) now allows, beside 1e-10 of the inlet mass per period, 1e-14 of
+//       the composite's mass, and prints the miss over the content.
 //   (c) the levels' last-step rates, summed (what tier 1's series and amr_c4 reported before), miss (a) by more than
 //       1,000 times the period mean's miss, so the check fails if the old reporting comes back;
 //   (d) the composite's own last-step rates are those sums, exactly.
@@ -202,7 +208,7 @@ void periodMeans() {
     return s;
   };
   Measurements previous = amr.measurements();
-  double worstMomentum = 0, worstLast = 0, worstMass = 0, scale = 0, massScale = 0, sums = 0;
+  double worstMomentum = 0, worstLast = 0, worstMass = 0, scale = 0, massScale = 0, sums = 0, content = 0;
   for (int k = 1; k <= 20; ++k) {
     amr.advanceTo(start + k * period);
     const Measurements now = amr.measurements(), mean = periodMean(now, previous), last = lastStep();
@@ -212,6 +218,7 @@ void periodMeans() {
     worstMass = std::max(worstMass, std::abs((mean.inletMassFlow - mean.outletMassFlow) * span - (now.mass - previous.mass)));
     scale = std::max(scale, std::abs(mean.inletMomentumFlux) * span);
     massScale = std::max(massScale, std::abs(mean.inletMassFlow) * span);
+    content = std::max(content, std::abs(now.mass));
     for (double v : {now.inletMassFlow - last.inletMassFlow, now.outletMassFlow - last.outletMassFlow,
                      now.inletMomentumFlux - last.inletMomentumFlux, now.outletMomentumFlux - last.outletMomentumFlux,
                      now.wallAxialForce - last.wallAxialForce, now.bodyAxialForce - last.bodyAxialForce,
@@ -224,7 +231,10 @@ void periodMeans() {
   std::printf("  |net rate x period - change of P_z|: %.3e N s with the period's rates, %.3e N s with the last step's (scale %.3e N s)\n",
               worstMomentum, worstLast, scale);
   check(worstMomentum <= 1e-10 * scale, "(pm a) the period means close the momentum budget, over the scale", worstMomentum / scale, 1e-10);
-  check(worstMass <= 1e-10 * massScale, "(pm b) the period means close the mass budget, over the scale", worstMass / massScale, 1e-10);
+  std::printf("  |inlet - outlet mass over a period - change of the mass|: %.3e kg at worst; %.3e of the inlet's mass per period (%.3e kg), "
+              "%.3e of the composite's mass (%.6f kg)\n", worstMass, worstMass / massScale, massScale, worstMass / content, content);
+  check(worstMass <= 1e-10 * massScale + 1e-14 * content, "(pm b) the period means close the mass budget, over the content's mass",
+        worstMass / content, 1e-14);
   check(worstLast > 1e3 * worstMomentum, "(pm c) the last step's rates miss it by over 1,000 times as much (the ratio)",
         worstLast / worstMomentum, 1e3);
   check(sums == 0, "(pm d) the composite's last-step rates are the levels' sums", sums, 0);
