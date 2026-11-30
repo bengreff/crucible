@@ -91,4 +91,22 @@ Written on 29 November 2026 before `core/ledger.*` and `tests/ledger_tests.cpp` 
 
 ## 7. Results
 
-(none yet)
+**L1 to L3: PASS** (29 November 2026, backhouse, gcc 13, `/home/greff/crucible_n29_ledger`; all measured; `crucible_ledger_tests`, ctest name `ledger_verification`, 0 compiler warnings).
+
+| Check | Measured | Bar |
+|---|---|---|
+| L1 kinetic identity, worst of 1,000 sets | 6.0e-16 | 1e-12 |
+| L1 jet identity | 1.1e-16 | 1e-12 |
+| L1 residual closes the lines | 0 | 1e-12 |
+| L1 lowest non-uniform, of the kinetic power | -2.1e-16 | -1e-12 |
+| L1 lowest transverse | 0 | -1e-12 |
+| L2 eta at N = 400, error against 0.966216089 | 1.0e-7 | 1e-5 |
+| L2 transverse fraction, error against 0.033687157 | 1.0e-7 | 1e-5 |
+| L2 non-uniform fraction, error against 0.000096754 | 1.2e-9 | 1e-5 |
+| L2 error ratios, N = 100 over 200 (eta, transverse, non-uniform) | 4.000, 4.000, 4.000 | at least 3.5 |
+| L3 thermal fraction, error against 0.357142857143 | 5.6e-17 | 1e-12 |
+| L3 eta, error against 0.748947197927 | 1.1e-16 | 1e-12 |
+| L3 pressure credit fraction, error against 0.106090055070 | 1.7e-16 | 1e-12 |
+| L3 residual fraction | 9.5e-17 | 1e-12 |
+
+L4 is not run yet.
