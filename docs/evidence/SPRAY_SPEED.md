@@ -297,6 +297,14 @@ sub-step with the Zeno fix exactly):
   the implicit path's accuracy. That needs drops that are both stiff at the base step and near their quasi-steady state.
   Section 1's probe shows such drops are the cost in tier 1: under 1 um, near the face, in cold O2-rich gas.
 
+- The other part-2 lines (`implicit_checks_part2.txt`; E1 is E0 plus the patch, built with 0 warnings):
+  - the spray tests on E1 print E0's lines plus F6's;
+  - spray_transfer and spray_amr print E0's lines;
+  - F3, F4 and F5 pass; tier 1's selftest: 0 failed.
+- **The tier 1 runs did not start.** Today's main refuses i10s's checkpoint ("not a checkpoint of this version"):
+  f21dbb6 (the implicit step's items) raised the checkpoint version from 1 to 2. So the run-level check moves to the
+  old base the checkpoint was written for (7.3).
+
 ### 7.2 Check F7: the implicit end state where it runs (pre-registered: written and committed before it is built or run)
 
 - **Gases** (4 x 2 cells at rest): F3's O2/H2 (O2 0.27, H2 0.73 by moles, 579,378.25 Pa, 183.932 K), and F5's (the stalled
