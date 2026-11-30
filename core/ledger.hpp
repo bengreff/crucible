@@ -84,11 +84,14 @@ public:
         Ledger ledger;  // the totals; availablePower is E = pulseEnergy + coilIn - coilOut [J]
         double pulseEnergy{}, coilIn{}, coilOut{}, duration{};
         double coupling{};  // I^2 / (2 m pulseEnergy), against the pulse's own energy alone
+        double backgroundGain{};  // the energy handed to a declared background [J], a loss line (MHD.md section 29)
     };
     // pulseEnergy: the supplied pulse's energy above its dead state [J]; storage: the energy inside at the window's
     // end less at its start [J]; frozenBound: bound energy carried out that the elements do not hold [J] (PULSE.md,
     // section 3).
-    [[nodiscard]] Result result(double pulseEnergy,double storage,double frozenBound=0) const;
+    // backgroundGain: the energy the pulse hands a declared background [J] (MHD.md section 29), booked as its own line
+    // and taken out of the residual; 0 leaves every line as before.
+    [[nodiscard]] Result result(double pulseEnergy,double storage,double frozenBound=0,double backgroundGain=0) const;
     [[nodiscard]] const Sums& totals() const { return totals_; }
 private:
     Sums totals_;

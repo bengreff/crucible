@@ -24,6 +24,8 @@ int main(int argc,char** argv) {
     const int steps=argc>1?std::atoi(argv[1]):4000,nz=argc>2?std::atoi(argv[2]):80,nr=argc>3?std::atoi(argv[3]):20;
     const double rhoBackground=argc>4?std::atof(argv[4]):1e-6,pBackground=argc>5?std::atof(argv[5]):1,coilField=argc>6?std::atof(argv[6]):0.1;
     const bool dual=argc>7?std::atoi(argv[7])!=0:true;  // MHD.md section 24: on by default in this driver
+    // MHD.md section 29: the back closed by a declared conducting end plate at z = 0 (default); 0 opens it as before.
+    const bool closed=argc>8?std::atoi(argv[8])!=0:true;
     // Inputs (stated, synthetic): one gas of ion-electron pairs of hydrogen, gamma 5/3, R = R_u / 0.504.
     const Gas gas{5.0/3,Medium::universalGasConstant/0.504};
     Definition d;d.nz=nz;d.nr=nr;d.length=0.4;d.inletRadius=0.1;d.experiment=Case::UniformDuct;d.backPressure=1e-3;
@@ -38,7 +40,7 @@ int main(int argc,char** argv) {
     field::Coils coil;const double loopRadius=0.15,centre=coilField;
     coil.addLoop(loopRadius,0.05,2*loopRadius*centre/field::kMu0);
     MhdDefinition md;md.gas=d;md.applied=appliedField(coil);
-    md.resistivity=Resistivity::Constant;md.magneticDiffusivity=10;md.dualEnergy=dual;
+    md.resistivity=Resistivity::Constant;md.magneticDiffusivity=10;md.dualEnergy=dual;md.closedUpstream=closed;
     Mhd m(md);
     const auto state=pulse.initialState(m.mesh());
     m.setInitialState(state.cells,state.swirl,state.toroidal,{},state.massFractions);
@@ -61,7 +63,7 @@ int main(int argc,char** argv) {
         double e=0;for(std::size_t q=0;q<mesh.cells.size();++q) e+=m.state()[q][3]*mesh.cells[q].volume;return e;
     };
     const double start=content(),pulseStart=pulseContent(),backgroundStart=totalContent()-pulseStart,w0=m.field().interactionEnergy;
-    double w=w0,expelledPulse=0,expelledBackground=0,pf1=0,upstreamPulse=0,upstreamMass=0,upstreamEnergy=0,upstreamPulseEnergy=0;
+    double w=w0,expelledPulse=0,expelledBackground=0,pf1=0,upstreamPulse=0,upstreamMass=0,upstreamEnergy=0,upstreamPulseEnergy=0,plateFlow=0;
     ledger::PulseAccumulator accumulator,pulseShare,backgroundShare;
     std::printf("background %.3e kg/m^3 at %.3e Pa; coil centre field %.3e T; dual energy %s\n",rhoBackground,pBackground,coilField,dual?"on":"off");
     // PF1: the pulse's and the background's element sums add to the mixture's.
@@ -83,6 +85,7 @@ int main(int argc,char** argv) {
             break;
         }
         m.refreshCells();
+        if(closed) plateFlow=std::max(plateFlow,std::abs(m.measurements().inletMassFlow));
         const double w1=m.field().interactionEnergy;
         const double coilPower=(w1-w)/dt;w=w1;  // MHD.md section 15, item 4: dW/dt, the domain's share
         const auto mixture=m.ledgerInputs(0.0),own=m.ledgerInputs(0.0,0),rest=m.ledgerInputs(0.0,1);
@@ -163,6 +166,20 @@ int main(int argc,char** argv) {
                     "of which the pulse's share %.4e J (%.4g of E); residual less G less all the upstream energy (G holds the exit only) %.4e J (%.4g of E)\n",
                     upstreamMass,upstreamPulse,upstreamEnergy,upstreamPulseEnergy,upstreamPulseEnergy/e,p.ledger.residual-gain-upstreamEnergy,
                     (p.ledger.residual-gain-upstreamEnergy)/e);
+        if(closed) {
+            // MHD.md section 29: the back closed; the background's gain booked as its own line (CE3).
+            const auto g=pulseShare.result(pulse.energy(),amended,frozenOut,gain);const auto s=m.measurements();
+            std::printf("closed back (a declared conducting plate at z = 0): largest |mass flow| through it over the steps %.3e kg/s; "
+                        "its normal stress at the end %.4e N (in the inlet momentum flux line); device thrust at the end %.4e N\n",
+                        plateFlow,s.inletMomentumFlux,s.deviceThrust);
+            std::printf("pulse ledger, closed back, the background's gain as its own line (MHD.md section 29):\n  impulse %.4e N s, expelled pulse "
+                        "mass %.4e kg (%.4g of M), available energy %.4e J (pulse %.4e, coil in %.4e, out %.4e), I^2/(2 m E) %.4e, coupling %.4e\n%s\n"
+                        "  background gain    %.6e J  %9.5f %%\n  residual with it   %.6e J  %9.5f %%\n",g.ledger.thrust,g.ledger.massFlow,
+                        g.ledger.massFlow/pulse.mass,g.ledger.availablePower,g.pulseEnergy,g.coilIn,g.coilOut,g.ledger.efficiency,g.coupling,
+                        ledger::table(g.ledger).c_str(),g.backgroundGain,100*g.backgroundGain/e,g.ledger.residual,100*g.ledger.residual/e);
+            const double ce3=std::abs(g.ledger.residual)/e;
+            std::printf("%s CE3 |residual| with the background's gain booked, over E: %.3e (bar 5e-2, guessed)\n",ce3<=5e-2?"PASS":"FAIL",ce3);
+        }
     }
     std::printf("%s\n",applicability.c_str());
     return 0;

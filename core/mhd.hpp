@@ -58,6 +58,10 @@ struct MhdDefinition {
     // as Field::syncEnergy (in the energy balance). Needs every species constant-cp with one gamma.
     bool dualEnergy{false};
     double dualThreshold{1e-3};
+    // MHD.md section 29: the face at z = 0 an impermeable, perfectly conducting end plate (the side wall's treatment):
+    // no mass, Poynting or E_r through it, psi1 frozen at its nodes, its cross stress booked as the wall's. Its normal
+    // stress stays in the inlet momentum flux line. Not with an inflow.
+    bool closedUpstream{false};
 };
 // Coulomb logarithm and transverse Spitzer resistivity [ohm m] (NRL Plasma Formulary 2019, p. 34), n_e in m^-3, T_e in eV.
 double coulombLogarithm(double electronDensity, double electronTemperature, double charge);

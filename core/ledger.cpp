@@ -144,7 +144,7 @@ void PulseAccumulator::add(const Inputs& rates,double dt,double coilPower) {
     ++steps_;
 }
 
-PulseAccumulator::Result PulseAccumulator::result(double pulseEnergy,double storage,double frozenBound) const {
+PulseAccumulator::Result PulseAccumulator::result(double pulseEnergy,double storage,double frozenBound,double backgroundGain) const {
     Inputs in;
     in.relativistic=relativistic_;
     in.availablePower=pulseEnergy+coilIn_-coilOut_;
@@ -161,6 +161,8 @@ PulseAccumulator::Result PulseAccumulator::result(double pulseEnergy,double stor
     out.coilOut=coilOut_;
     out.duration=duration_;
     out.coupling=pulseEnergy>0?out.ledger.jetPower/pulseEnergy:0;
+    // MHD.md section 29: the energy handed to a declared background, its own line, out of the residual.
+    if(backgroundGain!=0) { out.backgroundGain=backgroundGain;out.ledger.residual-=backgroundGain; }
     return out;
 }
 

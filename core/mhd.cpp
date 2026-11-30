@@ -142,6 +142,7 @@ Mhd::Mhd(MhdDefinition d):definition_(std::move(d)),mesh_(definition_.gas),mediu
     const auto& m=mesh_;
     if(m.nz<3) throw std::invalid_argument("Mhd: at least 3 columns.");
     if(!m.uniform) throw std::invalid_argument("Mhd: a directly built mesh (uniform columns).");
+    if(definition_.closedUpstream && definition_.inflow.enabled) throw std::invalid_argument("Mhd: a closed upstream end with an inflow.");
     y_=definition_.gas.massFractions();
     gasR_=medium_.gasConstant(y_.data());ns_=medium_.size();
     const std::size_t n=m.cells.size(),nodes=static_cast<std::size_t>(m.nz+1)*(m.nr+1);
@@ -388,7 +389,7 @@ void Mhd::resistive(const std::vector<double>& ps) {
             if(ci<0 || ci>=m.nz || cj<0 || cj>=m.nr) continue;
             const auto q=m.index(ci,cj);e+=etaCell_[q]*m.cells[q].volume;v+=m.cells[q].volume;
         }
-        nodeE_[k]=e/v*nodeJ_[k];
+        nodeE_[k]=i==0 && definition_.closedUpstream ? 0.0 : e/v*nodeJ_[k];  // the end plate's nodes carry no E
     }
 }
 Mhd::Rates Mhd::rhs(const std::vector<State>& s,const std::vector<double>& psi,const std::vector<double>& partial,
@@ -459,20 +460,22 @@ Mhd::Rates Mhd::rhs(const std::vector<State>& s,const std::vector<double>& psi,c
         Cell l=axialHigh_[il],r=axialLow_[ir];
         std::copy_n(yAxialHigh_.begin()+static_cast<std::ptrdiff_t>(il*ns_),ns_,yl.begin());
         std::copy_n(yAxialLow_.begin()+static_cast<std::ptrdiff_t>(ir*ns_),ns_,yr.begin());
+        const bool plate=i==0 && df.closedUpstream;  // MHD.md section 29: the conducting end plate
         if(i==0) {
             l=r;std::copy(y_.begin(),y_.end(),yl.begin());  // the inlet composition, as Flow's
             if(df.inflow.enabled) { const auto& in=df.inflow;l=Cell{in.rho,in.uz,in.ur,in.p,in.ut,in.bTheta/kRootMu0,0,0}; }
+            if(plate) { l.uz=-r.uz;yl=yr; }
         }
         const Thermal tl=thermalOf(l,yl);
         if(i==m.nz) { r=l;yr=yl; }
         const Thermal tr=thermalOf(r,yr);
         const double bn1=2*pi*(psi[node(i,j+1)]-psi[node(i,j)])/axialArea_[fi];
         State f{};double emf=0;std::array<double,2> cn{};
-        face(l,r,1,0,bn1,b0Axial_[fi],false,f,emf,cn,tl,tr);
+        face(l,r,1,0,bn1,b0Axial_[fi],plate,f,emf,cn,tl,tr);
         {const auto& y=f[0]>=0?yl:yr;const double a=axialArea_[fi];
          for(std::size_t k=0;k<ns_;++k) axialSpecies[fi*ns_+k]=a*f[0]*y[k];
          if(dual) axialEntropy[fi]=a*f[0]*(f[0]>=0?entropyOf(l):entropyOf(r));}
-        if(resist) {
+        if(resist && !plate) {
             const double e=0.5*(nodeE_[node(i,j)]+nodeE_[node(i,j+1)]);
             const double br=i==0?(df.inflow.enabled?0:cells_[ir].br):i==m.nz?cells_[il].br:0.5*(l.br+r.br);
             f[3]+=e*(-br);  // E_theta (b_z n_r - b_r n_z), n = +z
@@ -482,6 +485,7 @@ Mhd::Rates Mhd::rhs(const std::vector<State>& s,const std::vector<double>& psi,c
         if(i>0) for(int k=0;k<2;++k) cross_[il][k]-=a*cn[k];
         if(i<m.nz) for(int k=0;k<2;++k) cross_[ir][k]+=a*cn[k];
         if(i==0) { rt.mass+=a*f[0];rt.energy+=a*f[3];rt.inlet+=a*f[0];rt.inletMomentum+=a*f[1]; }
+        if(plate) rt.wallCross+=a*cn[0];  // the plate's share of bodyAxial (cell 0 took +a cn), as the side wall's
         if(i==m.nz) { rt.mass-=a*f[0];rt.energy-=a*f[3];rt.outlet+=a*f[0];rt.outletMomentum+=a*f[1]; }
     }
     // Radial faces (j = 0 is the axis, of zero area).
@@ -564,6 +568,7 @@ Mhd::Rates Mhd::rhs(const std::vector<State>& s,const std::vector<double>& psi,c
     }
     auto pick=[](double flux,double first,double second){return flux>0?first:flux<0?second:0.5*(first+second);};
     for(int i=0;i<=m.nz;++i) for(int j=1;j<m.nr;++j) {
+        if(i==0 && df.closedUpstream) continue;  // the end plate's nodes: psi1 frozen (MHD.md section 29)
         double e=0;int n=0;
         if(j>0)    { e+=axialEmf_[static_cast<std::size_t>(i)*m.nr+j-1];++n; }
         if(j<m.nr) { e+=axialEmf_[static_cast<std::size_t>(i)*m.nr+j];++n; }
