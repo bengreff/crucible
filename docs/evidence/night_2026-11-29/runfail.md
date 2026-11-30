@@ -235,6 +235,16 @@ checkpoint fields and P2's line at the end of the run in `tests/rl10_tier1.cpp`.
 (a study driver, not a ctest; its `sample` would take the same `periodMean` of `Amr::measurements()`). First thing
 after the all-clear: build `crucible_amr_subcycling_tests` and `crucible_rl10_tier1`, run `pm`, the selftest and P2.
 
+**A slip, caught at 22:41 by reading my own diff:** the commit that said it ported tier 1's series held only
+`Amr::measurements`; the edit of `tests/rl10_tier1.cpp` had been refused by the shell wrapper and I did not see it.
+It is in the commit after the energy flows' (the driver had meanwhile gained the implicit worker's passing step,
+where samples are interpolated between step ends; `sample()` now gives the mean since its last call, which there
+is the mean between sampled step ends, and P2's line says when the samples are interpolated).
+
+**The first build after the all-clear:** `runfail/pa.sh <root>` builds the seven targets one after another at -j 4
+and runs, one thread each: pm, core, tier 1's selftest, P2 (to 1 ms), transport, reaction, turbulence and
+chemistry_skip, with a summary in `<root>/log/pa.out`.
+
 **Checks, pre-registered** (written 29 November at about 22:35 CST, before `Amr::measurements` was written).
 - **pm** in `tests/amr_subcycling_tests.cpp` (`crucible_amr_subcycling_tests pm` runs it alone): 1(a)'s chamber on
   the base plus two levels with both supplies opening from 0, 20 periods of 4.3 base steps. (a) the period means

@@ -511,17 +511,23 @@ int runCase(const Setup& s) {
     double areaError{};
   };
   double p0Wall = 0;  // the p0 instrument's wall time (its equilibrium solves; SPEED_PLAN.md 7.3)
+  // The series' boundary rates (the outlet flow, the gas's part of F_vac, the wall and plate heat) are means over the
+  // time since the last call, from the composite's booked integrals (Amr::measurements, periodMean;
+  // docs/evidence/PERIOD_MEAN.md), not the last step's: an explicit run takes several steps a sample and shortens the
+  // last to land on it. previousComposite is the composite at the last call (in the checkpoint). The spray's part of
+  // F_vac is still its last step's (Spray::ledger).
+  Measurements previousComposite;
   auto sample = [&]() {
     Sample x;
     x.t = amr.time();
-    double wallHeat = 0, plateHeat = 0, pressureArea = 0, area = 0;
+    const Measurements composite = amr.measurements(), mean = periodMean(composite, previousComposite);
+    previousComposite = composite;
+    x.mdot = mean.outletMassFlow;
+    x.fvac = mean.inletMomentumFlux + mean.wallAxialForce + mean.bodyAxialForce;
+    const double wallHeat = mean.wallHeatFlow, plateHeat = mean.plateHeatFlow;
+    double pressureArea = 0, area = 0;
     for (int l = 0; l < amr.levels(); ++l) {
       const Flow& f = amr.level(l);
-      const auto m = f.measurements();
-      x.mdot += m.outletMassFlow;
-      x.fvac += m.inletMomentumFlux + m.wallAxialForce + m.bodyAxialForce;
-      wallHeat += m.wallHeatFlow;
-      plateHeat += m.plateHeatFlow;
       for (int j = 0; j < f.mesh().nr; ++j) {
         const std::size_t q = f.mesh().index(0, j);
         if (!owned(l, q)) continue;
@@ -764,6 +770,11 @@ int runCase(const Setup& s) {
     io.field(k), io.field(shortened), io.field(flashesAt), io.field(flashReported), io.field(smallestBound), io.field(settledK);
     io.field(csvSize);
     io.field(ends), io.field(passReported);  // the interpolant's step ends (IMPLICIT_TIER1.md, item 3)
+    {  // the composite at the last sample() call (the series' period means): its time and booked integrals
+      auto& i = previousComposite.integrals;
+      io.field(previousComposite.time), io.field(i.inletMass), io.field(i.outletMass), io.field(i.inletMomentum);
+      io.field(i.outletMomentum), io.field(i.wallAxial), io.field(i.bodyAxial), io.field(i.wallHeat), io.field(i.plateHeat);
+    }
   };
   if (checkpoint.read([&](CheckpointReader& in) { fields(in); })) {
     csv = reopenAt(s.out + "_series.csv", csvSize);
@@ -946,6 +957,22 @@ int runCase(const Setup& s) {
   stateOut();
   std::fclose(csv);
   if (settledK == 0) dump("end");
+  {
+    // P2 (night_2026-11-29/runfail.md): the series' period means, summed over the sample periods, are the booked
+    // integrals: the outlet's mass and the hot-gas wall's heat (q_wall is minus the wall's less the plate's). Exact to
+    // round-off when every sample is a step end; with samples interpolated between step ends (passing) only close.
+    double outlet = 0, heat = 0, before = 0;
+    for (const Sample& x : series) {
+      outlet += x.mdot * (x.t - before);
+      heat += x.qWall * (x.t - before);
+      before = x.t;
+    }
+    const auto booked = amr.measurements().integrals;
+    const double bookedHeat = -(booked.wallHeat - booked.plateHeat);
+    std::printf("\nthe series against the booked integrals%s: outlet mass %.17g kg against %.17g (relative difference %.3e); hot-gas "
+                "wall heat %.17g J against %.17g (%.3e)\n", passing ? " (samples interpolated between step ends)" : "", outlet,
+                booked.outletMass, rel(outlet, booked.outletMass), heat, bookedHeat, rel(heat, bookedHeat));
+  }
   std::printf("\nend [%s]: %ld samples, the grid to %.3g s; face area to %.3g at worst; %ld non-finite values; %ld samples with p0 or c* "
               "undefined (no forward flux); worst budgets (a) %.2e, (b) %.2e, (c) %.2e; %ld base steps shortened by the exchange "
               "bound; %ld flashes, %.4g kg flashed\n", label.c_str(), k, worstGrid, worstArea, nonfinite, undefined, worstBudget[0], worstBudget[1],

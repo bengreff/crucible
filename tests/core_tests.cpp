@@ -399,7 +399,7 @@ void chamberChecks() {
      near(one.outletMomentumFlux,after.outletMomentumFlux,1e-9*std::abs(after.inletMomentumFlux),"A one-step period's outlet flux");
      near(one.wallAxialForce,after.wallAxialForce,1e-9*std::abs(after.inletMomentumFlux),"A one-step period's wall force");
      near(one.outletMassFlow,after.outletMassFlow,1e-9*std::abs(after.inletMassFlow),"A one-step period's outlet flow");}
-    // The inlet's and the outlet's booked energy flows (docs/LEDGER.md, L4c; stated 29 November 2026, about 22:45 CST,
+    // The inlet's and the outlet's booked energy flows (docs/LEDGER.md, L4c; stated 29 November 2026, about 22:37 CST,
     // before the code: night_2026-11-29/runfail.md). Measurements carries the total energy the inlet brings and the
     // outlet takes [W], convective and viscous, as the energy budget books them, and their time integrals, so
     // periodMean covers them. The supplied chamber with its igniter firing, 20 periods of 13 us from t = 0: over each,
