@@ -21,6 +21,7 @@ Brief: SPEED_PLAN.md section 5, item 6: samples from BDF2's interpolant, k and o
 - **Part 2** on this branch, criteria first (e819414, 369dc58), then code, NOT built (7c9675b, 4ef4cd1): K2's stall diagnosed by reading (a per-cell floor from the inner loop's unconverged part; n40's error rose 2.1 times as its step fell 2.7 times) with fix F2 (mode rms) and check K2'; the probe for check P; I1 (pseudo-CFL schedule), I2 (second-order first iterate; checkpoint version 3, check R3); red-black and Jacobi smoothers (checks S-P, S-T). Runs prepared as `implicit_tier1/part2.sh` (8b442e8), not launched.
 - **Part 3**: the passing samples' rates as period means of the interpolated integrals, for after runfail's period-mean port. Criteria 3fee7a8, amended 9f0c594 and 48e3ea2; code eba334c on branch `implicit-period-mean` (from runfail's 1640586), NOT built; runs prepared as `implicit_tier1/part3.sh` (edd3a94).
 - The lead's word: part 2's code stays on this branch until built; part 3 rebases after runfail's port lands.
+- 22:52 to 23:00 (the lead's 22:58 message): I3 (Anderson) and I4 (the turbulence's own relaxation) registered (d39366b) and coded (8b94a9f), NOT built; the smoothers and I2 read line by line against LU-SGS and the checkpoint path (d6a25bd: point Jacobi is not diagonally dominant at pseudo CFL 3, derived); part2.sh read again and fixed before any launch (ae6b787), `bash -n` clean on all three scripts.
 
 ## Next (in order, once backhouse is back)
 
