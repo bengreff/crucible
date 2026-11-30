@@ -25,8 +25,15 @@ struct Species {
 // Molecular transport fits in the form of Cantera's GasTransport (degree 4 in ln T):
 // sqrt(mu_k / sqrt(T)) [Pa s], lambda_k / sqrt(T) [W/(m K)], and D_kj p / T^1.5 [m^2 Pa/s] for the
 // species pairs k <= j in row order (00, 01, ..., 0n, 11, ...).
+// floor: the lowest temperature the fits were made over [K]; 0 if not recorded. Below it Medium::transport
+// holds each polynomial at its value at the floor, and only the explicit powers of T continue (mu and
+// lambda as sqrt(T), D as T^1.5 / p: kinetic theory with the collision integrals frozen there). A model,
+// not a validated property. A polynomial of degree 4 in ln T has no meaning outside its range: H2's
+// viscosity polynomial, fitted from 60 K, crosses zero at 5.853 K, and tier 1's nozzle core sat on it
+// (docs/evidence/night_2026-11-29/runfail.md). With floor 0 the polynomials are evaluated wherever asked.
 struct TransportFits {
     std::vector<std::array<double, 5>> viscosity, conductivity, diffusion;
+    double floor{0};
 };
 // Ideal-gas mixture of thermally perfect species. Every gas in the core is one of these; a
 // calorically perfect gas is a single species with constant cp (Medium::perfectGas).

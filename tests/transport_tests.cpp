@@ -50,6 +50,12 @@
 //      (d) pure H2 and pure O2: the viscosity equals (T^(1/4) P(ln 60))^2 below 60 K and (T^(1/4) P(ln T))^2 at
 //          60, 100, 300, 1000 and 3000 K, P the species' own polynomial, to 1e-12.
 //      Reported: H2's viscosity at 5.8553 K. Expected: (b), (c) and (d) FAIL before the fix; all pass with it.
+//      Test correction (29 November 2026, 22:16 CST, after the first runs; the rule and (b) to (d) unchanged): (a)
+//      asked every diffusion coefficient to be positive, but a pure gas's own D_km = (1 - Y_k) / sum is zero by
+//      its definition, so (a) failed on all 8,000 points of the two pure gases with the fix and without. (a) now
+//      asks a species with Y_k = 1 for a finite coefficient that is not negative. First results, before this
+//      correction: unfixed (a) 13,930, (b) 7,068, (c) 13,280 points and (d) 1.0; fixed (a) 8,000, (b) 0, (c) 0,
+//      (d) 2.2e-16.
 //      With the argument "floor" the program runs check 5 alone.
 #include <algorithm>
 #include <array>
@@ -208,7 +214,7 @@ void belowFloor() {
       bool positive = std::isfinite(now.viscosity) && now.viscosity > 0 && std::isfinite(now.conductivity) && now.conductivity > 0;
       bool rose = now.viscosity > prev.viscosity || now.conductivity > prev.conductivity;
       for (std::size_t k = 0; k < n; ++k) {
-        positive = positive && std::isfinite(d[k]) && d[k] > 0;
+        positive = positive && std::isfinite(d[k]) && (y[k] < 1 - 1e-12 ? d[k] > 0 : d[k] >= 0);
         rose = rose || d[k] > dPrev[k];
       }
       const double low = std::pow(t / floor, 1.5), mu = now.viscosity / at60.viscosity, lambda = now.conductivity / at60.conductivity;

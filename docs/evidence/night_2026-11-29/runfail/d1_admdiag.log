@@ -1,0 +1,81 @@
+ADMDIAG second stage t 3.108022800e-03 cell 1617 z 1.022363e+00 r 3.672477e-02 rho 1.573899e-03 e -3.752760e+06 floor -3.785783e+06 rhok 1.724747e+01 rhoomega -3.984196e+02 partial min 0.000e+00 sum 1.573899e-03
+ADMDIAG exit: level 0 second stage, t 3.108022800e-03 dt 2.864485e-07 half 0
+ADMDIAG rejected base step: t 3.108022800e-03 dt 2.864485e-07 attempt 0
+ADMDIAG first stage t 3.108166024e-03 cell 1617 z 1.022363e+00 r 3.672477e-02 rho 1.573921e-03 e -3.752768e+06 floor -3.785783e+06 rhok 1.726026e+01 rhoomega -2.168664e+04 partial min 0.000e+00 sum 1.573921e-03
+ADMDIAG exit: level 0 first stage, t 3.108166024e-03 dt 2.864457e-07 half 0
+ADMDIAG rejected base step: t 3.108166024e-03 dt 2.864457e-07 attempt 0
+ADMDIAG first stage t 3.108166024e-03 cell 1617 z 1.022363e+00 r 3.672477e-02 rho 1.573900e-03 e -3.752764e+06 floor -3.785783e+06 rhok 1.725351e+01 rhoomega -7.446410e+03 partial min 0.000e+00 sum 1.573900e-03
+ADMDIAG exit: level 0 first stage, t 3.108166024e-03 dt 1.432229e-07 half 0
+ADMDIAG rejected base step: t 3.108166024e-03 dt 1.432229e-07 attempt 1
+ADMDIAG first stage t 3.108166024e-03 cell 1617 z 1.022363e+00 r 3.672477e-02 rho 1.573890e-03 e -3.752762e+06 floor -3.785783e+06 rhok 1.725002e+01 rhoomega -3.121574e+03 partial min 0.000e+00 sum 1.573890e-03
+ADMDIAG exit: level 0 first stage, t 3.108166024e-03 dt 7.161143e-08 half 0
+ADMDIAG rejected base step: t 3.108166024e-03 dt 7.161143e-08 attempt 2
+ADMDIAG first stage t 3.108166024e-03 cell 1617 z 1.022363e+00 r 3.672477e-02 rho 1.573884e-03 e -3.752761e+06 floor -3.785783e+06 rhok 1.724824e+01 rhoomega -1.427545e+03 partial min 0.000e+00 sum 1.573884e-03
+ADMDIAG exit: level 0 first stage, t 3.108166024e-03 dt 3.580572e-08 half 0
+ADMDIAG rejected base step: t 3.108166024e-03 dt 3.580572e-08 attempt 3
+ADMDIAG first stage t 3.108166024e-03 cell 1617 z 1.022363e+00 r 3.672477e-02 rho 1.573882e-03 e -3.752760e+06 floor -3.785783e+06 rhok 1.724733e+01 rhoomega -6.782391e+02 partial min 0.000e+00 sum 1.573882e-03
+ADMDIAG exit: level 0 first stage, t 3.108166024e-03 dt 1.790286e-08 half 0
+ADMDIAG rejected base step: t 3.108166024e-03 dt 1.790286e-08 attempt 4
+ADMDIAG first stage t 3.108166024e-03 cell 1617 z 1.022363e+00 r 3.672477e-02 rho 1.573881e-03 e -3.752760e+06 floor -3.785783e+06 rhok 1.724688e+01 rhoomega -3.259932e+02 partial min 0.000e+00 sum 1.573881e-03
+ADMDIAG exit: level 0 first stage, t 3.108166024e-03 dt 8.951429e-09 half 0
+ADMDIAG rejected base step: t 3.108166024e-03 dt 8.951429e-09 attempt 5
+ADMDIAG first stage t 3.108166024e-03 cell 1617 z 1.022363e+00 r 3.672477e-02 rho 1.573880e-03 e -3.752760e+06 floor -3.785783e+06 rhok 1.724665e+01 rhoomega -1.552408e+02 partial min 0.000e+00 sum 1.573880e-03
+ADMDIAG exit: level 0 first stage, t 3.108166024e-03 dt 4.475715e-09 half 0
+ADMDIAG rejected base step: t 3.108166024e-03 dt 4.475715e-09 attempt 6
+ADMDIAG first stage t 3.108166024e-03 cell 1617 z 1.022363e+00 r 3.672477e-02 rho 1.573880e-03 e -3.752760e+06 floor -3.785783e+06 rhok 1.724654e+01 rhoomega -7.117953e+01 partial min 0.000e+00 sum 1.573880e-03
+ADMDIAG exit: level 0 first stage, t 3.108166024e-03 dt 2.237857e-09 half 0
+ADMDIAG rejected base step: t 3.108166024e-03 dt 2.237857e-09 attempt 7
+ADMDIAG first stage t 3.108166024e-03 cell 1617 z 1.022363e+00 r 3.672477e-02 rho 1.573879e-03 e -3.752760e+06 floor -3.785783e+06 rhok 1.724648e+01 rhoomega -2.947425e+01 partial min 0.000e+00 sum 1.573879e-03
+ADMDIAG exit: level 0 first stage, t 3.108166024e-03 dt 1.118929e-09 half 0
+ADMDIAG rejected base step: t 3.108166024e-03 dt 1.118929e-09 attempt 8
+ADMDIAG first stage t 3.108166024e-03 cell 1617 z 1.022363e+00 r 3.672477e-02 rho 1.573879e-03 e -3.752760e+06 floor -3.785783e+06 rhok 1.724645e+01 rhoomega -8.702519e+00 partial min 0.000e+00 sum 1.573879e-03
+ADMDIAG exit: level 0 first stage, t 3.108166024e-03 dt 5.594643e-10 half 0
+ADMDIAG rejected base step: t 3.108166024e-03 dt 5.594643e-10 attempt 9
+ADMDIAG second stage t 3.108166024e-03 cell 1617 z 1.022363e+00 r 3.672477e-02 rho 1.573879e-03 e -3.752760e+06 floor -3.785783e+06 rhok 1.724643e+01 rhoomega -5.942587e+01 partial min 0.000e+00 sum 1.573879e-03
+ADMDIAG exit: level 0 second stage, t 3.108166024e-03 dt 2.797322e-10 half 0
+ADMDIAG rejected base step: t 3.108166024e-03 dt 2.797322e-10 attempt 10
+ADMDIAG second stage t 3.108166024e-03 cell 1617 z 1.022363e+00 r 3.672477e-02 rho 1.573879e-03 e -3.752760e+06 floor -3.785783e+06 rhok 1.724643e+01 rhoomega -7.418750e+00 partial min 0.000e+00 sum 1.573879e-03
+ADMDIAG exit: level 0 second stage, t 3.108166024e-03 dt 1.398661e-10 half 0
+ADMDIAG rejected base step: t 3.108166024e-03 dt 1.398661e-10 attempt 11
+ADMDIAG first stage t 3.108166094e-03 cell 1617 z 1.022363e+00 r 3.672477e-02 rho 1.573921e-03 e -3.752768e+06 floor -3.785783e+06 rhok 1.725734e+01 rhoomega -7.579430e+04 partial min 0.000e+00 sum 1.573921e-03
+ADMDIAG exit: level 0 first stage, t 3.108166094e-03 dt 2.864457e-07 half 0
+ADMDIAG rejected base step: t 3.108166094e-03 dt 2.864457e-07 attempt 0
+ADMDIAG first stage t 3.108166094e-03 cell 1617 z 1.022363e+00 r 3.672477e-02 rho 1.573900e-03 e -3.752764e+06 floor -3.785783e+06 rhok 1.725205e+01 rhoomega -2.870291e+04 partial min 0.000e+00 sum 1.573900e-03
+ADMDIAG exit: level 0 first stage, t 3.108166094e-03 dt 1.432229e-07 half 0
+ADMDIAG rejected base step: t 3.108166094e-03 dt 1.432229e-07 attempt 1
+ADMDIAG first stage t 3.108166094e-03 cell 1617 z 1.022363e+00 r 3.672477e-02 rho 1.573890e-03 e -3.752762e+06 floor -3.785783e+06 rhok 1.724929e+01 rhoomega -1.254047e+04 partial min 0.000e+00 sum 1.573890e-03
+ADMDIAG exit: level 0 first stage, t 3.108166094e-03 dt 7.161143e-08 half 0
+ADMDIAG rejected base step: t 3.108166094e-03 dt 7.161143e-08 attempt 2
+ADMDIAG first stage t 3.108166094e-03 cell 1617 z 1.022363e+00 r 3.672477e-02 rho 1.573884e-03 e -3.752761e+06 floor -3.785783e+06 rhok 1.724787e+01 rhoomega -5.861240e+03 partial min 0.000e+00 sum 1.573884e-03
+ADMDIAG exit: level 0 first stage, t 3.108166094e-03 dt 3.580572e-08 half 0
+ADMDIAG rejected base step: t 3.108166094e-03 dt 3.580572e-08 attempt 3
+ADMDIAG first stage t 3.108166094e-03 cell 1617 z 1.022363e+00 r 3.672477e-02 rho 1.573882e-03 e -3.752760e+06 floor -3.785783e+06 rhok 1.724715e+01 rhoomega -2.830555e+03 partial min 0.000e+00 sum 1.573882e-03
+ADMDIAG exit: level 0 first stage, t 3.108166094e-03 dt 1.790286e-08 half 0
+ADMDIAG rejected base step: t 3.108166094e-03 dt 1.790286e-08 attempt 4
+ADMDIAG first stage t 3.108166094e-03 cell 1617 z 1.022363e+00 r 3.672477e-02 rho 1.573881e-03 e -3.752760e+06 floor -3.785783e+06 rhok 1.724679e+01 rhoomega -1.387916e+03 partial min 0.000e+00 sum 1.573881e-03
+ADMDIAG exit: level 0 first stage, t 3.108166094e-03 dt 8.951429e-09 half 0
+ADMDIAG rejected base step: t 3.108166094e-03 dt 8.951429e-09 attempt 5
+ADMDIAG first stage t 3.108166094e-03 cell 1617 z 1.022363e+00 r 3.672477e-02 rho 1.573880e-03 e -3.752760e+06 floor -3.785783e+06 rhok 1.724661e+01 rhoomega -6.842438e+02 partial min 0.000e+00 sum 1.573880e-03
+ADMDIAG exit: level 0 first stage, t 3.108166094e-03 dt 4.475715e-09 half 0
+ADMDIAG rejected base step: t 3.108166094e-03 dt 4.475715e-09 attempt 6
+ADMDIAG first stage t 3.108166094e-03 cell 1617 z 1.022363e+00 r 3.672477e-02 rho 1.573880e-03 e -3.752760e+06 floor -3.785783e+06 rhok 1.724652e+01 rhoomega -3.367551e+02 partial min 0.000e+00 sum 1.573880e-03
+ADMDIAG exit: level 0 first stage, t 3.108166094e-03 dt 2.237857e-09 half 0
+ADMDIAG rejected base step: t 3.108166094e-03 dt 2.237857e-09 attempt 7
+ADMDIAG first stage t 3.108166094e-03 cell 1617 z 1.022363e+00 r 3.672477e-02 rho 1.573879e-03 e -3.752760e+06 floor -3.785783e+06 rhok 1.724647e+01 rhoomega -1.640898e+02 partial min 0.000e+00 sum 1.573879e-03
+ADMDIAG exit: level 0 first stage, t 3.108166094e-03 dt 1.118929e-09 half 0
+ADMDIAG rejected base step: t 3.108166094e-03 dt 1.118929e-09 attempt 8
+ADMDIAG first stage t 3.108166094e-03 cell 1617 z 1.022363e+00 r 3.672477e-02 rho 1.573879e-03 e -3.752760e+06 floor -3.785783e+06 rhok 1.724645e+01 rhoomega -7.802error: AMR: could not advance an admissible state after 14 base-step reductions.
+ADMDIAG exit: level 0 first stage, t 3.108166094e-03 dt 5.594643e-10 half 0
+ADMDIAG rejected base step: t 3.108166094e-03 dt 5.594643e-10 attempt 9
+ADMDIAG first stage t 3.108166094e-03 cell 1617 z 1.022363e+00 r 3.672477e-02 rho 1.573879e-03 e -3.752760e+06 floor -3.785783e+06 rhok 1.724644e+01 rhoomega -3.506106e+01 partial min 0.000e+00 sum 1.573879e-03
+ADMDIAG exit: level 0 first stage, t 3.108166094e-03 dt 2.797322e-10 half 0
+ADMDIAG rejected base step: t 3.108166094e-03 dt 2.797322e-10 attempt 10
+ADMDIAG first stage t 3.108166094e-03 cell 1617 z 1.022363e+00 r 3.672477e-02 rho 1.573879e-03 e -3.752760e+06 floor -3.785783e+06 rhok 1.724643e+01 rhoomega -1.359538e+01 partial min 0.000e+00 sum 1.573879e-03
+ADMDIAG exit: level 0 first stage, t 3.108166094e-03 dt 1.398661e-10 half 0
+ADMDIAG rejected base step: t 3.108166094e-03 dt 1.398661e-10 attempt 11
+ADMDIAG first stage t 3.108166094e-03 cell 1617 z 1.022363e+00 r 3.672477e-02 rho 1.573879e-03 e -3.752760e+06 floor -3.785783e+06 rhok 1.724643e+01 rhoomega -2.866731e+00 partial min 0.000e+00 sum 1.573879e-03
+ADMDIAG exit: level 0 first stage, t 3.108166094e-03 dt 6.993304e-11 half 0
+ADMDIAG rejected base step: t 3.108166094e-03 dt 6.993304e-11 attempt 12
+ADMDIAG second stage t 3.108166094e-03 cell 1617 z 1.022363e+00 r 3.672477e-02 rho 1.573879e-03 e -3.752760e+06 floor -3.785783e+06 rhok 1.724643e+01 rhoomega -3.100088e+00 partial min 0.000e+00 sum 1.573879e-03
+ADMDIAG exit: level 0 second stage, t 3.108166094e-03 dt 3.496652e-11 half 0
+ADMDIAG rejected base step: t 3.108166094e-03 dt 3.496652e-11 attempt 13

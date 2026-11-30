@@ -1,0 +1,28 @@
+launch 2026-11-29 21:41:24 CST, load 20.10, binary /home/greff/crucible_n29_runfail/bin/t1_f 1ef89249, extra: CRUCIBLE_CHEM_COLD=0
+     one step: dt 1.436e-06 s, budgets mass -3.537e-16, energy 1.364e-15
+--- t 0.000 ms  [DEVELOPMENT (protocol §6): not the reported case]
+  budgets: none before the first step
+  chemistry skipped / integrated (ReactingFlow::setChemistrySkip): level 0: 0 / 0 (0 cold since this process started)
+--- t 0.500 ms  [DEVELOPMENT (protocol §6): not the reported case]
+  budgets: (a) gas 1.04e-14, (b) liquid 0.00e+00, (c) whole system 1.04e-14 (limit 1e-11)
+  chemistry skipped / integrated (ReactingFlow::setChemistrySkip): level 0: 2974455 / 115209 (0 cold since this process started)
+--- t 1.000 ms  [DEVELOPMENT (protocol §6): not the reported case]
+  budgets: (a) gas 8.29e-15, (b) liquid 0.00e+00, (c) whole system 8.29e-15 (limit 1e-11)
+  chemistry skipped / integrated (ReactingFlow::setChemistrySkip): level 0: 6345043 / 771197 (0 cold since this process started)
+--- t 1.500 ms  [DEVELOPMENT (protocol §6): not the reported case]
+  budgets: (a) gas 2.07e-14, (b) liquid 0.00e+00, (c) whole system 2.07e-14 (limit 1e-11)
+  chemistry skipped / integrated (ReactingFlow::setChemistrySkip): level 0: 9970497 / 1191391 (0 cold since this process started)
+--- t 2.000 ms  [DEVELOPMENT (protocol §6): not the reported case]
+  budgets: (a) gas 6.22e-15, (b) liquid 0.00e+00, (c) whole system 6.22e-15 (limit 1e-11)
+  chemistry skipped / integrated (ReactingFlow::setChemistrySkip): level 0: 14124372 / 1309644 (0 cold since this process started)
+--- t 2.500 ms  [DEVELOPMENT (protocol §6): not the reported case]
+  budgets: (a) gas 5.60e-14, (b) liquid 0.00e+00, (c) whole system 5.60e-14 (limit 1e-11)
+  chemistry skipped / integrated (ReactingFlow::setChemistrySkip): level 0: 18293376 / 1331712 (0 cold since this process started)
+--- t 3.000 ms  [DEVELOPMENT (protocol §6): not the reported case]
+  budgets: (a) gas 4.97e-14, (b) liquid 0.00e+00, (c) whole system 4.97e-14 (limit 1e-11)
+  chemistry skipped / integrated (ReactingFlow::setChemistrySkip): level 0: 22464693 / 1332395 (0 cold since this process started)
+--- t 3.300 ms  [DEVELOPMENT (protocol §6): not the reported case]
+  budgets: (a) gas 4.14e-14, (b) liquid 0.00e+00, (c) whole system 4.14e-14 (limit 1e-11)
+  chemistry skipped / integrated (ReactingFlow::setChemistrySkip): level 0: 25003653 / 1332395 (0 cold since this process started)
+end [DEVELOPMENT (protocol §6): not the reported case]: 330 samples, the grid to 4.34e-19 s; face area to 0 at worst; 0 non-finite values; 7 samples with p0 or c* undefined (no forward flux); worst budgets (a) 5.60e-14, (b) 0.00e+00, (c) 5.60e-14; 0 base steps shortened by the exchange bound; 0 flashes, 0 kg flashed
+real 311.46

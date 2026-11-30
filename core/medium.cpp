@@ -147,7 +147,8 @@ Medium::Transport Medium::transport(double t,double p,const double* y,double* di
     const std::size_t n=size();
     work.resize(n*(5+n));
     double *x=work.data(),*mu=x+n,*root=mu+n,*inverseRoot=root+n,*lambda=inverseRoot+n,*inverseBinary=lambda+n;
-    const double logt=std::log(t),sqrtT=std::sqrt(t),t14=std::sqrt(sqrtT),t15=t*sqrtT;
+    // The polynomials are held below the fits' floor (TransportFits::floor); T's explicit powers continue.
+    const double logt=std::log(std::max(t,fits_.floor)),sqrtT=std::sqrt(t),t14=std::sqrt(sqrtT),t15=t*sqrtT;
     auto poly=[&](const std::array<double,5>& c){return c[0]+logt*(c[1]+logt*(c[2]+logt*(c[3]+logt*c[4])));};
     double moles=0;
     for(std::size_t k=0;k<n;++k) moles+=y[k]*inverseMass_[k];

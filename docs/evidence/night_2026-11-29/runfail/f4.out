@@ -1,0 +1,30 @@
+Sun Nov 29 21:56:00 CST 2026
+dfa546ede21096736041f3e70a5c44f0  /home/greff/crucible_n29_runfail/spA/core/spray.cpp
+72833c276bdecc8627902b24e3f8b112  /home/greff/crucible_n29_runfail/spA/tests/spray_tests.cpp
+built A 21:56:24
+spray_tests A exit 1 21:59:49
+  (b) |h_medium - h_NIST| on the engine's zero [J/kg]                            1.245e+03 (limit 1e+03)  FAIL
+  (b) KH-RT: liquid mass through every child and RT event                        1.044e-12 (limit 1e-13)  FAIL
+F3. Heun's stage 2 just short of saturation
+  (F3) no throw; every drop vaporised or at least its start and above the floor (bad runs) 0.000e+00 (limit 0e+00)  PASS
+  (F3) the liquid energy budget, worst over the sweep                            7.815e-16 (limit 1e-12)  PASS
+F4. A sub-step retaken toward saturation (the i10s stall)
+  (F4) every advance returns within 30 s of wall (runs completed before the stall) 0.000e+00 (limit 1e+02)  FAIL
+FAIL: 3 failure(s); the program exits here, since the stalled advance cannot be stopped
+81ebc779a8ad17cd803eddfde7c47cc0  /home/greff/crucible_n29_runfail/spB/core/spray.cpp
+72833c276bdecc8627902b24e3f8b112  /home/greff/crucible_n29_runfail/spB/tests/spray_tests.cpp
+built B 22:00:15
+spray_tests B exit 1 22:01:33
+  (b) |h_medium - h_NIST| on the engine's zero [J/kg]                            1.245e+03 (limit 1e+03)  FAIL
+  (b) KH-RT: liquid mass through every child and RT event                        1.044e-12 (limit 1e-13)  FAIL
+F3. Heun's stage 2 just short of saturation
+  (F3) no throw; every drop vaporised or at least its start and above the floor (bad runs) 0.000e+00 (limit 0e+00)  PASS
+  (F3) the liquid energy budget, worst over the sweep                            7.004e-16 (limit 1e-12)  PASS
+F4. A sub-step retaken toward saturation (the i10s stall)
+  (F4) every advance returns within 30 s of wall (runs completed)                1.230e+02 (limit 1e+02)  PASS
+  (F4) no throw; every drop vaporised or at least its start and above the floor (bad runs) 0.000e+00 (limit 0e+00)  PASS
+  (F4) the liquid energy budget, worst over the sweep                            6.834e-16 (limit 1e-12)  PASS
+  (F4) the most sub-steps in a run                                               1.380e+02 (limit 1e+03)  PASS
+FAIL: 2 failure(s)
+lines differing outside F4: 12
+Sun Nov 29 22:01:33 CST 2026

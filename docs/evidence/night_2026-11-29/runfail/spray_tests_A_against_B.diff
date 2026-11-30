@@ -1,0 +1,20 @@
+39c39
+<   5415 steps in 9.6 s; 99 parcels injected, 201 children, 247 held at the end; 4 wall hits, 0 flashes, 3 vaporised, 0 clamped condensation sub-steps, 525926 sub-steps
+---
+>   5415 steps in 9.5 s; 99 parcels injected, 201 children, 247 held at the end; 4 wall hits, 0 flashes, 3 vaporised, 0 clamped condensation sub-steps, 525926 sub-steps
+66c66
+<   2168 steps in 2.5 s; 40 parcels injected, 9 children, 48 held at the end; 0 wall hits, 0 flashes, 1 vaporised, 0 clamped condensation sub-steps, 51304 sub-steps
+---
+>   2168 steps in 2.3 s; 40 parcels injected, 9 children, 48 held at the end; 0 wall hits, 0 flashes, 1 vaporised, 0 clamped condensation sub-steps, 51304 sub-steps
+83c83
+<   81 runs, dt 0.10 to 1.70 us: 0 threw, 0 vaporised; coldest end T 95.175885 K (start 93.894757, floor 54.361); most sub-steps in a run 23
+---
+>   81 runs, dt 0.10 to 1.70 us: 0 threw, 0 vaporised; coldest end T 95.175885 K (start 93.894757, floor 54.361); most sub-steps in a run 9
+85,87c85,87
+<   (F3) the liquid energy budget, worst over the sweep                            7.815e-16 (limit 1e-12)  PASS
+<   start T 96.281097 K (0.00 K below the stalled drop's), dt 2 us: the advance has not returned in 30 s
+< FAIL: 3 failure(s); the program exits here, since the stalled advance cannot be stopped
+---
+>   (F3) the liquid energy budget, worst over the sweep                            7.004e-16 (limit 1e-12)  PASS
+>   123 runs: 0 threw, 0 vaporised; least warming 7.187930 K, warmest end T 104.861595 K (saturation 114.583641 K); most sub-steps in a run 138
+> FAIL: 2 failure(s)

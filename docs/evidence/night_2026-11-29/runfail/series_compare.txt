@@ -1,0 +1,12 @@
+c0 against e1s : 310 common rows; first difference ('9.0000000000000006e-05', 'p0_Pa', '1.07e-14')
+  largest so far by row: 0.00101:7.0e-13 0.00151:7.0e-13 0.00201:4.0e-06 0.00251:5.9e-04 0.00301:5.9e-04
+  largest per column: mdot_kg_s=6.1e-04 fvac_N=8.9e-05 isp_chambe=8.9e-05 isp_inlet_=8.9e-05 p0_Pa=5.5e-10 pface_Pa=4.4e-10 cstar_m_s=6.1e-04 qwall_W=2.6e-05 qface_W=1.7e-09 liquid_kg=0.0e+00
+d1 against e1s : 310 common rows; first difference None
+  largest so far by row: 0.00101:0.0e+00 0.00151:0.0e+00 0.00201:0.0e+00 0.00251:0.0e+00 0.00301:0.0e+00
+  largest per column: mdot_kg_s=0.0e+00 fvac_N=0.0e+00 isp_chambe=0.0e+00 isp_inlet_=0.0e+00 p0_Pa=0.0e+00 pface_Pa=0.0e+00 cstar_m_s=0.0e+00 qwall_W=0.0e+00 qface_W=0.0e+00 liquid_kg=0.0e+00
+c0 against e1h : 330 common rows; first difference ('6.0000000000000008e-05', 'p0_Pa', '6.61e-16')
+  largest so far by row: 0.00101:1.8e-15 0.00151:1.8e-15 0.00201:1.8e-15 0.00251:1.8e-15 0.00301:2.0e-15
+  largest per column: mdot_kg_s=0.0e+00 fvac_N=3.5e-16 isp_chambe=3.4e-16 isp_inlet_=3.4e-16 p0_Pa=2.0e-15 pface_Pa=1.3e-16 cstar_m_s=2.0e-15 qwall_W=1.4e-16 qface_W=2.0e-16 liquid_kg=0.0e+00
+c0 against e1 : 330 common rows; first difference ('6.0000000000000008e-05', 'p0_Pa', '6.61e-16')
+  largest so far by row: 0.00101:1.8e-15 0.00151:1.8e-15 0.00201:1.8e-15 0.00251:1.8e-15 0.00301:2.0e-15
+  largest per column: mdot_kg_s=0.0e+00 fvac_N=3.5e-16 isp_chambe=3.4e-16 isp_inlet_=3.4e-16 p0_Pa=2.0e-15 pface_Pa=1.3e-16 cstar_m_s=2.0e-15 qwall_W=1.4e-16 qface_W=2.0e-16 liquid_kg=0.0e+00

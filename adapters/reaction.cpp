@@ -185,6 +185,7 @@ TransportFits transportFits(const std::string& mechanism, double minTemperature)
   if (transport.CKMode()) throw std::runtime_error("CHEMKIN-mode transport fits are not supported");
   const std::size_t n = solution->thermo()->nSpecies();
   TransportFits fits;
+  fits.floor = solution->thermo()->minTemp();  // Cantera fits from the phase's lowest temperature
   fits.viscosity.resize(n);
   fits.conductivity.resize(n);
   for (std::size_t k = 0; k < n; ++k) {

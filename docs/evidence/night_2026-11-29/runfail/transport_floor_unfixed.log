@@ -1,0 +1,7 @@
+5. Below the fits' floor (tier 1's medium, fits from 60 K)
+  5a. finite and positive (points failing, of 16,000)        1.149e+04 (limit 0.0e+00)  FAIL
+  5b. nothing rises as T falls (points failing)              7.068e+03 (limit 0.0e+00)  FAIL
+  5c. mu, lambda / at 60 K within [(T/60)^1.5, 1] (failing)  1.328e+04 (limit 0.0e+00)  FAIL
+  H2 at 5.8553 K: viscosity 6.611052e-14 Pa s (the rule's 8.360195e-07; the polynomial at 5.8553 K gives 6.611052e-14)
+  5d. pure H2 and O2 against the rule's form, 11 temperatures 1.000e+00 (limit 1.0e-12)  FAIL
+4 failures
