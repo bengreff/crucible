@@ -330,3 +330,15 @@ Work = inner iterations over [0.5, 10] ms, accepted plus rejected attempts, from
 ### R3, the restart with the second-order first iterate: PASS
 
 - pI2 (with `CRUCIBLE_STATE_OUT`) against r3b, killed at sample 380 (k 329) and resumed at 2 threads from 3.53092 ms (353 samples, 1,926 base steps): the state files identical (2,062,592 bytes, the increment before the last in them), the series identical, the end lines identical.
+
+### S-P and S-T, the smoothers that are not sequential: PASS (correctness); red-black costs LU-SGS's inner iterations on tier 1
+
+- **S-P** (case P, 192 columns, the criterion-1 ladder's fixed steps, inner tolerance 1e-11): at every step size the error against the explicit reference is the same to the 5 printed digits for LU-SGS, red-black (2 sweeps) and Jacobi (4 sweeps): 1.6904e-1, 1.2891e-1, 7.1685e-2, 2.5404e-2, 7.0831e-3, 1.8389e-3. Budgets at most 2.5e-15; no rejected step; one step at acoustic CFL 8 ended at the 400-iteration limit in all three (the fixed-step mode takes it). Criterion 1's order is the same FAIL in all three (0.847, 1.497), as on the base binary. **PASS.**
+  - Inner iterations per step against LU-SGS's, from CFL 8 down to 0.25: red-black 1.07, 1.03, 1.24, 1.29, 1.30, 1.08; Jacobi 1.04, 1.02, 1.01, 1.00, 0.99, 0.98 (derived). Jacobi's feared divergence (the derived risk above) did not show on this inviscid case with 2 rows; its 4 sweeps do about 4 times LU-SGS's neighbour products per iteration, red-black's 2 about twice (derived).
+- **S-T** (pS: red-black, 2 sweeps, n40x's settings, to 10 ms): work 9,878 inner iterations over [0.5, 10] ms against p40's 10,021 (0.986, derived); the series against m40 within RMS 2.9e-5 and largest 3.1e-4 (mdot); worst budget (a) 1.53e-13; 10 ms reached, 0 non-finite values. **PASS** (correctness); no gain bar was set.
+- So on tier 1's lead a two-colour Gauss-Seidel converges as fast per iteration as LU-SGS's sequential sweeps (measured), at about twice the neighbour work per iteration (derived). For the device that is the parallel smoother to try first against the wavefront LU-SGS (GPU_PORT.md).
+
+### Part 2 in one place
+
+- PASS: I0, R3, I3 (Anderson: a third fewer inner iterations), S-P, S-T. FAIL as registered: P (the diagnosis of K2's stall), K2' (F2 still sets 93% of the steps). No gain at the 20% bar: I1 (17%), I2 (4%), I4 (0%; 16% over-relaxed at 1.5, reported).
+- Every switch stays off by default. Anderson is the candidate to turn on, after its own restart check (its history is restarted at each attempt and lives only inside a step, so a restart cannot see it; derived from the code, not run).
