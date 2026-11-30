@@ -1,0 +1,86 @@
+# The spray's speed (SPEED_PLAN.md section 5, item 2; 29 November 2026)
+
+What the Lagrangian spray costs past t_L, where the time goes, and the changes that cut it. Every number is labelled
+**measured** (a run, a probe, a timer), **derived** (arithmetic on measured numbers) or **guessed**. All runs are on
+backhouse (gcc 13, WSL Ubuntu), shared tonight with other jobs (load 30 to 49 on 28 threads), so walls carry that noise.
+Evidence files: `spray_speed_2026-11-29/`.
+
+## 1. The probe (print-only)
+
+- **What it is.** `spray_speed_2026-11-29/probe.patch` on t1_f's `core/spray.cpp` (md5 dfa546ed). With `SPRAYPROBE` set
+  (outside the CRUCIBLE_* environment, so a checkpoint's signature holds) it prints one line per base step: sub-steps by the
+  limit that set them and by stage 1's state, parcels by sub-steps in one move, sub-steps by start diameter and by z,
+  rates() calls and their wall by caller and inside rates(), and the wall of each phase of `Spray::afterStep`, plus the
+  driver's `exchangeDt` (outside the spray's own timer). It changes no value the spray computes. `probe_sum.py` sums the lines.
+- **The case.** i10s's `ck.ckpt` (written 14 November by t1_f): **21.18 ms, 45,210 parcels** (measured at the restart; the
+  checkpoint is not the 20.82 ms one the brief expected). Run under t1_f's argv[0] and i10s's environment (resume job
+  `agree_i10s`: `runh.sh i10s 1 10e-6 3e-3 t1_f`), base mesh, implicit step, one thread (`run_case.sh`).
+- **The base steps from 21.18 ms** (12 steps to 21.19126 ms, measured, `probe1_base_steps.txt`):
+  - 45,357 parcels a step; **3.64 sub-steps a parcel**; 9.28 rates() calls a parcel (applyLoads 1, stage 1 3.64,
+    stage 2 3.64, exchangeDt 1). One rates() call is 3.2 to 3.4 us.
+  - **Which limit binds:** the old thermal limit (a quarter of m c_l / stiffness) **71.4%** of sub-steps; the base step's
+    end 27.4%; the eddy's end 1.2%; the 5 November retake 0.01%; drag, mass and the cell crossing never.
+  - **By drop size:** drops under 3 um are 22% of parcels and take **75%** of the sub-steps (under 0.3 um: 223 a parcel;
+    0.3 to 1 um: 32; 1 to 3 um: 5.0; above 10 um: 1.06). 70% of parcels take one sub-step.
+  - **By state:** 99.99% of sub-steps are drops evaporating below saturation; condensing drops 240 sub-steps; none boiling.
+  - **Where the wall goes:** the spray is **88%** of the base step's 1.78 s (one thread), counting exchangeDt. The run's own
+    "spray's share" line leaves exchangeDt out. Of the spray: the parcel loop 77%, exchangeDt 12%, applyLoads 10%; snapshot,
+    locate, gather, merge, exchange and release together 0.9%. rates() is 90% of the spray.
+  - **Inside rates():** the film integrals 34%, the B_T solves 31%, Medium::transport 14%, the two Medium::properties 5%,
+    the rest 16%.
+- **Reading (derived).** The cost is the stiff heating of small drops near their wet bulb: their thermal time scales as d^2,
+  so a 0.3 um drop's limit is hundreds of times shorter than the base step. The floor with every parcel at one sub-step is
+  4 rates() calls a parcel (2.3 times fewer than now); below that, the cost of one rates() call (film integrals and solves).
+
+## 2. The Zeno stall in the 5 November retake
+
+**Found by the probe** (measured, `stall_parcel.txt`). The step after 21.19126 ms never ends. One parcel (index 34345) takes
+more than 1,000,000 sub-steps in one move, each of 9.1e-22 s, and its state does not change in the last printed digit.
+Stack samples (gdb, 5 of 5) are all in `moveParcel` and `rates()`. i10s's log has no progress line past 21.18 ms from its last
+launch (14 November) to its stop (25 November), which fits this (inferred).
+
+- **The drop.** 1.509342 um, 96.281097 K, condensing (clamped: no evaporation at stage 1, so its stiffness is the
+  conductance alone, 8.35e-7 W/K), in gas at 172.358 K, 735,936.3 Pa, Y_O2 0.8730; T_sat 114.58 K. Stage 1's thermal
+  limit is 1.03 us, so each sub-step first tries 1.03 us.
+- **The loop.** That predictor heats the drop about 19 K (derived from its 6.35e-5 W on 2.0e-15 kg), to just short of
+  saturation, where stage 2's evaporation is far stiffer (the 5 November mechanism). The retake sets the step to stage 2's
+  limit *at that predictor*, 9.1e-22 s. At that step the predictor barely moves, stage 2 agrees with stage 1, and the
+  sub-step is accepted with the drop where it was. The next sub-step starts from the same state and repeats.
+
+### 2.1 The fix and its checks (pre-registered: written and committed before the fix is built or run)
+
+**The fix** (`core/spray.cpp`, `Spray::moveParcel`). A retaken sub-step shrinks to stage 2's limit, but never below a
+quarter of the step it retakes: `step = max(limit, step / 4)`, at most 30 times as now. The quarter keeps the predictor short
+of the stiff region it overshot into, and the existing test (a step over twice stage 2's own limits at its own predictor is
+retaken) still decides acceptance. So the accepted step has the same property as now, and the loop cannot settle on a step at
+which the drop does not move. Every sub-step that is not retaken, or is retaken to a limit of at least a quarter of its
+step, is computed exactly as now.
+
+**Check F5** (new, in `tests/spray_tests.cpp`, beside F3):
+- The stalled drop alone in a chamber at rest (4 x 2 cells, 4 mm by 2 mm), filled with O2 0.30223 and H2 0.69777 by moles
+  (Y_O2 0.87302, derived) at 735,936.3 Pa and 172.358 K. The drop: d 1.509342 um, T 96.281097 K, at rest, count 1.
+  One-way; breakup and dispersion off.
+- At rest its Nusselt number is 2. The run's conductance, 8.35e-7 W/K, matches pi d lambda 2 with lambda 0.088 W/(m K)
+  (derived), a plausible film conductivity, so the run's drop was probably near Re 0 too (inferred). Still, the step that
+  lands the predictor just short of saturation is not known exactly, hence a sweep, as in F3: one `advance(dt)` for each dt
+  from 0.10 to 2.00 us by 0.02 us (96 runs), each a fresh spray on the same flow.
+- **Pass**, on every run:
+  - nothing throws;
+  - the advance takes at most 10,000 sub-steps (`ledger().substeps`);
+  - the drop vaporised, or its T is finite, at least its start and above the table's floor;
+  - the liquid energy budget (`balanceErrors()[1]`) is at most 1e-12 in magnitude.
+  - Reported: the most sub-steps in a run, the coldest and hottest end T, the worst budget.
+- **Expected:** on the unfixed `spray.cpp` at least one run does not finish (the test is killed at 300 s of wall), or one
+  run exceeds 10,000 sub-steps if a printout shows it. With the fix: PASS. If the unfixed code passes F5 (the at-rest drop
+  misses the stall), that is reported, and the tier 1 check below is the evidence.
+
+**The other checks** (on the fix, against the same build without it):
+- The spray checks (`crucible_spray_tests`, `crucible_spray_amr_tests`, `crucible_spray_transfer_tests`) and the ctests
+  face_inlet and chemistry_skip: every check keeps its verdict. The only failures stay the three known on backhouse
+  (S0(b) 1,245 J/kg; KH-RT's mass 1.044e-12; the AMR spray's dt at 1.087e-12). F3 still passes. The check lines that change
+  value are listed.
+- Tier 1's selftest: 0 checks failed.
+- **Tier 1 from i10s's 21.18 ms checkpoint** (one thread, i10s's environment, the fixed binary): it passes 21.19126 ms and
+  reaches 21.50 ms (its first progress line) within 20 minutes of wall, with no throw and budget (b) under the run's 1e-11 at
+  that line. Reported, not judged: the 21.19 ms series row against the unfixed binary's (equal when no deep retake came
+  before it).
