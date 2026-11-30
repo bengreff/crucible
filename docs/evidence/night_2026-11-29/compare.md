@@ -13,3 +13,22 @@ Running notes, newest last. Design and checks: docs/evidence/ANTIMATTER.md secti
 - 23:31: ANTIMATTER_COMPARISON.md committed (0aa075f): the matching row is section 7's z_a = 3L/4 back open, 0.769 +- 0.002, against about 0.855 (paper fig. 2; headline 0.85); central error -0.086, outside every band registered there. A miss, unexplained.
 - 23:33 to 23:35: NOT BLIND runs of the three candidates (comparison section 7; measured): the boosted source +0.031, decay off +0.038, back absorbing +0.043 at 75% and 12.5 T; boost with either of the others 0.834 to 0.838, all three 0.873, against the paper's about 0.855. Nothing of mine left running on backhouse.
 - 23:36 to 23:40: rebased on main 4c14d4d; crucible_beamed_core, crucible_energetic_tests, crucible_mhd_tests and crucible_mhd_nozzle built on the RAM disk with 0 warnings; `paper` prints every eta_n line as antimatter/paper_not_blind_2026-11-29.txt and `mirror checks 0` byte for byte as before (measured). Nothing of mine left running on backhouse.
+
+## Hand-over (worker "compare", wrapping up before 00:35 CST)
+
+**On the branch and checked** (all measured on backhouse's RAM disk, gcc 13 Release, 0 warnings, one thread):
+- `field::Tabulated` (core/coil.*): a field sampled on a uniform (r, z) grid, read bilinearly, the source outside the grid. T1 (4.4e-4 of B0) and T2 (eta_n equal to 5 digits against the direct sum) pass. It makes the fitted coils' field fast enough for 40,000-pion rows.
+- `crucible_beamed_core mirror [checks] [fraction ...]` (ANTIMATTER.md sections 11 and 12) and `crucible_beamed_core paper` (NOT BLIND; ANTIMATTER_COMPARISON.md section 7). The default mode prints section 7's prediction and B1 digit for digit as before.
+
+**Results.**
+- Mirror rows (registered 8ead800 at 23:10 before any code or run; results 569d5e8 at 23:21; both on main; the comparison 0aa075f, also on main): eta_n 0.2648 [0.1721, 0.3555] at z_a = 0, 0.4959 [0.4569, 0.5693] at L/4, 0.6483 [0.6191, 0.7088] at L/2, 0.7613 [0.7416, 0.8083] at 3L/4. M1 passes at every row. The coils' start behind the peak, a design input the brief does not give, dominates the central band.
+- Comparison (ANTIMATTER_COMPARISON.md): the paper's geometry is section 7's z_a = 3L/4 back-open row (same field, no fringe, open forward end). Predicted 0.769 +- 0.002 against about 0.855 published (figure 2; headline 0.85): central error -0.086, outside every band registered there. A miss.
+- Not blind: the paper's stated source motion (10 MeV antiproton moving aft, beta_cm 0.0728) is worth +0.031, about a third of the miss. The remaining 0.054 is the size of either unstated tally difference (decay losses +0.038; backward escapes booked as zero +0.043) and stays unexplained. Nothing was retuned.
+
+**Next steps, in order:**
+1. Find how Keane and Zhang tallied f_n (their ref. 35, Keane and Zhang's first-phase paper, or the Geant4 CHIPS physics list of that time): whether decay was on, at which surface momentum was recorded, and whether forward-leaving particles count against. That decides the remaining 0.054.
+2. A published p-pbar charged-pion momentum spectrum (with pi+ and pi- multiplicities) in place of the monoenergetic 0.81 c; it is item 4 of the comparison's section 5 and the one candidate not run. Register its effect on the 3L/4 row before running.
+3. Antithetic pairs make the standard error conservative; a paired estimator would tighten the pion-count entry of every band.
+4. The hand-over list of worker "antimatter" (antimatter.md) still applies from its item 2 on.
+
+Last build (23:42 to 23:45, rebased on main f95e766): crucible_beamed_core, crucible_energetic_tests, crucible_ledger_tests, crucible_mhd_tests and crucible_mhd_nozzle with 0 warnings; the paper and mirror outputs repeat byte for byte (measured). Nothing of mine runs on backhouse; the RAM-disk tree /dev/shm/n29_compare (about 64 MB) is left for the lead.
