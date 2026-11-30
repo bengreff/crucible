@@ -1,0 +1,46 @@
+G8c inviscid step  1: dt 2.7768008591942146e-08 2.7768008591942146e-08, rejected 0 0
+G8c inviscid step  2: dt 2.7763128816427741e-08 2.7763128816427741e-08, rejected 0 0
+G8c inviscid step  3: dt 2.7711060570301819e-08 2.7711060570301819e-08, rejected 0 0
+G8c inviscid step  4: dt 2.7651575983365807e-08 2.7651575983365807e-08, rejected 0 0
+G8c inviscid step  5: dt 2.7595124171405137e-08 2.7595124171405137e-08, rejected 0 0
+G8c inviscid step  6: dt 1.3771265041592055e-08 1.3771265041592055e-08, rejected 1 1
+G8c inviscid step  7: dt 2.751777594916145e-08 2.751777594916145e-08, rejected 1 1
+G8c inviscid step  8: dt 2.7462892499625512e-08 2.7462892499625512e-08, rejected 1 1
+G8c inviscid step  9: dt 2.7408014197155002e-08 2.7408014197155002e-08, rejected 1 1
+G8c inviscid step 10: dt 2.7355050575311665e-08 2.7355050575311665e-08, rejected 1 1
+G8c inviscid step 11: dt 2.7304176404817081e-08 2.7304176404817081e-08, rejected 1 1
+G8c inviscid step 12: dt 2.7255553335669839e-08 2.7255553335669839e-08, rejected 1 1
+G8c inviscid step 13: dt 2.720932707109176e-08 2.720932707109176e-08, rejected 1 1
+G8c inviscid step 14: dt 2.7165625006181298e-08 2.7165625006181298e-08, rejected 1 1
+G8c inviscid step 15: dt 2.711747861042791e-08 2.711747861042791e-08, rejected 1 1
+G8c inviscid step 16: dt 2.706996288853354e-08 2.706996288853354e-08, rejected 1 1
+G8c inviscid step 17: dt 2.7024012732893505e-08 2.7024012732893505e-08, rejected 1 1
+G8c inviscid step 18: dt 2.6974213637991918e-08 2.6974213637991918e-08, rejected 1 1
+G8c inviscid step 19: dt 2.6921271002434737e-08 2.6921271002434737e-08, rejected 1 1
+G8c inviscid step 20: dt 2.687061704761691e-08 2.687061704761691e-08, rejected 1 1
+G8c inviscid 128x32: PASS (state, partials, k and omega, temperature guesses bitwise equal; budgets bitwise equal; rejected 1 and 1)
+exit 0 (inviscid)
+G8c sst step  1: dt 2.755474293064553e-08 2.755474293064553e-08, rejected 0 0
+G8c sst step  2: dt 2.7554253625608848e-08 2.7554253625608848e-08, rejected 0 0
+G8c sst step  3: dt 2.752798063776379e-08 2.752798063776379e-08, rejected 0 0
+G8c sst step  4: dt 2.7470417973236937e-08 2.7470417973236937e-08, rejected 0 0
+G8c sst step  5: dt 2.7416377559951005e-08 2.7416377559951005e-08, rejected 0 0
+G8c sst step  6: dt 1.3683057562316188e-08 1.3683057562316188e-08, rejected 1 1
+G8c sst step  7: dt 2.7341667583422759e-08 2.7341667583422759e-08, rejected 1 1
+G8c sst step  8: dt 2.7286918998228625e-08 2.7286918998228625e-08, rejected 1 1
+G8c sst step  9: dt 2.7233912788230017e-08 2.7233912788230017e-08, rejected 1 1
+G8c sst step 10: dt 2.71828211893139e-08 2.71828211893139e-08, rejected 1 1
+G8c sst step 11: dt 2.7133805743343893e-08 2.7133805743343893e-08, rejected 1 1
+G8c sst step 12: dt 2.7087014861393068e-08 2.7087014861393068e-08, rejected 1 1
+G8c sst step 13: dt 2.7042581123406372e-08 2.7042581123406372e-08, rejected 1 1
+G8c sst step 14: dt 2.6998871779379656e-08 2.6998871779379656e-08, rejected 1 1
+G8c sst step 15: dt 2.6951447486753268e-08 2.6951447486753268e-08, rejected 1 1
+G8c sst step 16: dt 2.6905475349180264e-08 2.6905475349180264e-08, rejected 1 1
+G8c sst step 17: dt 2.6855598928102825e-08 2.6855598928102825e-08, rejected 1 1
+G8c sst step 18: dt 2.6802738753045987e-08 2.6802738753045987e-08, rejected 1 1
+G8c sst step 19: dt 2.6751645471360229e-08 2.6751645471360229e-08, rejected 1 1
+G8c sst step 20: dt 2.6702754712000102e-08 2.6702754712000102e-08, rejected 1 1
+G8c sst 128x32: PASS (state, partials, k and omega, temperature guesses bitwise equal; budgets bitwise equal; rejected 1 and 1)
+exit 0 (sst)
+G8 traffic per accepted step (step and project, 985 steps, 0 rejected): device-to-host 3.0000 (pageable 0.0000), host-to-device 0.0000, synchronisations 3.0000, host waits 3.0000, host loops 0.0000; totals 2955 0 0 2955 0; the samples' measurements: device-to-host 153 (pageable 153), host loops 0
+exit (count)
