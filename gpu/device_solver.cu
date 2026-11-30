@@ -1,9 +1,12 @@
 // The one-level explicit gas step on a CUDA device (docs/evidence/GPU_PORT.md). Each device function below is
 // a port of the core function named in its comment, with the same operations in the same order, so that a
-// build with -fmad=false reproduces the CPU's arithmetic except where a library function (pow) differs.
-// Supported: a Chamber, inviscid, no turbulence, no low-Mach correction, the default reconstruction (no
-// temperature reconstruction, no bounded face enthalpy), supplies on face rings (not open-area), no igniter,
-// body force or heating, one level (no AMR regions). gpu/device_flow.cpp refuses anything else.
+// build with -fmad=false reproduces the CPU's arithmetic except where a library function (pow, log, tanh) differs.
+// Supported: a Chamber; inviscid, or with molecular transport, or with SST-2003 (wall-resolved: no wall functions,
+// property corrections or consistent flux; no-slip walls); no low-Mach correction, the default reconstruction (no
+// temperature reconstruction, no bounded face enthalpy), supplies on face rings (not open-area), no igniter, body
+// force or heating, one level (no AMR regions). gpu/device_flow.cpp refuses anything else.
+// Kernels are templated on the species count NS and the turbulence count NT (0, or 2 for rho k and rho omega);
+// NW = NS + NT is the stride of the transported fractions (mass fractions, then specific k and omega), as Flow's nw_.
 #include "gpu/device_solver.hpp"
 
 #include <cuda_runtime.h>
@@ -29,6 +32,9 @@ enum : int {
     kInadmissible = 1, kNoSpecies = 2, kRefreshInadmissible = 4, kTemperature = 8, kSupplyRecedes = 16,
     kSupplyBracket = 32, kOutletPressure = 64, kOutletBackflow = 128
 };
+// SST-2003 constants (core/transport.cpp).
+constexpr double sigmaK1 = 0.85, sigmaK2 = 1.0, sigmaW1 = 0.5, sigmaW2 = 0.856, beta1 = 0.075, beta2 = 0.0828;
+constexpr double gamma1 = 5.0 / 9, gamma2 = 0.44, betaStar = 0.09, a1 = 0.31;
 
 void check(cudaError_t e, const char* what) {
     if(e != cudaSuccess) throw std::runtime_error(std::string("CUDA: ") + what + ": " + cudaGetErrorString(e));
@@ -48,9 +54,10 @@ struct Constants {
     double tLowTop;
     DevSpecies species[kMaxSpecies];
     double supplyMassFlow[kMaxSupplies], supplyT0[kMaxSupplies], supplyOpens[kMaxSupplies], supplyRamp[kMaxSupplies];
-    double supplyArea[kMaxSupplies];
+    double supplyArea[kMaxSupplies], supplyIntensity[kMaxSupplies], supplyViscosityRatio[kMaxSupplies];
     double supplyY[kMaxSupplies][kMaxSpecies];
-    double ambient[kMaxSpecies];
+    double ambient[kMaxSpecies + 2];  // the ambient composition, then (with turbulence) its k and omega
+    double prandtl, schmidt, wallOmegaFactor;
 };
 __constant__ Constants C;
 // Molecular transport: Medium's fits and Wilke factors (row k of the ns x ns factors at k * ns), and the walls.
@@ -71,7 +78,7 @@ struct Fields {
     const double *volume, *cellR, *pmeasure, *second;
     const double *axialArea, *raz, *rar, *rarea, *rradius, *rsecond;
     const int* faceSupply;
-    double *prim, *T, *a, *frac;         // refresh: (rho, uz, ur, p), T, sound speed, mass fractions
+    double *prim, *T, *a, *frac;         // refresh: (rho, uz, ur, p), T, sound speed, mass fractions then k, omega (NW)
     double *slopes, *fslopes;            // axial slopes
     double *rlow, *rhigh, *flo, *fhi;    // radial face states
     double *psource;                     // the integral of p / r dV
@@ -79,12 +86,18 @@ struct Fields {
     int* status;
     unsigned long long* dtbits;
     // Molecular transport (null without): viscosity, conductivity, D_km and mole fractions per cell; the gradients'
-    // z and r components of the 3 + ns fields (u_z, u_r, T, the mole fractions); the viscous face fluxes per unit
-    // area (bulk, then the species); the stencil (side s of cell q at s N + q) and the inverse matrices.
+    // z and r components of the 3 + ns + nt fields (u_z, u_r, T, the mole fractions, k, omega); the viscous face
+    // fluxes per unit area (bulk, then the species, then k and omega); the stencil (side s of cell q at s N + q) and
+    // the inverse matrices.
     int transport;
     double *visc, *cond, *diff, *moles, *gz, *gr, *avis, *avisT, *rvis, *rvisT;
     const double *cellZ, *ringMiddle, *radialMiddle, *nbDz, *nbDr, *nbNz, *nbNr, *ls, *alen, *rlen;
     const int *nbKind, *nbCell, *nbPlate;
+    // SST (null without): mu_t, cp mu_t / Pr_t, the k and omega eddy diffusivities (2 x cells), the wall distance,
+    // the wall-face omega of the no-slip wall cells, and which cells those are.
+    double *eddy, *eddyCond, *eddyDiff, *wallOmega;
+    const double* wallDist;
+    const int* wallCell;
 };
 
 // std::min, std::max and std::clamp as the standard library defines them (NaN handling included).
@@ -189,6 +202,43 @@ template <int NS> __device__ double temperature(double e, const double* y, doubl
     atomicOr(status, kTemperature);
     return nan;
 }
+// Medium::transport (mixture-averaged, as Cantera's).
+template <int NS> __device__ void mixtureTransport(double t, double p, const double* y, double* diffusion, double& viscosity, double& conductivity) {
+    double x[NS], mu[NS], root[NS], inverseRoot[NS], lambda[NS], inverseBinary[NS * NS];
+    const double logt = log(t), sqrtT = sqrt(t), t14 = sqrt(sqrtT), t15 = t * sqrtT;
+    auto poly = [&](const double* c) { return c[0] + logt * (c[1] + logt * (c[2] + logt * (c[3] + logt * c[4]))); };
+    double moles = 0;
+    for(int k = 0; k < NS; ++k) moles += y[k] * TC.inverseMass[k];
+    const double meanMass = 1 / moles;
+    for(int k = 0; k < NS; ++k) {
+        x[k] = dmax(1e-20, y[k] * TC.inverseMass[k] * meanMass);
+        root[k] = t14 * poly(TC.viscosity[k]); mu[k] = root[k] * root[k]; inverseRoot[k] = 1 / root[k];
+        lambda[k] = sqrtT * poly(TC.conductivity[k]);
+    }
+    viscosity = 0;
+    double series = 0, parallel = 0;
+    for(int k = 0; k < NS; ++k) {
+        double weight = 0;
+        const double* m = &TC.wilkeMass[k * NS];
+        const double* c = &TC.wilkeInverseRoot[k * NS];
+        for(int j = 0; j < NS; ++j) {
+            double f = 1 + root[k] * inverseRoot[j] * m[j];
+            weight += f * f * c[j] * x[j];
+        }
+        viscosity += x[k] * mu[k] / weight;
+        series += x[k] * lambda[k]; parallel += x[k] / lambda[k];
+    }
+    conductivity = 0.5 * (series + 1 / parallel);
+    for(int k = 0, c = 0; k < NS; ++k) for(int j = k; j < NS; ++j, ++c)
+        inverseBinary[k * NS + j] = inverseBinary[j * NS + k] = 1 / (t15 * poly(TC.diffusion[c]));
+    if(NS == 1) { diffusion[0] = 1 / (inverseBinary[0] * p); return; }
+    for(int k = 0; k < NS; ++k) {
+        double sum = 0, others = 0;
+        const double* b = &inverseBinary[k * NS];
+        for(int j = 0; j < NS; ++j) if(j != k) { sum += x[j] * b[j]; others += dmax(y[j], 0.0); }
+        diffusion[k] = sum <= 0 ? 1 / (b[k] * p) : others / (p * sum);
+    }
+}
 
 // ---- core/flow.cpp ----
 struct Prim { double rho, uz, ur, p; };
@@ -199,7 +249,7 @@ __device__ __forceinline__ bool admissibleBulk(const double* u, double floor) {
     for(int k = 0; k < 4; ++k) if(!isfinite(u[k])) return false;
     return u[3] - (sq(u[1]) + sq(u[2])) / (2 * u[0]) > floor * u[0];
 }
-// normalise; sets kNoSpecies (the CPU throws) when no species mass is left.
+// normalise (the first NS entries); sets kNoSpecies (the CPU throws) when no species mass is left.
 template <int NS> __device__ __forceinline__ void normalise(double* y, int* status) {
     double sum = 0;
 #pragma unroll
@@ -251,80 +301,57 @@ __device__ Cons hllc(const Prim& l, const Therm& tl, const Prim& r, const Therm&
     for(int k = 0; k < 4; ++k) result.v[k] = f.v[k] + s * (star.v[k] - u.v[k]);
     return result;
 }
-// Flow::faceThermal (no turbulence): y normalised in place.
-template <int NS> __device__ Therm faceThermal(const Prim& w, double* y, int* status) {
+// Flow::faceThermal: y's mass fractions normalised in place; with turbulence the energy and the floor include k.
+template <int NS, int NT> __device__ Therm faceThermal(const Prim& w, double* y, int* status) {
     normalise<NS>(y, status);
     double t = w.p / (w.rho * gasConstant<NS>(y));
     Props props = properties<NS>(t, y, true);
+    if constexpr(NT > 0) {
+        const double k = y[NS];
+        return {props.e + k, sqrt((props.cv + props.r) / props.cv * props.r * t), energyFloor<NS>(y) + k};
+    }
     return {props.e, sqrt((props.cv + props.r) / props.cv * props.r * t), energyFloor<NS>(y)};
 }
-// Flow::admissible (no turbulence).
-template <int NS> __device__ bool admissible(const double* u, const double* partial) {
+// Flow::admissible.
+template <int NS, int NT> __device__ bool admissible(const double* u, const double* partial, const double* turbulence) {
     double sum = 0;
 #pragma unroll
     for(int k = 0; k < NS; ++k) { if(!isfinite(partial[k])) return false; sum += dmax(partial[k], 0.0); }
     if(!(sum > 0)) return false;
+    if(NT) {
+        if(!(u[0] > 0) || !(turbulence[0] >= 0) || !(turbulence[1] > 0) || !isfinite(turbulence[0]) || !isfinite(turbulence[1])) return false;
+        const double k = turbulence[0] / u[0];
+        return admissibleBulk(u, energyFloorOfClipped<NS>(partial) / sum + k);
+    }
     return admissibleBulk(u, energyFloorOfClipped<NS>(partial) / sum);
 }
 
 // Flow::refresh over every cell.
-template <int NS> __global__ void refreshKernel(const double* __restrict__ U, const double* __restrict__ P, Fields F) {
+template <int NS, int NT> __global__ void refreshKernel(const double* __restrict__ U, const double* __restrict__ P, const double* __restrict__ K, Fields F) {
+    constexpr int NW = NS + NT;
     const int q = blockIdx.x * blockDim.x + threadIdx.x;
     const int N = F.N;
     if(q >= N) return;
     double u[4] = {U[q], U[N + q], U[2 * N + q], U[3 * N + q]};
-    double y[NS];
+    double y[NW];
 #pragma unroll
     for(int k = 0; k < NS; ++k) y[k] = P[k * N + q];
     normalise<NS>(y, F.status);
-    if(!admissibleBulk(u, energyFloor<NS>(y))) { atomicOr(F.status, kRefreshInadmissible); return; }
-    double t = temperature<NS>((u[3] - (sq(u[1]) + sq(u[2])) / (2 * u[0])) / u[0], y, F.T[q], F.status);
+    double k = 0;
+    if constexpr(NT > 0) { k = y[NS] = K[q] / u[0]; y[NS + 1] = K[N + q] / u[0]; }
+    if(!admissibleBulk(u, NT ? energyFloor<NS>(y) + k : energyFloor<NS>(y))) { atomicOr(F.status, kRefreshInadmissible); return; }
+    const double e = (u[3] - (sq(u[1]) + sq(u[2])) / (2 * u[0])) / u[0];
+    double t = temperature<NS>(NT ? e - k : e, y, F.T[q], F.status);
     Props props = properties<NS>(t, y, true);
     F.T[q] = t; F.a[q] = sqrt((props.cv + props.r) / props.cv * props.r * t);
     F.prim[q] = u[0]; F.prim[N + q] = u[1] / u[0]; F.prim[2 * N + q] = u[2] / u[0]; F.prim[3 * N + q] = u[0] * props.r * t;
 #pragma unroll
-    for(int k = 0; k < NS; ++k) F.frac[k * N + q] = y[k];
+    for(int c = 0; c < NW; ++c) F.frac[c * N + q] = y[c];
 }
 
-// ---- core/medium.cpp Medium::transport (mixture-averaged, as Cantera's) ----
-template <int NS> __device__ void mixtureTransport(double t, double p, const double* y, double* diffusion, double& viscosity, double& conductivity) {
-    double x[NS], mu[NS], root[NS], inverseRoot[NS], lambda[NS], inverseBinary[NS * NS];
-    const double logt = log(t), sqrtT = sqrt(t), t14 = sqrt(sqrtT), t15 = t * sqrtT;
-    auto poly = [&](const double* c) { return c[0] + logt * (c[1] + logt * (c[2] + logt * (c[3] + logt * c[4]))); };
-    double moles = 0;
-    for(int k = 0; k < NS; ++k) moles += y[k] * TC.inverseMass[k];
-    const double meanMass = 1 / moles;
-    for(int k = 0; k < NS; ++k) {
-        x[k] = dmax(1e-20, y[k] * TC.inverseMass[k] * meanMass);
-        root[k] = t14 * poly(TC.viscosity[k]); mu[k] = root[k] * root[k]; inverseRoot[k] = 1 / root[k];
-        lambda[k] = sqrtT * poly(TC.conductivity[k]);
-    }
-    viscosity = 0;
-    double series = 0, parallel = 0;
-    for(int k = 0; k < NS; ++k) {
-        double weight = 0;
-        const double* m = &TC.wilkeMass[k * NS];
-        const double* c = &TC.wilkeInverseRoot[k * NS];
-        for(int j = 0; j < NS; ++j) {
-            double f = 1 + root[k] * inverseRoot[j] * m[j];
-            weight += f * f * c[j] * x[j];
-        }
-        viscosity += x[k] * mu[k] / weight;
-        series += x[k] * lambda[k]; parallel += x[k] / lambda[k];
-    }
-    conductivity = 0.5 * (series + 1 / parallel);
-    for(int k = 0, c = 0; k < NS; ++k) for(int j = k; j < NS; ++j, ++c)
-        inverseBinary[k * NS + j] = inverseBinary[j * NS + k] = 1 / (t15 * poly(TC.diffusion[c]));
-    if(NS == 1) { diffusion[0] = 1 / (inverseBinary[0] * p); return; }
-    for(int k = 0; k < NS; ++k) {
-        double sum = 0, others = 0;
-        const double* b = &inverseBinary[k * NS];
-        for(int j = 0; j < NS; ++j) if(j != k) { sum += x[j] * b[j]; others += dmax(y[j], 0.0); }
-        diffusion[k] = sum <= 0 ? 1 / (b[k] * p) : others / (p * sum);
-    }
-}
-// Flow::transportProperties without turbulence: properties and mole fractions per cell.
-template <int NS> __global__ void transportPropertiesKernel(Fields F) {
+// Flow::transportProperties: properties and mole fractions per cell; with SST the wall-face omega of the no-slip wall
+// cells, 6 nu_w / (beta1 d1^2) times the factor, nu_w at the wall temperature (the cell's if adiabatic).
+template <int NS, int NT> __global__ void transportPropertiesKernel(Fields F) {
     const int q = blockIdx.x * blockDim.x + threadIdx.x;
     const int N = F.N;
     if(q >= N) return;
@@ -337,13 +364,23 @@ template <int NS> __global__ void transportPropertiesKernel(Fields F) {
     double moles = 0;
     for(int k = 0; k < NS; ++k) moles += y[k] / TC.molarMass[k];
     for(int k = 0; k < NS; ++k) { F.diff[k * N + q] = d[k]; F.moles[k * N + q] = y[k] / TC.molarMass[k] / moles; }
+    if(NT && F.wallCell[q]) {
+        double nu = mu / F.prim[q];
+        const double tw = q % C.nr == C.nr - 1 ? TC.wallTemperature : TC.plateTemperature;
+        if(tw > 0) {
+            double dw[NS], muw, lw;
+            mixtureTransport<NS>(tw, F.prim[3 * N + q], y, dw, muw, lw);
+            nu = muw * gasConstant<NS>(y) * tw / F.prim[3 * N + q];
+        }
+        F.wallOmega[q] = C.wallOmegaFactor * 6 * nu / (beta1 * sq(F.wallDist[q]));
+    }
 }
-// Flow::transportValue and Flow::wallValue without turbulence: the gradient fields u_z, u_r, T, X_k.
-template <int NS> __device__ __forceinline__ double fieldValue(const Fields& F, int q, int f) {
+// Flow::transportValue and Flow::wallValue (no corrections, no wall functions): u_z, u_r, T, X_k, then k and omega.
+template <int NS, int NT> __device__ __forceinline__ double fieldValue(const Fields& F, int q, int f) {
     const int N = F.N;
-    return f == 0 ? F.prim[N + q] : f == 1 ? F.prim[2 * N + q] : f == 2 ? F.T[q] : F.moles[(f - 3) * N + q];
+    return f == 0 ? F.prim[N + q] : f == 1 ? F.prim[2 * N + q] : f == 2 ? F.T[q] : f < 3 + NS ? F.moles[(f - 3) * N + q] : F.frac[(f - 3) * N + q];
 }
-template <int NS> __device__ __forceinline__ double wallValue(const Fields& F, int q, int f, double nz, double nr, bool plate) {
+template <int NS, int NT> __device__ __forceinline__ double wallValue(const Fields& F, int q, int f, double nz, double nr, bool plate) {
     if(f < 2) {
         if(!TC.wallSlip) return 0.0;
         const double uz = F.prim[F.N + q], ur = F.prim[2 * F.N + q];
@@ -352,22 +389,23 @@ template <int NS> __device__ __forceinline__ double wallValue(const Fields& F, i
     }
     const double tw = plate ? TC.plateTemperature : TC.wallTemperature;
     if(f == 2 && tw > 0) return tw;
-    return fieldValue<NS>(F, q, f);
+    if(NT && f >= 3 + NS && !TC.wallSlip) return f == 3 + NS ? 0.0 : F.wallOmega[q];
+    return fieldValue<NS, NT>(F, q, f);
 }
 // Flow::transportGradients: least-squares gradients over the four-neighbour stencil.
-template <int NS> __global__ void gradientKernel(Fields F) {
+template <int NS, int NT> __global__ void gradientKernel(Fields F) {
     const int q = blockIdx.x * blockDim.x + threadIdx.x;
     const int N = F.N;
     if(q >= N) return;
-    constexpr int nf = 3 + NS;
+    constexpr int nf = 3 + NS + NT;
     double v[nf], sz[nf], sr[nf], delta[nf];
-    for(int f = 0; f < nf; ++f) { v[f] = fieldValue<NS>(F, q, f); sz[f] = 0; sr[f] = 0; }
+    for(int f = 0; f < nf; ++f) { v[f] = fieldValue<NS, NT>(F, q, f); sz[f] = 0; sr[f] = 0; }
     for(int side = 0; side < 4; ++side) {
         const int e = side * N + q, kind = F.nbKind[e];
         const double dz = F.nbDz[e], dr = F.nbDr[e];
-        if(kind == kCell) { const int c = F.nbCell[e]; for(int f = 0; f < nf; ++f) delta[f] = fieldValue<NS>(F, c, f) - v[f]; }
+        if(kind == kCell) { const int c = F.nbCell[e]; for(int f = 0; f < nf; ++f) delta[f] = fieldValue<NS, NT>(F, c, f) - v[f]; }
         else if(kind == kAxis) { for(int f = 0; f < nf; ++f) delta[f] = f == 1 ? -2 * v[f] : 0; }
-        else if(kind == kWall) { for(int f = 0; f < nf; ++f) delta[f] = wallValue<NS>(F, q, f, F.nbNz[e], F.nbNr[e], F.nbPlate[e] != 0) - v[f]; }
+        else if(kind == kWall) { for(int f = 0; f < nf; ++f) delta[f] = wallValue<NS, NT>(F, q, f, F.nbNz[e], F.nbNr[e], F.nbPlate[e] != 0) - v[f]; }
         else { for(int f = 0; f < nf; ++f) delta[f] = 0.0; }
         const double d2 = dz * dz + dr * dr;
         for(int f = 0; f < nf; ++f) { double w = delta[f] / d2; sz[f] += w * dz; sr[f] += w * dr; }
@@ -375,16 +413,90 @@ template <int NS> __global__ void gradientKernel(Fields F) {
     const double i0 = F.ls[q], i1 = F.ls[N + q], i2 = F.ls[2 * N + q];
     for(int f = 0; f < nf; ++f) { F.gz[f * N + q] = i0 * sz[f] + i1 * sr[f]; F.gr[f * N + q] = i1 * sz[f] + i2 * sr[f]; }
 }
+// core/transport.cpp blending: F1 and F2.
+struct Blending { double f1, f2; };
+__device__ Blending blending(double k, double omega, double rho, double nu, double inverseDistance, double cross) {
+    const double root = sqrt(k), d2 = sq(inverseDistance);
+    const double cd = dmax(2 * rho * sigmaW2 / omega * cross, 1e-10);
+    const double viscous = 500 * nu * d2 / omega;
+    const double arg1 = dmin(dmax(root / (betaStar * omega) * inverseDistance, viscous), 4 * rho * sigmaW2 * k * d2 / cd);
+    const double arg2 = dmax(2 * root / (betaStar * omega) * inverseDistance, viscous);
+    return {tanh(sq(sq(arg1))), tanh(sq(arg2))};
+}
+// Flow::eddyViscosity (no corrections, no wall functions): mu_t, the eddy conductivity and diffusivities; with
+// sources the frozen source coefficients (S^2, S, grad k . grad omega, nu, 1 / d) into S (5 x cells).
+template <int NS, int NT> __global__ void eddyKernel(Fields F, double* __restrict__ S) {
+    const int q = blockIdx.x * blockDim.x + threadIdx.x;
+    const int N = F.N;
+    if(q >= N) return;
+    const double rho = F.prim[q], ur = F.prim[2 * N + q];
+    const double g0 = F.gz[q], g1 = F.gr[q], g2 = F.gz[N + q], g3 = F.gr[N + q];
+    const double k = F.frac[NS * N + q], omega = F.frac[(NS + 1) * N + q], hoop = ur / F.cellR[q];
+    const double strain2 = 2 * (sq(g0) + sq(g3) + sq(hoop)) + sq(g1 + g2), strain = sqrt(strain2);
+    const double cross = F.gz[(3 + NS) * N + q] * F.gz[(4 + NS) * N + q] + F.gr[(3 + NS) * N + q] * F.gr[(4 + NS) * N + q];
+    const double nu = F.visc[q] / rho, inverse = 1 / F.wallDist[q];
+    const Blending b = blending(k, omega, rho, nu, inverse, cross);
+    const double mut = rho * a1 * k / dmax(a1 * omega, strain * b.f2);
+    double y[NS];
+#pragma unroll
+    for(int c = 0; c < NS; ++c) y[c] = F.frac[c * N + q];
+    const Props props = properties<NS>(F.T[q], y, true);
+    F.eddy[q] = mut; F.eddyCond[q] = (props.cv + props.r) * mut / C.prandtl;
+    F.eddyDiff[q] = (b.f1 * sigmaK1 + (1 - b.f1) * sigmaK2) * mut;
+    F.eddyDiff[N + q] = (b.f1 * sigmaW1 + (1 - b.f1) * sigmaW2) * mut;
+    if(S) { S[q] = strain2; S[N + q] = strain; S[2 * N + q] = cross; S[3 * N + q] = nu; S[4 * N + q] = inverse; }
+}
+// Flow::turbulenceSource: rho k and rho omega over tau under the SST sources at fixed rho and E, MPRK22.
+__global__ void sourceKernel(const double* __restrict__ U, double* __restrict__ K, const double* __restrict__ S, double tau, int N) {
+    const int q = blockIdx.x * blockDim.x + threadIdx.x;
+    if(q >= N) return;
+    const double rho = U[q];
+    const double strain2 = S[q], strain = S[N + q], crossGradient = S[2 * N + q], nu = S[3 * N + q], inverseDistance = S[4 * N + q];
+    auto rates = [&](double k, double omega, double& pk, double& dk, double& pw, double& dw) {
+        const Blending b = blending(k, omega, rho, nu, inverseDistance, crossGradient);
+        const double m = dmax(a1 * omega, strain * b.f2);
+        const double damping = 1.0;
+        const double rate = dmin(damping * a1 * strain2 / m, 10 * betaStar * omega);
+        const double gamma = b.f1 * gamma1 + (1 - b.f1) * gamma2, beta = b.f1 * beta1 + (1 - b.f1) * beta2;
+        const double production = gamma * dmin(strain2, 10 * betaStar * omega * m / (a1 * damping));
+        const double cross = 2 * (1 - b.f1) * sigmaW2 * crossGradient;
+        pk = k * rate; dk = betaStar * omega;
+        pw = production + dmax(cross, 0.0) / omega;
+        dw = beta * omega + dmax(-cross, 0.0) / sq(omega);
+    };
+    const double k0 = K[q] / rho, w0 = K[N + q] / rho;
+    double pk0, dk0, pw0, dw0, pk1, dk1, pw1, dw1;
+    rates(k0, w0, pk0, dk0, pw0, dw0);
+    const double k1 = (k0 + tau * pk0) / (1 + tau * dk0), w1 = (w0 + tau * pw0) / (1 + tau * dw0);
+    rates(k1, w1, pk1, dk1, pw1, dw1);
+    const double k = (k0 + 0.5 * tau * (pk0 + pk1)) / (1 + 0.5 * tau * (k1 > 0 ? (dk0 * k0 + dk1 * k1) / k1 : dk1));
+    const double w = (w0 + 0.5 * tau * (pw0 + pw1)) / (1 + 0.5 * tau * (dw0 * w0 + dw1 * w1) / w1);
+    K[q] = rho * k; K[N + q] = rho * w;
+}
+// The admissibility of every cell of a state (Flow's allOf over admissible after a half source).
+template <int NS, int NT> __global__ void admissibleKernel(const double* __restrict__ U, const double* __restrict__ P, const double* __restrict__ K, Fields F) {
+    const int q = blockIdx.x * blockDim.x + threadIdx.x;
+    const int N = F.N;
+    if(q >= N) return;
+    double u[4] = {U[q], U[N + q], U[2 * N + q], U[3 * N + q]}, p[NS], t[2] = {0, 0};
+#pragma unroll
+    for(int k = 0; k < NS; ++k) p[k] = P[k * N + q];
+    if(NT) { t[0] = K[q]; t[1] = K[N + q]; }
+    if(!admissible<NS, NT>(u, p, t)) atomicOr(F.status, kInadmissible);
+}
+
 struct WallRef { double dz, dr, nz, nr; bool plate; };
-// transportFluxes' faceFlux without turbulence, corrections or the budget probe: the viscous flux per unit area
-// through a face with unit normal (nz, nr) from cell a to cell b, or out of cell a through a wall; species to jn.
-template <int NS> __device__ Cons viscousFlux(const Fields& F, int a, int b, const WallRef* wall, double nz, double nr, double rf, bool axis, double len, double* jn) {
+// transportFluxes' faceFlux (no corrections, no consistent flux, no budget probe): the viscous flux per unit area
+// through a face with unit normal (nz, nr) from cell a to cell b, or out of cell a through a wall; species to jn,
+// k and omega to tn.
+template <int NS, int NT> __device__ Cons viscousFlux(const Fields& F, int a, int b, const WallRef* wall, double nz, double nr, double rf, bool axis,
+                                                     double len, double* jn, double* tn) {
     const int N = F.N;
     const bool boundary = wall != nullptr;
     double dz = boundary ? wall->dz : F.cellZ[b] - F.cellZ[a], dr = boundary ? wall->dr : F.cellR[b] - F.cellR[a];
     double ez = dz / len, er = dr / len;  // len: std::hypot(dz, dr), from the host (gpu/device_flow.cpp)
-    auto value = [&](int q, int f) { return fieldValue<NS>(F, q, f); };
-    auto other = [&](int f) { return boundary ? wallValue<NS>(F, a, f, wall->nz, wall->nr, wall->plate) : value(b, f); };
+    auto value = [&](int q, int f) { return fieldValue<NS, NT>(F, q, f); };
+    auto other = [&](int f) { return boundary ? wallValue<NS, NT>(F, a, f, wall->nz, wall->nr, wall->plate) : value(b, f); };
     auto gradient = [&](int f, double& gz, double& gr) {
         gz = F.gz[f * N + a]; gr = F.gr[f * N + a];
         if(!boundary) { gz = 0.5 * (gz + F.gz[f * N + b]); gr = 0.5 * (gr + F.gr[f * N + b]); }
@@ -394,6 +506,7 @@ template <int NS> __device__ Cons viscousFlux(const Fields& F, int a, int b, con
         gz += c * ez; gr += c * er;
     };
     auto mean = [&](double x, double y) { return boundary ? x : 0.5 * (x + y); };
+    auto rhoK = [&](int q) { return F.prim[q] * F.frac[NS * N + q]; };
     double uzz, uzr, urz, urr, tz, tr;
     gradient(0, uzz, uzr); gradient(1, urz, urr); gradient(2, tz, tr);
     double uz = boundary ? other(0) : 0.5 * (value(a, 0) + value(b, 0)), ur = boundary ? other(1) : 0.5 * (value(a, 1) + value(b, 1));
@@ -401,53 +514,77 @@ template <int NS> __device__ Cons viscousFlux(const Fields& F, int a, int b, con
     double mu = mean(F.visc[a], boundary ? 0 : F.visc[b]), lambda = mean(F.cond[a], boundary ? 0 : F.cond[b]);
     double div = uzz + urr + urOverR;
     double tzz = mu * (2 * uzz - 2.0 / 3 * div), trr = mu * (2 * urr - 2.0 / 3 * div), tzr = mu * (uzr + urz);
-    double normalGradientT = tz * nz + tr * nr;
+    double normalGradientT = tz * nz + tr * nr, muT = 0;
+    for(int t = 0; t < NT; ++t) tn[t] = 0;
+    if(NT) {
+        // A no-slip wall face takes the wall's mu_t = 0 and k = 0.
+        const bool noSlip = boundary && !TC.wallSlip;
+        muT = noSlip ? 0 : mean(F.eddy[a], boundary ? 0 : F.eddy[b]);
+        double rk = noSlip ? 0 : mean(rhoK(a), boundary ? 0 : rhoK(b));
+        tzz += muT * (2 * uzz - 2.0 / 3 * div) - 2.0 / 3 * rk; trr += muT * (2 * urr - 2.0 / 3 * div) - 2.0 / 3 * rk; tzr += muT * (uzr + urz);
+        double eddyLambda = noSlip ? 0 : mean(F.eddyCond[a], boundary ? 0 : F.eddyCond[b]);
+        lambda += eddyLambda;
+        if(!(boundary && TC.wallSlip)) for(int t = 0; t < NT; ++t) {
+            double gz, gr; gradient(3 + NS + t, gz, gr);
+            double diffusivity = mu + (noSlip ? 0 : mean(F.eddyDiff[t * N + a], boundary ? 0 : F.eddyDiff[t * N + b]));
+            tn[t] = -diffusivity * (gz * nz + gr * nr);
+        }
+    }
     double fz = tzz * nz + tzr * nr, fr = tzr * nz + trr * nr, heat = -lambda * normalGradientT;
     for(int k = 0; k < NS; ++k) jn[k] = 0.0;
     if(boundary) {
         if(TC.wallSlip) { double normal = fz * nz + fr * nr; fz = normal * nz; fr = normal * nr; }
         if(!((wall->plate ? TC.plateTemperature : TC.wallTemperature) > 0)) heat = 0;
-    } else if(NS > 1) {
-        double yFace[NS], h[NS];
-        double rho = 0.5 * (F.prim[a] + F.prim[b]), moles = 0, sum = 0;
-        for(int k = 0; k < NS; ++k) { yFace[k] = 0.5 * (F.frac[k * N + a] + F.frac[k * N + b]); moles += yFace[k] / TC.molarMass[k]; }
-        for(int k = 0; k < NS; ++k) {
-            double gz, gr; gradient(3 + k, gz, gr);
-            jn[k] = -rho * TC.molarMass[k] * moles * 0.5 * (F.diff[k * N + a] + F.diff[k * N + b]) * (gz * nz + gr * nr);
-            sum += jn[k];
+    } else {
+        if(NT) heat += tn[0];  // k is part of E
+        if(NS > 1) {
+            double yFace[NS], h[NS];
+            double rho = 0.5 * (F.prim[a] + F.prim[b]), moles = 0, sum = 0;
+            for(int k = 0; k < NS; ++k) { yFace[k] = 0.5 * (F.frac[k * N + a] + F.frac[k * N + b]); moles += yFace[k] / TC.molarMass[k]; }
+            for(int k = 0; k < NS; ++k) {
+                double gz, gr; gradient(3 + k, gz, gr);
+                jn[k] = -rho * TC.molarMass[k] * moles * 0.5 * (F.diff[k * N + a] + F.diff[k * N + b]) * (gz * nz + gr * nr);
+                if(NT) jn[k] -= TC.molarMass[k] * moles * muT / C.schmidt * (gz * nz + gr * nr);
+                sum += jn[k];
+            }
+            const double tf = 0.5 * (F.T[a] + F.T[b]);
+            for(int k = 0; k < NS; ++k) h[k] = C.species[k].specificR * speciesHR(C.species[k], tf, true);  // Medium::speciesEnthalpies
+            for(int k = 0; k < NS; ++k) { jn[k] -= yFace[k] * sum; heat += h[k] * jn[k]; }
         }
-        const double tf = 0.5 * (F.T[a] + F.T[b]);
-        for(int k = 0; k < NS; ++k) h[k] = C.species[k].specificR * speciesHR(C.species[k], tf, true);  // Medium::speciesEnthalpies
-        for(int k = 0; k < NS; ++k) { jn[k] -= yFace[k] * sum; heat += h[k] * jn[k]; }
     }
     return Cons{{0, -fz, -fr, -(fz * uz + fr * ur) + heat}};
 }
 // transportFluxes' axial faces i = 0..nz: interior, the plate (a wall), a supply ring (none), the outlet (zero normal gradient).
-template <int NS> __global__ void viscousAxialKernel(Fields F) {
+template <int NS, int NT> __global__ void viscousAxialKernel(Fields F) {
+    constexpr int NV = NS + NT;
     const int f = blockIdx.x * blockDim.x + threadIdx.x;
     if(f >= F.NA) return;
     const int N = F.N, nz = C.nz, nr = C.nr, i = f / nr, j = f % nr;
-    double jn[NS];
+    double jn[NV];
+    for(int k = 0; k < NV; ++k) jn[k] = 0.0;
     const double rf = F.ringMiddle[f];
     Cons flux{{0, 0, 0, 0}};
-    if(i > 0 && i < nz) flux = viscousFlux<NS>(F, (i - 1) * nr + j, i * nr + j, nullptr, 1, 0, rf, false, F.alen[f], jn);
+    if(i > 0 && i < nz) flux = viscousFlux<NS, NT>(F, (i - 1) * nr + j, i * nr + j, nullptr, 1, 0, rf, false, F.alen[f], jn, jn + NS);
     else {
         const int q = (i == 0 ? 0 : nz - 1) * nr + j, e = (i == 0 ? 0 : 1) * N + q, kind = F.nbKind[e];
-        for(int k = 0; k < NS; ++k) jn[k] = 0.0;
         if(kind == kWall) {
             const WallRef w{F.nbDz[e], F.nbDr[e], F.nbNz[e], F.nbNr[e], F.nbPlate[e] != 0};
-            flux = viscousFlux<NS>(F, q, 0, &w, 1, 0, rf, false, F.alen[f], jn);
+            flux = viscousFlux<NS, NT>(F, q, 0, &w, 1, 0, rf, false, F.alen[f], jn, jn + NS);
         } else if(kind != kSupply) {
-            const double mu = F.visc[q], ur = F.prim[2 * N + q];
+            double mu = F.visc[q];
+            const double ur = F.prim[2 * N + q];
+            if(NT) mu += F.eddy[q];
             double tzz = -2.0 / 3 * mu * (F.gr[1 * N + q] + ur / F.cellR[q]), tzr = mu * F.gr[q];
+            if(NT) tzz -= 2.0 / 3 * (F.prim[q] * F.frac[NS * N + q]);
             flux = Cons{{0, -tzz, -tzr, -(tzz * F.prim[N + q] + tzr * ur)}};
         }
     }
     for(int k = 0; k < 4; ++k) F.avis[k * F.NA + f] = flux.v[k];
-    for(int k = 0; k < NS; ++k) F.avisT[k * F.NA + f] = jn[k];
+    for(int k = 0; k < NV; ++k) F.avisT[k * F.NA + f] = jn[k];
 }
 // transportFluxes' radial faces j = 1..nr of every column: interior, the first off the axis, the side wall.
-template <int NS> __global__ void viscousRadialKernel(Fields F) {
+template <int NS, int NT> __global__ void viscousRadialKernel(Fields F) {
+    constexpr int NV = NS + NT;
     const int n = blockIdx.x * blockDim.x + threadIdx.x;
     const int N = F.N, nr = C.nr;
     if(n >= C.nz * nr) return;
@@ -455,21 +592,22 @@ template <int NS> __global__ void viscousRadialKernel(Fields F) {
     const double area = F.rarea[f];  // std::hypot of the area vector, from the host
     const double nzv = F.raz[f] / area, nrv = F.rar[f] / area, rf = F.radialMiddle[f];
     const int a = i * nr + (j - 1);
-    double jn[NS];
+    double jn[NV];
     Cons flux;
-    if(j < nr) flux = viscousFlux<NS>(F, a, i * nr + j, nullptr, nzv, nrv, rf, j == 1, F.rlen[f], jn);
+    if(j < nr) flux = viscousFlux<NS, NT>(F, a, i * nr + j, nullptr, nzv, nrv, rf, j == 1, F.rlen[f], jn, jn + NS);
     else {
         const int e = 3 * N + a;
         const WallRef w{F.nbDz[e], F.nbDr[e], F.nbNz[e], F.nbNr[e], F.nbPlate[e] != 0};
-        flux = viscousFlux<NS>(F, a, 0, &w, nzv, nrv, rf, false, F.rlen[f], jn);
+        flux = viscousFlux<NS, NT>(F, a, 0, &w, nzv, nrv, rf, false, F.rlen[f], jn, jn + NS);
     }
     for(int k = 0; k < 4; ++k) F.rvis[k * F.NR + f] = flux.v[k];
-    for(int k = 0; k < NS; ++k) F.rvisT[k * F.NR + f] = jn[k];
+    for(int k = 0; k < NV; ++k) F.rvisT[k * F.NR + f] = jn[k];
 }
 
 // Flow::stableDt: the smallest cfl V / rate over the cells (with transport, the diffusive rate 2 nu sum(A^2) / V
-// added), by atomicMin on the bits of the positive doubles (whose order the unsigned bit patterns share).
-template <int NS> __global__ void stableDtKernel(Fields F) {
+// added, with SST its eddy parts), by atomicMin on the bits of the positive doubles (whose order the unsigned bit
+// patterns share).
+template <int NS, int NT> __global__ void stableDtKernel(Fields F) {
     const int q = blockIdx.x * blockDim.x + threadIdx.x;
     const int N = F.N;
     if(q >= N) return;
@@ -486,8 +624,13 @@ template <int NS> __global__ void stableDtKernel(Fields F) {
     if(F.transport) {
         double y[NS];
         for(int k = 0; k < NS; ++k) y[k] = F.frac[k * N + q];
-        double nu = dmax(4.0 / 3 * F.visc[q], F.cond[q] / cvOf<NS>(F.T[q], y)) / F.prim[q];
+        const double rho = F.prim[q];
+        double nu = dmax(4.0 / 3 * F.visc[q], F.cond[q] / cvOf<NS>(F.T[q], y)) / rho;
         for(int k = 0; k < NS; ++k) nu = dmax(nu, F.diff[k * N + q]);
+        if(NT) {
+            nu = dmax(dmax(nu, 4.0 / 3 * (F.visc[q] + F.eddy[q]) / rho), (F.cond[q] + F.eddyCond[q]) / (cvOf<NS>(F.T[q], y) * rho));
+            for(int k = 0; k < NS; ++k) nu = dmax(nu, F.diff[k * N + q] + F.eddy[q] / (rho * C.schmidt));
+        }
         rate += 2 * nu * sumArea2 / volume;
     }
     const double cell = C.cfl * volume / rate;
@@ -495,8 +638,9 @@ template <int NS> __global__ void stableDtKernel(Fields F) {
         atomicMin(F.dtbits, static_cast<unsigned long long>(__double_as_longlong(cell)));
 }
 
-// Flow::axialSlopes and Flow::radialProfiles for one cell.
-template <int NS> __global__ void slopesKernel(Fields F) {
+// Flow::axialSlopes and Flow::radialProfiles for one cell (the transported fractions NW of them).
+template <int NS, int NT> __global__ void slopesKernel(Fields F) {
+    constexpr int NW = NS + NT;
     const int q = blockIdx.x * blockDim.x + threadIdx.x;
     const int N = F.N;
     if(q >= N) return;
@@ -508,7 +652,7 @@ template <int NS> __global__ void slopesKernel(Fields F) {
     // Axial slopes.
     if(!second) {
         for(int k = 0; k < 4; ++k) F.slopes[k * N + q] = 0;
-        for(int k = 0; k < NS; ++k) F.fslopes[k * N + q] = 0;
+        for(int k = 0; k < NW; ++k) F.fslopes[k * N + q] = 0;
     } else if(i == 0 || i == nz - 1) {
         const int n1 = i == 0 ? index(1, j) : index(nz - 2, j), n2 = i == 0 ? index(2, j) : index(nz - 3, j);
         const double sign = i == 0 ? -1 : 1;
@@ -519,7 +663,7 @@ template <int NS> __global__ void slopesKernel(Fields F) {
             F.slopes[k * N + q] = s;
         }
 #pragma unroll
-        for(int k = 0; k < NS; ++k) {
+        for(int k = 0; k < NW; ++k) {
             double yc = Y(q, k);
             F.fslopes[k * N + q] = dclamp(sign * minmod(yc - Y(n1, k), Y(n1, k) - Y(n2, k)), -yc, yc);
         }
@@ -527,7 +671,7 @@ template <int NS> __global__ void slopesKernel(Fields F) {
         const int ql = index(i - 1, j), qr = index(i + 1, j);
         for(int k = 0; k < 4; ++k) F.slopes[k * N + q] = minmod(P(q, k) - P(ql, k), P(qr, k) - P(q, k));
 #pragma unroll
-        for(int k = 0; k < NS; ++k) F.fslopes[k * N + q] = minmod(Y(q, k) - Y(ql, k), Y(qr, k) - Y(q, k));
+        for(int k = 0; k < NW; ++k) F.fslopes[k * N + q] = minmod(Y(q, k) - Y(ql, k), Y(qr, k) - Y(q, k));
     }
     // Radial profiles: the bulk.
     const double cellR = F.cellR[q], volume = F.volume[q], measure = F.pmeasure[q], moment0 = F.second[q];
@@ -564,10 +708,10 @@ template <int NS> __global__ void slopesKernel(Fields F) {
         for(int k = 0; k < 4; ++k) { F.rlow[k * N + q] = c[k] + slope[k] * low; F.rhigh[k * N + q] = c[k] + slope[k] * high; }
         F.psource[q] = c[3] * measure + slope[3] * (volume - cellR * measure);
     }
-    // Radial profiles: the mass fractions.
+    // Radial profiles: the transported fractions.
     auto ycs = [&](int a, int b, int k) { return (Y(index(i, b), k) - Y(index(i, a), k)) / (F.cellR[index(i, b)] - F.cellR[index(i, a)]); };
 #pragma unroll
-    for(int k = 0; k < NS; ++k) {
+    for(int k = 0; k < NW; ++k) {
         double cy = Y(q, k), lowValue = cy, highValue = cy;
         if(second && j == 0) {
             if(nr >= 3) {
@@ -591,7 +735,8 @@ template <int NS> __global__ void slopesKernel(Fields F) {
 }
 
 // Flow::radialFace for faces j = 1..nr of every column.
-template <int NS> __global__ void radialFaceKernel(Fields F) {
+template <int NS, int NT> __global__ void radialFaceKernel(Fields F) {
+    constexpr int NW = NS + NT;
     const int n = blockIdx.x * blockDim.x + threadIdx.x;
     const int nr = C.nr, N = F.N;
     if(n >= C.nz * nr) return;
@@ -601,35 +746,35 @@ template <int NS> __global__ void radialFaceKernel(Fields F) {
     const double area = F.rarea[f];
     const double nzv = F.raz[f] / area, nrv = F.rar[f] / area;
     Prim l{F.rhigh[il], F.rhigh[N + il], F.rhigh[2 * N + il], F.rhigh[3 * N + il]};
-    double yl[NS], yr[NS];
+    double yl[NW], yr[NW];
 #pragma unroll
-    for(int k = 0; k < NS; ++k) yl[k] = F.fhi[k * N + il];
+    for(int k = 0; k < NW; ++k) yl[k] = F.fhi[k * N + il];
     Prim r;
     if(j == nr) {
         r = reflect(l, nzv, nrv);
 #pragma unroll
-        for(int k = 0; k < NS; ++k) yr[k] = yl[k];
+        for(int k = 0; k < NW; ++k) yr[k] = yl[k];
     } else {
         r = Prim{F.rlow[ir], F.rlow[N + ir], F.rlow[2 * N + ir], F.rlow[3 * N + ir]};
 #pragma unroll
-        for(int k = 0; k < NS; ++k) yr[k] = F.flo[k * N + ir];
+        for(int k = 0; k < NW; ++k) yr[k] = F.flo[k * N + ir];
     }
-    Therm tl = faceThermal<NS>(l, yl, F.status), tr = faceThermal<NS>(r, yr, F.status);
+    Therm tl = faceThermal<NS, NT>(l, yl, F.status), tr = faceThermal<NS, NT>(r, yr, F.status);
     Cons flux = hllc(l, tl, r, tr, nzv, nrv);
     if(j == nr) { flux.v[0] = 0; flux.v[3] = 0; }
     for(int k = 0; k < 4; ++k) F.rflux[k * F.NR + f] = flux.v[k];
     const double* y = flux.v[0] >= 0 ? yl : yr;
 #pragma unroll
-    for(int k = 0; k < NS; ++k) F.rtrans[k * F.NR + f] = area * flux.v[0] * y[k];
+    for(int k = 0; k < NW; ++k) F.rtrans[k * F.NR + f] = area * flux.v[0] * y[k];
 }
 
 // Flow::axialFace's reconstruction of cell q toward a face (direction +1 or -1).
-template <int NS> __device__ __forceinline__ Prim reconstructed(const Fields& F, int q, double direction, double* y) {
+template <int NW> __device__ __forceinline__ Prim reconstructed(const Fields& F, int q, double direction, double* y) {
     const int N = F.N;
     double w[4];
     for(int k = 0; k < 4; ++k) w[k] = F.prim[k * N + q] + direction * 0.5 * F.slopes[k * N + q];
 #pragma unroll
-    for(int k = 0; k < NS; ++k) y[k] = F.frac[k * N + q] + direction * 0.5 * F.fslopes[k * N + q];
+    for(int k = 0; k < NW; ++k) y[k] = F.frac[k * N + q] + direction * 0.5 * F.fslopes[k * N + q];
     return Prim{w[0], w[1], w[2], w[3]};
 }
 __device__ __forceinline__ double opening(int s, double time) {
@@ -663,13 +808,14 @@ template <int NS> __device__ Prim outlet(const Prim& w, const double* y, const P
     if(u < -1e-10 * a) return ambient(dmax(u, -a));
     return Prim{rho, u, w.ur, p};
 }
-// Flow::supplyFace without turbulence: the face's bulk flux per unit area.
-template <int NS> __device__ Cons supplyFace(int s, double g, const Prim& in, const double* yIn, int* status) {
+// Flow::supplyFace: the face's bulk flux per unit area, and with turbulence the rho k and rho omega fluxes.
+template <int NS, int NT> __device__ Cons supplyFace(int s, double g, const Prim& in, const double* yIn, double* turbulenceFlux, int* status) {
     const double* y = C.supplyY[s];
     const double t0 = C.supplyT0[s];
     const double gasR = gasConstant<NS>(y), h0 = enthalpy<NS>(t0, y);
     const double tIn = in.p / (in.rho * gasConstant<NS>(yIn)), aIn = soundSpeed<NS>(tIn, yIn), gIn = aIn * aIn * in.rho / in.p;
-    const double i2 = 0.0, c = 0.5 * (1 + 5 * i2);
+    const double i2 = NT ? sq(C.supplyIntensity[s]) : 0.0, c = 0.5 * (1 + 5 * i2);
+    for(int t = 0; t < NT; ++t) turbulenceFlux[t] = 0;
     auto characteristic = [&](double u) {
         double base = 1 + (gIn - 1) / (2 * aIn) * (u - in.uz);
         if(!(base > 0)) atomicOr(status, kSupplyRecedes);
@@ -710,56 +856,68 @@ template <int NS> __device__ Cons supplyFace(int s, double g, const Prim& in, co
         }
         p = 0.5 * (lo + hi); t = staticTemperature(p); u = g * gasR * t / p;
     }
+    if(NT) {
+        const double k = 1.5 * i2 * u * u;
+        double d[NS], mu, lambda;
+        mixtureTransport<NS>(t, p, y, d, mu, lambda);
+        const double omega = p / (gasR * t) * k / (C.supplyViscosityRatio[s] * mu);
+        turbulenceFlux[0] = g * k; turbulenceFlux[1] = g * omega;
+    }
     return Cons{{g, g * u * (1 + i2) + p, 0, g * h0}};
 }
 // Flow::axialFace at the injector face (i = 0) of a Chamber: a supply ring or the plate.
-template <int NS> __global__ void injectorFaceKernel(Fields F, double time) {
+template <int NS, int NT> __global__ void injectorFaceKernel(Fields F, double time) {
+    constexpr int NW = NS + NT;
     const int j = blockIdx.x * blockDim.x + threadIdx.x;
     if(j >= C.nr) return;
-    double yr[NS];
-    Prim r = reconstructed<NS>(F, j, -1, yr);  // cell (0, j) is index j
+    double yr[NW];
+    Prim r = reconstructed<NW>(F, j, -1, yr);  // cell (0, j) is index j
     Cons stored;
     const int s = F.faceSupply[j];
     if(s >= 0) {
         double g = C.supplyMassFlow[s] * opening(s, time) / C.supplyArea[s];
-        stored = supplyFace<NS>(s, g, r, yr, F.status);
+        double turbulenceFlux[2] = {0, 0};
+        stored = supplyFace<NS, NT>(s, g, r, yr, turbulenceFlux, F.status);
+        for(int t = 0; t < NT; ++t) F.atrans[(NS + t) * F.NA + j] = turbulenceFlux[t];
     } else {
-        Therm t = faceThermal<NS>(r, yr, F.status);
+        Therm t = faceThermal<NS, NT>(r, yr, F.status);
         stored = hllc(reflect(r, 1, 0), t, r, t, 1, 0);
         stored.v[0] = 0; stored.v[3] = 0;
     }
     for(int k = 0; k < 4; ++k) F.aflux[k * F.NA + j] = stored.v[k];
 }
 // Flow::axialFace for i = 1..nz (interior faces and the outlet).
-template <int NS> __global__ void axialFaceKernel(Fields F) {
+template <int NS, int NT> __global__ void axialFaceKernel(Fields F) {
+    constexpr int NW = NS + NT;
     const int f = C.nr + blockIdx.x * blockDim.x + threadIdx.x;
     if(f >= F.NA) return;
     const int nz = C.nz, nr = C.nr, i = f / nr, j = f % nr;
     const int il = (i - 1) * nr + j, ir = (i < nz - 1 ? i : nz - 1) * nr + j;
-    double yl[NS], yr[NS];
-    Prim l = reconstructed<NS>(F, il, 1, yl), r = reconstructed<NS>(F, ir, -1, yr);
+    double yl[NW], yr[NW];
+    Prim l = reconstructed<NW>(F, il, 1, yl), r = reconstructed<NW>(F, ir, -1, yr);
     const double area = F.axialArea[f];
-    Therm tl = faceThermal<NS>(l, yl, F.status);
+    Therm tl = faceThermal<NS, NT>(l, yl, F.status);
     if(i == nz) {
         bool ambientInflow = false;
         const int N = F.N;
         Prim cell{F.prim[il], F.prim[N + il], F.prim[2 * N + il], F.prim[3 * N + il]};
         r = outlet<NS>(l, yl, cell, ambientInflow, F.status);
 #pragma unroll
-        for(int k = 0; k < NS; ++k) yr[k] = ambientInflow ? C.ambient[k] : yl[k];
+        for(int k = 0; k < NW; ++k) yr[k] = ambientInflow ? C.ambient[k] : yl[k];
     }
-    Therm tr = faceThermal<NS>(r, yr, F.status);
+    Therm tr = faceThermal<NS, NT>(r, yr, F.status);
     Cons stored = hllc(l, tl, r, tr, 1, 0);
     for(int k = 0; k < 4; ++k) F.aflux[k * F.NA + f] = stored.v[k];
     const double* y = stored.v[0] >= 0 ? yl : yr;
 #pragma unroll
-    for(int k = 0; k < NS; ++k) F.atrans[k * F.NA + f] = area * stored.v[0] * y[k];
+    for(int k = 0; k < NW; ++k) F.atrans[k * F.NA + f] = area * stored.v[0] * y[k];
 }
-// Flow::gather, rhs's finish and the stage update of firstStage (second false) or secondStage (true), with
-// the admissibility check of the updated cell.
-template <int NS> __global__ void updateKernel(Fields F, const double* __restrict__ U0, const double* __restrict__ P0,
-                                               const double* __restrict__ U1, const double* __restrict__ P1,
-                                               double* __restrict__ Uout, double* __restrict__ Pout, double dt, bool second) {
+// Flow::gather, transportFluxes' cell sums, rhs's finish and the stage update of firstStage (second false) or
+// secondStage (true), with the clip of negative rho k and the admissibility check of the updated cell.
+template <int NS, int NT> __global__ void updateKernel(Fields F, const double* __restrict__ U0, const double* __restrict__ P0, const double* __restrict__ K0,
+                                                       const double* __restrict__ U1, const double* __restrict__ P1, const double* __restrict__ K1,
+                                                       double* __restrict__ Uout, double* __restrict__ Pout, double* __restrict__ Kout, double dt, bool second) {
+    constexpr int NW = NS + NT;
     const int q = blockIdx.x * blockDim.x + threadIdx.x;
     const int N = F.N;
     if(q >= N) return;
@@ -772,13 +930,14 @@ template <int NS> __global__ void updateKernel(Fields F, const double* __restric
     for(int k = 0; k < 4; ++k) u[k] -= F.axialArea[a1] * F.aflux[k * F.NA + a1];
     if(j > 0) for(int k = 0; k < 4; ++k) u[k] += F.rarea[r0] * F.rflux[k * F.NR + r0];
     for(int k = 0; k < 4; ++k) u[k] -= F.rarea[r1] * F.rflux[k * F.NR + r1];
-    double sp[NS];
+    double sp[NW];  // the species' derivatives, then rho k's and rho omega's
 #pragma unroll
-    for(int k = 0; k < NS; ++k) {
+    for(int k = 0; k < NW; ++k) {
         double s = 0;
         if(supply >= 0) {
             const double area = F.axialArea[a0], g = F.aflux[a0];
-            s += area * g * C.supplyY[supply][k];
+            if(k < NS) s += area * g * C.supplyY[supply][k];
+            else s += area * F.atrans[k * F.NA + a0];
         } else if(!injector) s += F.atrans[k * F.NA + a0];
         s -= F.atrans[k * F.NA + a1];
         if(j > 0) s += F.rtrans[k * F.NR + r0];
@@ -787,56 +946,63 @@ template <int NS> __global__ void updateKernel(Fields F, const double* __restric
     }
     if(F.transport) {
         // transportFluxes' cell sums: the + side of an interior face gains area times the flux, the - side loses it;
-        // an end face enters with sign +1 at i = 0 and -1 at i = nz (none at a supply ring); the side wall passes no
-        // species; then the hoop stress.
+        // an end face enters with sign +1 at i = 0 and -1 at i = nz (none at a supply ring, k and omega at a wall);
+        // the side wall passes no species; then the hoop stress.
         auto endFace = [&](int face, int f) {
             const int kind = F.nbKind[(face == 0 ? 0 : 1) * N + q];
             if(kind == kSupply) return;
             const double sign = face == 0 ? 1 : -1, area = F.axialArea[f];
             for(int k = 1; k < 4; ++k) u[k] += sign * area * F.avis[k * F.NA + f];
+            if(kind == kWall) for(int t = 0; t < NT; ++t) sp[NS + t] += sign * area * F.avisT[(NS + t) * F.NA + f];
         };
         if(i > 0) {
             for(int k = 1; k < 4; ++k) u[k] += F.axialArea[a0] * F.avis[k * F.NA + a0];
-            for(int k = 0; k < NS; ++k) sp[k] += F.axialArea[a0] * F.avisT[k * F.NA + a0];
+            for(int k = 0; k < NW; ++k) sp[k] += F.axialArea[a0] * F.avisT[k * F.NA + a0];
         } else endFace(0, a0);
         if(i < C.nz - 1) {
             for(int k = 1; k < 4; ++k) u[k] -= F.axialArea[a1] * F.avis[k * F.NA + a1];
-            for(int k = 0; k < NS; ++k) sp[k] -= F.axialArea[a1] * F.avisT[k * F.NA + a1];
+            for(int k = 0; k < NW; ++k) sp[k] -= F.axialArea[a1] * F.avisT[k * F.NA + a1];
         } else endFace(C.nz, a1);
         if(j > 0) {
             for(int k = 1; k < 4; ++k) u[k] += F.rarea[r0] * F.rvis[k * F.NR + r0];
-            for(int k = 0; k < NS; ++k) sp[k] += F.rarea[r0] * F.rvisT[k * F.NR + r0];
+            for(int k = 0; k < NW; ++k) sp[k] += F.rarea[r0] * F.rvisT[k * F.NR + r0];
         }
         if(j < nr - 1) {
             for(int k = 1; k < 4; ++k) u[k] -= F.rarea[r1] * F.rvis[k * F.NR + r1];
-            for(int k = 0; k < NS; ++k) sp[k] -= F.rarea[r1] * F.rvisT[k * F.NR + r1];
+            for(int k = 0; k < NW; ++k) sp[k] -= F.rarea[r1] * F.rvisT[k * F.NR + r1];
         } else {
             for(int k = 1; k < 4; ++k) u[k] -= F.rarea[r1] * F.rvis[k * F.NR + r1];
+            for(int t = 0; t < NT; ++t) sp[NS + t] -= F.rarea[r1] * F.rvisT[(NS + t) * F.NR + r1];
         }
         const double r = F.cellR[q], ur = F.prim[2 * N + q];
         double div = F.gz[q] + F.gr[1 * N + q] + ur / r;
         double hoop = F.visc[q] * (2 * ur / r - 2.0 / 3 * div);
+        if(NT) hoop += F.eddy[q] * (2 * ur / r - 2.0 / 3 * div) - 2.0 / 3 * (F.prim[q] * F.frac[NS * N + q]);
         u[2] -= hoop * F.pmeasure[q];
     }
     u[2] += F.psource[q];
     const double volume = F.volume[q];
     for(int k = 0; k < 4; ++k) u[k] /= volume;
 #pragma unroll
-    for(int k = 0; k < NS; ++k) sp[k] /= volume;
-    double out[4], partial[NS];
+    for(int k = 0; k < NW; ++k) sp[k] /= volume;
+    double out[4], partial[NS], turbulence[2] = {0, 0};
     if(!second) {
         for(int k = 0; k < 4; ++k) out[k] = U0[k * N + q] + dt * u[k];
 #pragma unroll
         for(int k = 0; k < NS; ++k) partial[k] = P0[k * N + q] + dt * sp[k];
+        for(int t = 0; t < NT; ++t) turbulence[t] = K0[t * N + q] + dt * sp[NS + t];
     } else {
         for(int k = 0; k < 4; ++k) out[k] = 0.5 * (U0[k * N + q] + U1[k * N + q] + dt * u[k]);
 #pragma unroll
         for(int k = 0; k < NS; ++k) partial[k] = 0.5 * (P0[k * N + q] + P1[k * N + q] + dt * sp[k]);
+        for(int t = 0; t < NT; ++t) turbulence[t] = 0.5 * (K0[t * N + q] + K1[t * N + q] + dt * sp[NS + t]);
     }
+    if(NT && turbulence[0] < 0) turbulence[0] = 0;  // Flow::clipTurbulence
     for(int k = 0; k < 4; ++k) Uout[k * N + q] = out[k];
 #pragma unroll
     for(int k = 0; k < NS; ++k) Pout[k * N + q] = partial[k];
-    if(!admissible<NS>(out, partial)) atomicOr(F.status, kInadmissible);
+    for(int t = 0; t < NT; ++t) Kout[t * N + q] = turbulence[t];
+    if(!admissible<NS, NT>(out, partial, turbulence)) atomicOr(F.status, kInadmissible);
 }
 
 std::string statusText(int s) {
@@ -853,14 +1019,16 @@ std::string statusText(int s) {
 }  // namespace
 
 struct Solver::Impl {
-    int nz, nr, ns, N, NA, NR;
+    int nz, nr, ns, nt, N, NA, NR;
     std::vector<SupplyData> supplies;
     double time{};
     std::uint64_t steps{}, rejected{};
     std::size_t bytes{};
     double* base{};
     double* transportBase{};
-    double *U[3]{}, *P[3]{};  // state, stage, next
+    double* turbulenceBase{};
+    double *U[3]{}, *P[3]{}, *K[3]{};  // state, stage, next (K: rho k and rho omega, with turbulence)
+    double *Kstart{}, *S{}, *Sstart{};  // Flow's turbulenceStart_, sources_ and sourcesStart_
     Fields F{};
     int* hostStatus{};
     cudaStream_t main{}, side{};
@@ -881,62 +1049,79 @@ struct Solver::Impl {
         auto& e = profile[name];
         e.first += ms; e.second += 1;
     }
-    template <int NS> void refresh(const double* u, const double* p) {
-        timed("refresh", [&] { refreshKernel<NS><<<blocks(N), kBlock, 0, main>>>(u, p, F); });
+    // Waits for the stream and returns the status bits; the CPU's throws are thrown here.
+    int status() {
+        check(cudaGetLastError(), "launch");
+        check(cudaMemcpyAsync(hostStatus, F.status, sizeof(int), cudaMemcpyDeviceToHost, main), "status");
+        check(cudaStreamSynchronize(main), "sync");
+        const int s = *hostStatus;
+        if(s & ~kInadmissible) throw std::runtime_error("device step: " + statusText(s));
+        return s;
     }
-    template <int NS> void properties() {
-        timed("transport properties", [&] { transportPropertiesKernel<NS><<<blocks(N), kBlock, 0, main>>>(F); });
+    void resetStatus() { check(cudaMemsetAsync(F.status, 0, sizeof(int), main), "status reset"); }
+    template <int NS, int NT> void refresh(const double* u, const double* p, const double* k) {
+        timed("refresh", [&] { refreshKernel<NS, NT><<<blocks(N), kBlock, 0, main>>>(u, p, k, F); });
     }
-    template <int NS> double stableDt() {
-        check(cudaMemsetAsync(F.status, 0, sizeof(int), main), "status reset");
-        refresh<NS>(U[0], P[0]);
-        if(F.transport) properties<NS>();
+    template <int NS, int NT> void properties() {
+        timed("transport properties", [&] { transportPropertiesKernel<NS, NT><<<blocks(N), kBlock, 0, main>>>(F); });
+    }
+    template <int NS, int NT> void gradients() {
+        timed("gradients", [&] { gradientKernel<NS, NT><<<blocks(N), kBlock, 0, main>>>(F); });
+    }
+    template <int NS, int NT> void eddy(double* sources) {
+        timed("eddy viscosity", [&] { eddyKernel<NS, NT><<<blocks(N), kBlock, 0, main>>>(F, sources); });
+    }
+    void source(const double* u, double* k, const double* s, double tau) {
+        timed("sources", [&] { sourceKernel<<<blocks(N), kBlock, 0, main>>>(u, k, s, tau, N); });
+    }
+    template <int NS, int NT> double stableDt() {
+        resetStatus();
+        refresh<NS, NT>(U[0], P[0], K[0]);
+        if(F.transport) properties<NS, NT>();
+        if(NT) { gradients<NS, NT>(); eddy<NS, NT>(S); }
         const unsigned long long infinity = 0x7ff0000000000000ULL;
         check(cudaMemcpyAsync(F.dtbits, &infinity, sizeof infinity, cudaMemcpyHostToDevice, main), "dt reset");
-        timed("stable step", [&] { stableDtKernel<NS><<<blocks(N), kBlock, 0, main>>>(F); });
+        timed("stable step", [&] { stableDtKernel<NS, NT><<<blocks(N), kBlock, 0, main>>>(F); });
         unsigned long long bits = 0;
         check(cudaMemcpyAsync(&bits, F.dtbits, sizeof bits, cudaMemcpyDeviceToHost, main), "dt");
-        check(cudaMemcpyAsync(hostStatus, F.status, sizeof(int), cudaMemcpyDeviceToHost, main), "status");
-        check(cudaStreamSynchronize(main), "dt sync");
-        if(*hostStatus) throw std::runtime_error("device step: " + statusText(*hostStatus));
+        if(status()) throw std::runtime_error("device step: the stable step's refresh met a non-admissible state");
         double dt;
         std::memcpy(&dt, &bits, sizeof dt);
         return dt;
     }
     // One right-hand side and stage update: refresh, slopes, the faces (the injector face on the side stream,
-    // beside the others), then the update. Returns the status bits.
-    template <int NS> int stage(const double* u, const double* p, double t, double dt, bool second, double* uout, double* pout) {
-        check(cudaMemsetAsync(F.status, 0, sizeof(int), main), "status reset");
-        refresh<NS>(u, p);
-        timed("slopes", [&] { slopesKernel<NS><<<blocks(N), kBlock, 0, main>>>(F); });
+    // beside the others), the transport, then the update. Returns the status bits.
+    template <int NS, int NT> int stage(const double* u, const double* p, const double* k, double t, double dt, bool second,
+                                        double* uout, double* pout, double* kout) {
+        resetStatus();
+        refresh<NS, NT>(u, p, k);
+        timed("slopes", [&] { slopesKernel<NS, NT><<<blocks(N), kBlock, 0, main>>>(F); });
         if(profiling) {
-            timed("injector face", [&] { injectorFaceKernel<NS><<<(nr + 31) / 32, 32, 0, main>>>(F, t); });
-            timed("radial faces", [&] { radialFaceKernel<NS><<<blocks(nz * nr), kBlock, 0, main>>>(F); });
-            timed("axial faces", [&] { axialFaceKernel<NS><<<blocks(NA - nr), kBlock, 0, main>>>(F); });
+            timed("injector face", [&] { injectorFaceKernel<NS, NT><<<(nr + 31) / 32, 32, 0, main>>>(F, t); });
+            timed("radial faces", [&] { radialFaceKernel<NS, NT><<<blocks(nz * nr), kBlock, 0, main>>>(F); });
+            timed("axial faces", [&] { axialFaceKernel<NS, NT><<<blocks(NA - nr), kBlock, 0, main>>>(F); });
         } else {
             check(cudaEventRecord(slopesDone, main), "event");
             check(cudaStreamWaitEvent(side, slopesDone, 0), "wait");
-            injectorFaceKernel<NS><<<(nr + 31) / 32, 32, 0, side>>>(F, t);
+            injectorFaceKernel<NS, NT><<<(nr + 31) / 32, 32, 0, side>>>(F, t);
             check(cudaEventRecord(injectorDone, side), "event");
-            radialFaceKernel<NS><<<blocks(nz * nr), kBlock, 0, main>>>(F);
-            axialFaceKernel<NS><<<blocks(NA - nr), kBlock, 0, main>>>(F);
+            radialFaceKernel<NS, NT><<<blocks(nz * nr), kBlock, 0, main>>>(F);
+            axialFaceKernel<NS, NT><<<blocks(NA - nr), kBlock, 0, main>>>(F);
             check(cudaStreamWaitEvent(main, injectorDone, 0), "wait");
         }
         if(F.transport) {
-            // transportFluxes: the properties, the gradients, the viscous faces (Flow::rhs runs them after the
-            // convective faces, which they do not read).
-            properties<NS>();
-            timed("gradients", [&] { gradientKernel<NS><<<blocks(N), kBlock, 0, main>>>(F); });
-            timed("viscous axial faces", [&] { viscousAxialKernel<NS><<<blocks(NA), kBlock, 0, main>>>(F); });
-            timed("viscous radial faces", [&] { viscousRadialKernel<NS><<<blocks(nz * nr), kBlock, 0, main>>>(F); });
+            // transportFluxes: the properties, the gradients, mu_t (no sources), the viscous faces (Flow::rhs runs them
+            // after the convective faces, which they do not read).
+            properties<NS, NT>();
+            gradients<NS, NT>();
+            if(NT) eddy<NS, NT>(nullptr);
+            timed("viscous axial faces", [&] { viscousAxialKernel<NS, NT><<<blocks(NA), kBlock, 0, main>>>(F); });
+            timed("viscous radial faces", [&] { viscousRadialKernel<NS, NT><<<blocks(nz * nr), kBlock, 0, main>>>(F); });
         }
-        timed("update", [&] { updateKernel<NS><<<blocks(N), kBlock, 0, main>>>(F, U[0], P[0], U[1], P[1], uout, pout, dt, second); });
-        check(cudaGetLastError(), "launch");
-        check(cudaMemcpyAsync(hostStatus, F.status, sizeof(int), cudaMemcpyDeviceToHost, main), "status");
-        check(cudaStreamSynchronize(main), "stage sync");
-        const int s = *hostStatus;
-        if(s & ~kInadmissible) throw std::runtime_error("device step: " + statusText(s));
-        return s;
+        timed("update", [&] {
+            updateKernel<NS, NT><<<blocks(N), kBlock, 0, main>>>(F, U[0], P[0], K[0], U[1], P[1], K[1], uout, pout, kout, dt, second);
+        });
+        return status();
     }
     double nextEvent(double t) const {
         double next = std::numeric_limits<double>::infinity();
@@ -944,29 +1129,57 @@ struct Solver::Impl {
         for(const auto& s : supplies) { consider(s.opens); consider(s.opens + s.ramp); }
         return next;
     }
-    template <int NS> double step(double maxDt) {
+    void copy(double* to, const double* from, std::size_t n) {
+        check(cudaMemcpyAsync(to, from, n * sizeof(double), cudaMemcpyDeviceToDevice, main), "copy");
+    }
+    // Flow::step: beginStep, then firstStage and secondStage (with SST the half sources around them, Strang-split as
+    // Flow's) up to 14 times, halving the step after a non-admissible stage, then accept.
+    template <int NS, int NT> double step(double maxDt) {
         if(!(maxDt > 0)) throw std::invalid_argument("Step interval must be positive.");
-        double dt = std::min(stableDt<NS>(), maxDt);
+        double dt = std::min(stableDt<NS, NT>(), maxDt);
         const double event = nextEvent(time);
         bool landing = false;
         if(event - time <= dt) { dt = event - time; landing = true; }
+        if(NT) { copy(Kstart, K[0], 2 * static_cast<std::size_t>(N)); copy(Sstart, S, 5 * static_cast<std::size_t>(N)); }
         for(int attempt = 0; attempt < 14; ++attempt) {
-            if(stage<NS>(U[0], P[0], time, dt, false, U[1], P[1]) == 0 && stage<NS>(U[1], P[1], time + dt, dt, true, U[2], P[2]) == 0) {
-                std::swap(U[0], U[2]); std::swap(P[0], P[2]);
+            bool ok = true;
+            if(NT) {
+                copy(K[0], Kstart, 2 * static_cast<std::size_t>(N));
+                resetStatus();
+                source(U[0], K[0], Sstart, 0.5 * dt);
+                timed("admissible", [&] { admissibleKernel<NS, NT><<<blocks(N), kBlock, 0, main>>>(U[0], P[0], K[0], F); });
+                ok = status() == 0;
+            }
+            ok = ok && stage<NS, NT>(U[0], P[0], K[0], time, dt, false, U[1], P[1], K[1]) == 0 &&
+                 stage<NS, NT>(U[1], P[1], K[1], time + dt, dt, true, U[2], P[2], K[2]) == 0;
+            if(ok && NT) {
+                // secondStage's end: the coefficients at the new state, then the second half source.
+                resetStatus();
+                refresh<NS, NT>(U[2], P[2], K[2]);
+                properties<NS, NT>(); gradients<NS, NT>(); eddy<NS, NT>(S);
+                source(U[2], K[2], S, 0.5 * dt);
+                timed("admissible", [&] { admissibleKernel<NS, NT><<<blocks(N), kBlock, 0, main>>>(U[2], P[2], K[2], F); });
+                ok = status() == 0;
+            }
+            if(ok) {
+                std::swap(U[0], U[2]); std::swap(P[0], P[2]); std::swap(K[0], K[2]);
                 time = landing ? event : time + dt;
                 ++steps;
                 return dt;
             }
             ++rejected; dt *= 0.5; landing = false;
         }
+        if(NT) copy(K[0], Kstart, 2 * static_cast<std::size_t>(N));
         throw std::runtime_error("Could not advance an admissible gas state after 14 timestep reductions.");
     }
 };
 
 Solver::Solver(const Setup& s) : impl_(new Impl) {
     auto& m = *impl_;
-    m.nz = s.nz; m.nr = s.nr; m.ns = s.ns; m.N = s.nz * s.nr; m.NA = (s.nz + 1) * s.nr; m.NR = s.nz * (s.nr + 1);
-    if(s.ns != 1 && s.ns != 10) throw std::invalid_argument("device step: built for 1 or 10 species only (gpu/device_solver.cu).");
+    m.nz = s.nz; m.nr = s.nr; m.ns = s.ns; m.nt = s.nt; m.N = s.nz * s.nr; m.NA = (s.nz + 1) * s.nr; m.NR = s.nz * (s.nr + 1);
+    if(!((s.ns == 1 && s.nt == 0) || (s.ns == 10 && (s.nt == 0 || s.nt == 2))))
+        throw std::invalid_argument("device step: built for 1 species, or 10 with or without SST (gpu/device_solver.cu).");
+    if(s.nt && !s.transport) throw std::invalid_argument("device step: SST needs transport.");
     if(s.supplies.size() > kMaxSupplies) throw std::invalid_argument("device step: too many supplies.");
     if(s.nz < 3 || s.nr < 3) throw std::invalid_argument("device step: needs nz, nr >= 3.");
     m.supplies = s.supplies; m.time = s.time;
@@ -979,20 +1192,22 @@ Solver::Solver(const Setup& s) : impl_(new Impl) {
     for(std::size_t n = 0; n < s.supplies.size(); ++n) {
         const auto& u = s.supplies[n];
         c.supplyMassFlow[n] = u.massFlow; c.supplyT0[n] = u.totalTemperature; c.supplyOpens[n] = u.opens; c.supplyRamp[n] = u.ramp;
-        c.supplyArea[n] = u.area;
+        c.supplyArea[n] = u.area; c.supplyIntensity[n] = u.turbulenceIntensity; c.supplyViscosityRatio[n] = u.viscosityRatio;
         for(int k = 0; k < s.ns; ++k) c.supplyY[n][k] = u.composition[k];
     }
-    for(int k = 0; k < s.ns; ++k) c.ambient[k] = s.ambient[k];
+    if(s.ambient.size() != static_cast<std::size_t>(s.ns + s.nt)) throw std::invalid_argument("device step: ambient of the wrong size.");
+    for(int k = 0; k < s.ns + s.nt; ++k) c.ambient[k] = s.ambient[k];
+    c.prandtl = s.prandtl; c.schmidt = s.schmidt; c.wallOmegaFactor = s.wallOmegaFactor;
     check(cudaMemcpyToSymbol(C, &c, sizeof c), "constants");
     // One allocation, carved.
-    const std::size_t N = m.N, NA = m.NA, NR = m.NR, ns = s.ns;
+    const std::size_t N = m.N, NA = m.NA, NR = m.NR, ns = s.ns, nw = s.ns + s.nt;
     const std::size_t doubles = 3 * (4 + ns) * N            // state, stage, next
         + 4 * N                                                // mesh per cell
         + NA + 5 * NR                                          // mesh per face
-        + (4 + 2 + ns) * N                                     // prim, T, a, frac
-        + (4 + ns) * N                                         // axial slopes
-        + (8 + 2 * ns + 1) * N                                 // radial states, pressure source
-        + (4 + ns) * (NA + NR);                                // face fluxes
+        + (4 + 2 + nw) * N                                     // prim, T, a, frac
+        + (4 + nw) * N                                         // axial slopes
+        + (8 + 2 * nw + 1) * N                                 // radial states, pressure source
+        + (4 + nw) * (NA + NR);                                // face fluxes
     const std::size_t ints = s.nr + 4;
     m.bytes = doubles * sizeof(double) + ints * sizeof(int) + sizeof(unsigned long long);
     check(cudaMalloc(&m.base, m.bytes), "allocation");
@@ -1011,17 +1226,17 @@ Solver::Solver(const Setup& s) : impl_(new Impl) {
     F.axialArea = upload(s.axialArea, NA);
     F.raz = upload(s.radialAz, NR); F.rar = upload(s.radialAr, NR); F.rarea = upload(s.radialArea, NR);
     F.rradius = upload(s.radialRadius, NR); F.rsecond = upload(s.radialSecond, NR);
-    F.prim = take(4 * N); F.T = take(N); F.a = take(N); F.frac = take(ns * N);
-    F.slopes = take(4 * N); F.fslopes = take(ns * N);
-    F.rlow = take(4 * N); F.rhigh = take(4 * N); F.flo = take(ns * N); F.fhi = take(ns * N); F.psource = take(N);
-    F.aflux = take(4 * NA); F.atrans = take(ns * NA); F.rflux = take(4 * NR); F.rtrans = take(ns * NR);
+    F.prim = take(4 * N); F.T = take(N); F.a = take(N); F.frac = take(nw * N);
+    F.slopes = take(4 * N); F.fslopes = take(nw * N);
+    F.rlow = take(4 * N); F.rhigh = take(4 * N); F.flo = take(nw * N); F.fhi = take(nw * N); F.psource = take(N);
+    F.aflux = take(4 * NA); F.atrans = take(nw * NA); F.rflux = take(4 * NR); F.rtrans = take(nw * NR);
     // The 8-byte step bits first (cursor is 8-byte aligned), then the status and the ring supplies.
     F.dtbits = reinterpret_cast<unsigned long long*>(cursor);
     int* icursor = reinterpret_cast<int*>(cursor + 1);
     F.status = icursor; F.faceSupply = icursor + 1;
     check(cudaMemcpy(const_cast<int*>(F.faceSupply), s.faceSupply.data(), s.nr * sizeof(int), cudaMemcpyHostToDevice), "faces");
     // Zero the face arrays (the injector rings' transported entries are never written, as on the CPU).
-    check(cudaMemset(F.aflux, 0, (4 + ns) * (NA + NR) * sizeof(double)), "zero");
+    check(cudaMemset(F.aflux, 0, (4 + nw) * (NA + NR) * sizeof(double)), "zero");
     if(s.state.size() != 4 * N || s.partial.size() != ns * N || s.temperature.size() != N) throw std::invalid_argument("device step: state size.");
     check(cudaMemcpy(m.U[0], s.state.data(), 4 * N * sizeof(double), cudaMemcpyHostToDevice), "state");
     check(cudaMemcpy(m.P[0], s.partial.data(), ns * N * sizeof(double), cudaMemcpyHostToDevice), "partial");
@@ -1041,16 +1256,17 @@ Solver::Solver(const Setup& s) : impl_(new Impl) {
         for(std::size_t e = 0; e < ns * ns; ++e) { t.wilkeMass[e] = s.wilkeMass[e]; t.wilkeInverseRoot[e] = s.wilkeInverseRoot[e]; }
         for(std::size_t k = 0; k < ns; ++k) { t.molarMass[k] = s.molarMass[k]; t.inverseMass[k] = 1 / s.molarMass[k]; }  // Medium's inverseMass_
         check(cudaMemcpyToSymbol(TC, &t, sizeof t), "transport constants");
-        const std::size_t tdoubles = (2 + 2 * ns) * N + 2 * (3 + ns) * N + (4 + ns) * (NA + NR)  // properties, gradients, viscous faces
-            + N + NA + NR + 4 * 4 * N + 3 * N + NA + NR;                                          // geometry, stencil, lengths
+        const std::size_t nf = 3 + nw;
+        const std::size_t tdoubles = (2 + 2 * ns) * N + 2 * nf * N + (4 + nw) * (NA + NR)  // properties, gradients, viscous faces
+            + N + NA + NR + 4 * 4 * N + 3 * N + NA + NR;                                    // geometry, stencil, lengths
         const std::size_t tbytes = tdoubles * sizeof(double) + 3 * 4 * N * sizeof(int);
         check(cudaMalloc(&m.transportBase, tbytes), "transport allocation");
         m.bytes += tbytes;
         cursor = m.transportBase;
         F.visc = take(N); F.cond = take(N); F.diff = take(ns * N); F.moles = take(ns * N);
-        F.gz = take((3 + ns) * N); F.gr = take((3 + ns) * N);
-        F.avis = take(4 * NA); F.avisT = take(ns * NA); F.rvis = take(4 * NR); F.rvisT = take(ns * NR);
-        check(cudaMemset(F.avis, 0, (4 + ns) * (NA + NR) * sizeof(double)), "zero");
+        F.gz = take(nf * N); F.gr = take(nf * N);
+        F.avis = take(4 * NA); F.avisT = take(nw * NA); F.rvis = take(4 * NR); F.rvisT = take(nw * NR);
+        check(cudaMemset(F.avis, 0, (4 + nw) * (NA + NR) * sizeof(double)), "zero");
         F.cellZ = upload(s.cellZ, N); F.ringMiddle = upload(s.ringMiddle, NA); F.radialMiddle = upload(s.radialMiddle, NR);
         F.nbDz = upload(s.neighbourDz, 4 * N); F.nbDr = upload(s.neighbourDr, 4 * N); F.nbNz = upload(s.neighbourNz, 4 * N);
         F.nbNr = upload(s.neighbourNr, 4 * N); F.ls = upload(s.leastSquares, 3 * N);
@@ -1064,6 +1280,25 @@ Solver::Solver(const Setup& s) : impl_(new Impl) {
         };
         F.nbKind = uploadInts(s.neighbourKind); F.nbCell = uploadInts(s.neighbourCell); F.nbPlate = uploadInts(s.neighbourPlate);
     }
+    if(s.nt) {
+        if(s.turbulence.size() != 2 * N || s.wallDistance.size() != N || s.wallCell.size() != N)
+            throw std::invalid_argument("device step: turbulence arrays of the wrong size.");
+        const std::size_t kdoubles = 3 * 2 * N + 2 * N + 2 * 5 * N  // K x 3, Kstart, S, Sstart
+            + 2 * N + 2 * N + 2 * N;                                 // eddy, eddyCond, eddyDiff (2), wallOmega, wallDist
+        const std::size_t kbytes = kdoubles * sizeof(double) + N * sizeof(int);
+        check(cudaMalloc(&m.turbulenceBase, kbytes), "turbulence allocation");
+        m.bytes += kbytes;
+        cursor = m.turbulenceBase;
+        for(int b = 0; b < 3; ++b) m.K[b] = take(2 * N);
+        m.Kstart = take(2 * N); m.S = take(5 * N); m.Sstart = take(5 * N);
+        F.eddy = take(N); F.eddyCond = take(N); F.eddyDiff = take(2 * N); F.wallOmega = take(N);
+        check(cudaMemset(F.wallOmega, 0, N * sizeof(double)), "zero");
+        F.wallDist = upload(s.wallDistance, N);
+        int* wc = reinterpret_cast<int*>(cursor);
+        check(cudaMemcpy(wc, s.wallCell.data(), N * sizeof(int), cudaMemcpyHostToDevice), "upload");
+        F.wallCell = wc;
+        check(cudaMemcpy(m.K[0], s.turbulence.data(), 2 * N * sizeof(double), cudaMemcpyHostToDevice), "turbulence");
+    }
     check(cudaMallocHost(&m.hostStatus, sizeof(int)), "pinned");
     check(cudaStreamCreateWithFlags(&m.main, cudaStreamNonBlocking), "stream");
     check(cudaStreamCreateWithFlags(&m.side, cudaStreamNonBlocking), "stream");
@@ -1076,6 +1311,7 @@ Solver::~Solver() {
     if(!impl_) return;
     cudaFree(impl_->base);
     if(impl_->transportBase) cudaFree(impl_->transportBase);
+    if(impl_->turbulenceBase) cudaFree(impl_->turbulenceBase);
     cudaFreeHost(impl_->hostStatus);
     cudaStreamDestroy(impl_->main); cudaStreamDestroy(impl_->side);
     cudaEventDestroy(impl_->slopesDone); cudaEventDestroy(impl_->injectorDone);
@@ -1083,17 +1319,23 @@ Solver::~Solver() {
     delete impl_;
 }
 double Solver::step(double maxDt) {
-    switch(impl_->ns) {
-        case 1: return impl_->step<1>(maxDt);
-        case 10: return impl_->step<10>(maxDt);
-    }
-    throw std::logic_error("device step: species count");
+    auto& m = *impl_;
+    if(m.ns == 1) return m.step<1, 0>(maxDt);
+    if(m.nt == 0) return m.step<10, 0>(maxDt);
+    return m.step<10, 2>(maxDt);
 }
 void Solver::download(std::vector<double>& state, std::vector<double>& partial) const {
     const auto& m = *impl_;
     state.resize(4 * static_cast<std::size_t>(m.N)); partial.resize(static_cast<std::size_t>(m.ns) * m.N);
     check(cudaMemcpy(state.data(), m.U[0], state.size() * sizeof(double), cudaMemcpyDeviceToHost), "download");
     check(cudaMemcpy(partial.data(), m.P[0], partial.size() * sizeof(double), cudaMemcpyDeviceToHost), "download");
+}
+void Solver::downloadTurbulence(std::vector<double>& turbulence) const {
+    const auto& m = *impl_;
+    turbulence.clear();
+    if(!m.nt) return;
+    turbulence.resize(2 * static_cast<std::size_t>(m.N));
+    check(cudaMemcpy(turbulence.data(), m.K[0], turbulence.size() * sizeof(double), cudaMemcpyDeviceToHost), "download");
 }
 double Solver::time() const { return impl_->time; }
 std::uint64_t Solver::steps() const { return impl_->steps; }

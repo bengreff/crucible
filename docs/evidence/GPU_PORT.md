@@ -72,7 +72,7 @@ Written and committed on 29 November 2026 at about 22:08 CST.
 
 ## Check G3: SST-2003 on the device (pre-registered before its device code was written or run)
 
-Written and committed on 29 November 2026 at about 22:22 CST.
+Written and committed on 29 November 2026 at about 22:17 CST.
 
 **The case.** G2's case with SST-2003 on, as tests/step_cost.cpp's viscous configuration: the supply's inflow turbulence I = 0.05 and viscosity ratio 10; the ambient k = 9e-9 a0^2 and omega = 1e-6 rho0 a0^2 / mu0 (step_cost's Spalart-Rumsey values at 1000 Pa and 300 K N2); every cell starting from k = 3/2 (0.05 |u|)^2 + ambient k and omega = rho k / (10 mu) (`Flow::setTurbulence`). Wall-resolved: no wall functions, no property corrections, not the consistent flux. 128x32, 100 free steps, both builds.
 

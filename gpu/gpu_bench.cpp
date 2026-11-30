@@ -11,6 +11,7 @@
 //   crucible_gpu_bench gpu <nz> <nr> <warm> <steps> <reps> [profile] [viscous]
 //   crucible_gpu_bench cpu <nz> <nr> <warm> <steps> <threads> [viscous]
 // viscous: h2o2.yaml's mixture-averaged transport, no-slip walls at 600 K (tests/step_cost.cpp's viscous case without SST).
+// sst: the same with SST-2003 as tests/step_cost.cpp's viscous case (check G3).
 #include <algorithm>
 #include <array>
 #include <chrono>
@@ -77,8 +78,9 @@ struct BenchCase {
   Definition definition;
   std::vector<Primitive> primitives;
   std::vector<double> fractions, guesses;
+  bool sst = false;
 };
-BenchCase makeCase(int nz, int nr, bool viscous) {
+BenchCase makeCase(int nz, int nr, bool viscous, bool sst = false) {
   thermo::ReactionSource source("h2o2.yaml");
   const auto geo = geometry();
   BenchCase out;
@@ -101,9 +103,21 @@ BenchCase makeCase(int nz, int nr, bool viscous) {
   s.opens = 0;
   s.ramp = 0;  // fully open from t = 0, no schedule event
   d.supplies = {s};
-  if (viscous) {  // tests/step_cost.cpp's viscous configuration without SST: transport, no-slip walls at 600 K
+  if (viscous || sst) {  // tests/step_cost.cpp's viscous configuration (without SST unless sst): transport, no-slip walls at 600 K
     d.transport = thermo::transportFits("h2o2.yaml");
     d.wallTemperature = 600;
+  }
+  if (sst) {  // tests/step_cost.cpp's turbulence: supply I 0.05 and viscosity ratio 10, its Spalart-Rumsey ambient
+    d.turbulence.enabled = true;
+    d.supplies[0].turbulenceIntensity = 0.05;
+    d.supplies[0].viscosityRatio = 10;
+    const Medium medium = d.medium();
+    const auto y = d.composition;
+    std::vector<double> diffusion(y.size()), work;
+    const double a0 = medium.soundSpeed(kAmbientT, y.data()), rho0 = kAmbientP / (medium.gasConstant(y.data()) * kAmbientT);
+    const double mu0 = medium.transport(kAmbientT, kAmbientP, y.data(), diffusion.data(), work).viscosity;
+    d.turbulence.ambientK = 9e-9 * a0 * a0;
+    d.turbulence.ambientOmega = 1e-6 * rho0 * a0 * a0 / mu0;
   }
   // The flowing state: complete combustion at O/F 5 is 5 H2O + 3 H2 by moles.
   const auto y = source.massFractions("H2O:5, H2:3");
@@ -131,7 +145,24 @@ BenchCase makeCase(int nz, int nr, bool viscous) {
       out.guesses[q] = w.p / (w.rho * medium.gasConstant(y.data()));  // Flow::setInitialState's temperature_
     }
   }
+  out.sst = sst;
   return out;
+}
+// The flow's initial state; with SST, tests/step_cost.cpp's k = 3/2 (0.05 |u|)^2 + ambient k and omega = rho k / (10 mu).
+void initialise(Flow& flow, const BenchCase& c) {
+  flow.setInitialState(c.primitives, c.fractions);
+  if (!c.sst) return;
+  const Medium medium = c.definition.medium();
+  const std::size_t cells = c.primitives.size(), ns = medium.size();
+  std::vector<double> kOmega(2 * cells), diffusion(ns), work;
+  for (std::size_t q = 0; q < cells; ++q) {
+    const auto& w = c.primitives[q];
+    const double mu = medium.transport(c.guesses[q], w.p, c.fractions.data() + q * ns, diffusion.data(), work).viscosity;
+    const double k = 1.5 * std::pow(0.05 * std::hypot(w.uz, w.ur), 2) + c.definition.turbulence.ambientK;
+    kOmega[2 * q] = k;
+    kOmega[2 * q + 1] = w.rho * k / (10 * mu);
+  }
+  flow.setTurbulence(kOmega);
 }
 
 double since(std::chrono::steady_clock::time_point t0) {
@@ -140,7 +171,7 @@ double since(std::chrono::steady_clock::time_point t0) {
 
 // G1's measure: the largest field-scaled difference, per component and overall.
 struct Difference {
-  double bulk[4]{}, species{}, all{};
+  double bulk[4]{}, species{}, turbulence[2]{}, all{};
   std::size_t identical{};
 };
 Difference compare(const Flow& cpu, const gpu::Solver& device) {
@@ -169,16 +200,34 @@ Difference compare(const Flow& cpu, const gpu::Solver& device) {
     }
     d.identical += same;
   }
-  d.all = std::max({d.bulk[0], d.bulk[1], d.bulk[2], d.bulk[3], d.species});
+  std::vector<double> t;
+  device.downloadTurbulence(t);
+  const auto& ct = cpu.turbulence();
+  if (!t.empty()) {
+    double tscale[2]{};
+    for (std::size_t q = 0; q < N; ++q) for (int k = 0; k < 2; ++k) tscale[k] = std::max(tscale[k], std::abs(ct[2 * q + k]));
+    std::size_t same = 0;
+    for (std::size_t q = 0; q < N; ++q) {
+      bool equal = true;
+      for (int k = 0; k < 2; ++k) {
+        const double g = t[k * N + q], c = ct[2 * q + k];
+        d.turbulence[k] = std::max(d.turbulence[k], std::abs(g - c) / tscale[k]);
+        equal = equal && std::memcmp(&g, &c, sizeof g) == 0;
+      }
+      same += equal;
+    }
+    d.identical = std::min(d.identical, same);  // a lower bound on the cells equal in all 16 values
+  }
+  d.all = std::max({d.bulk[0], d.bulk[1], d.bulk[2], d.bulk[3], d.species, d.turbulence[0], d.turbulence[1]});
   return d;
 }
 
-int check(int nz, int nr, int steps, bool viscous) {
-  BenchCase c = makeCase(nz, nr, viscous);
+int check(int nz, int nr, int steps, bool viscous, bool sst) {
+  BenchCase c = makeCase(nz, nr, viscous, sst);
   Flow cpu(c.definition);
-  cpu.setInitialState(c.primitives, c.fractions);
+  initialise(cpu, c);
   gpu::Solver device(gpu::setupFrom(cpu, c.guesses));
-  std::printf("%s %dx%d (%zu cells) on %s, device memory %.1f MiB\n", viscous ? "G2 (transport)" : "G1", nz, nr, cpu.state().size(), gpu::Solver::deviceName().c_str(),
+  std::printf("%s %dx%d (%zu cells) on %s, device memory %.1f MiB\n", sst ? "G3 (SST)" : viscous ? "G2 (transport)" : "G1", nz, nr, cpu.state().size(), gpu::Solver::deviceName().c_str(),
               device.deviceBytes() / 1048576.0);
   std::printf("%5s %12s %12s %10s %10s %10s %10s %10s %10s %10s %9s %s\n", "n", "t cpu [s]", "dt cpu [s]", "dt rel", "t rel", "D rho",
               "D rho uz", "D rho ur", "D E", "D Y", "identical", "verdict");
@@ -191,22 +240,24 @@ int check(int nz, int nr, int steps, bool viscous) {
       const bool judged = n == 1 || n == 10 || n == 100;
       const bool ok = d.all <= 1e-13 * n && trel <= 1e-13 * n;
       if (judged) pass = pass && ok;
-      std::printf("%5d %12.6e %12.6e %10.3e %10.3e %10.3e %10.3e %10.3e %10.3e %10.3e %9.4f %s\n", n, cpu.time(), a, std::abs(b - a) / a, trel,
+      std::printf("%5d %12.6e %12.6e %10.3e %10.3e %10.3e %10.3e %10.3e %10.3e %10.3e %9.4f %s", n, cpu.time(), a, std::abs(b - a) / a, trel,
                   d.bulk[0], d.bulk[1], d.bulk[2], d.bulk[3], d.species, double(d.identical) / cpu.state().size(),
                   judged ? (ok ? "PASS" : "FAIL") : "-");
+      if (sst) std::printf("  D rho k %.3e, D rho omega %.3e", d.turbulence[0], d.turbulence[1]);
+      std::printf("\n");
       std::fflush(stdout);
     }
   }
-  std::printf("%s %dx%d: %s (bound D(n) <= 1e-13 n at n = 1, 10, 100); cpu rejected %llu, device rejected %llu\n", viscous ? "G2" : "G1", nz, nr,
+  std::printf("%s %dx%d: %s (bound D(n) <= 1e-13 n at n = 1, 10, 100); cpu rejected %llu, device rejected %llu\n", sst ? "G3" : viscous ? "G2" : "G1", nz, nr,
               pass ? "PASS" : "FAIL", static_cast<unsigned long long>(cpu.measurements().rejectedSteps),
               static_cast<unsigned long long>(device.rejected()));
   return pass ? 0 : 1;
 }
 
-int benchGpu(int nz, int nr, int warm, int steps, int reps, bool profile, bool viscous) {
-  BenchCase c = makeCase(nz, nr, viscous);
+int benchGpu(int nz, int nr, int warm, int steps, int reps, bool profile, bool viscous, bool sst) {
+  BenchCase c = makeCase(nz, nr, viscous, sst);
   Flow cpu(c.definition);
-  cpu.setInitialState(c.primitives, c.fractions);
+  initialise(cpu, c);
   gpu::Solver device(gpu::setupFrom(cpu, c.guesses));
   const std::size_t cells = cpu.state().size();
   std::printf("gpu %dx%d (%zu cells) on %s, device memory %.1f MiB (%.0f B per cell)\n", nz, nr, cells, gpu::Solver::deviceName().c_str(),
@@ -230,10 +281,10 @@ int benchGpu(int nz, int nr, int warm, int steps, int reps, bool profile, bool v
   return 0;
 }
 
-int benchCpu(int nz, int nr, int warm, int steps, int threads, bool viscous) {
-  BenchCase c = makeCase(nz, nr, viscous);
+int benchCpu(int nz, int nr, int warm, int steps, int threads, bool viscous, bool sst) {
+  BenchCase c = makeCase(nz, nr, viscous, sst);
   Flow flow(c.definition);
-  flow.setInitialState(c.primitives, c.fractions);
+  initialise(flow, c);
   flow.setThreads(threads);
   const std::size_t cells = flow.state().size();
   for (int i = 0; i < warm; ++i) flow.step();
@@ -255,19 +306,19 @@ int main(int argc, char** argv) {
         if (std::string(argv[a]) == name) return true;
       return false;
     };
-    if (mode == "check" && argc >= 5) return check(std::atoi(argv[2]), std::atoi(argv[3]), std::atoi(argv[4]), flag(5, "viscous"));
+    if (mode == "check" && argc >= 5) return check(std::atoi(argv[2]), std::atoi(argv[3]), std::atoi(argv[4]), flag(5, "viscous"), flag(5, "sst"));
     if (mode == "gpu" && argc >= 7)
       return benchGpu(std::atoi(argv[2]), std::atoi(argv[3]), std::atoi(argv[4]), std::atoi(argv[5]), std::atoi(argv[6]), flag(7, "profile"),
-                      flag(7, "viscous"));
+                      flag(7, "viscous"), flag(7, "sst"));
     if (mode == "cpu" && argc >= 7)
-      return benchCpu(std::atoi(argv[2]), std::atoi(argv[3]), std::atoi(argv[4]), std::atoi(argv[5]), std::atoi(argv[6]), flag(7, "viscous"));
+      return benchCpu(std::atoi(argv[2]), std::atoi(argv[3]), std::atoi(argv[4]), std::atoi(argv[5]), std::atoi(argv[6]), flag(7, "viscous"), flag(7, "sst"));
   } catch (const std::exception& e) {
     std::fprintf(stderr, "error: %s\n", e.what());
     return 1;
   }
   std::fprintf(stderr,
-               "usage: %s check <nz> <nr> <steps> [viscous] | gpu <nz> <nr> <warm> <steps> <reps> [profile] [viscous] | "
-               "cpu <nz> <nr> <warm> <steps> <threads> [viscous]\n",
+               "usage: %s check <nz> <nr> <steps> [viscous | sst] | gpu <nz> <nr> <warm> <steps> <reps> [profile] [viscous | sst] | "
+               "cpu <nz> <nr> <warm> <steps> <threads> [viscous | sst]\n",
                argv[0]);
   return 2;
 }

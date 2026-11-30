@@ -16,7 +16,7 @@ struct SpeciesData {
     double lowH[6]{}, highH[6]{}, lowestH[6]{};
 };
 struct SupplyData {
-    double massFlow{}, totalTemperature{}, opens{}, ramp{}, area{};
+    double massFlow{}, totalTemperature{}, opens{}, ramp{}, area{}, turbulenceIntensity{}, viscosityRatio{};
     std::vector<double> composition;
 };
 struct Setup {
@@ -30,7 +30,8 @@ struct Setup {
     std::vector<double> radialAz, radialAr, radialArea, radialRadius, radialSecond;
     double cfl{}, backPressure{}, ambientTemperature{}, outletRelaxation{}, span{}, dz{};
     bool secondOrder{true};
-    // Per injector ring the supply it carries (-1: plate), the supplies, and the ambient composition.
+    // Per injector ring the supply it carries (-1: plate), the supplies, and the ambient composition (then, with
+    // turbulence, the ambient k and omega).
     std::vector<int> faceSupply;
     std::vector<SupplyData> supplies;
     std::vector<double> ambient;
@@ -53,6 +54,13 @@ struct Setup {
     std::vector<double> axialLength, radialLength;
     std::vector<int> neighbourKind, neighbourCell, neighbourPlate;
     std::vector<double> neighbourDz, neighbourDr, neighbourNz, neighbourNr, leastSquares;
+    // SST-2003 (Definition::Turbulence), when nt = 2: rho k and rho omega (2 x cells), each centroid's wall distance,
+    // whether a cell is next to a no-slip wall (Flow's wallCells_), and the model's Prandtl, Schmidt and wall-omega
+    // factor.
+    int nt{0};
+    std::vector<double> turbulence, wallDistance;
+    std::vector<int> wallCell;
+    double prandtl{}, schmidt{}, wallOmegaFactor{};
 };
 class Solver {
 public:
@@ -64,6 +72,7 @@ public:
     // checks, up to 14 halvings, landing on the supplies' schedule events. Returns the step taken.
     double step(double maxDt);
     void download(std::vector<double>& state, std::vector<double>& partial) const;
+    void downloadTurbulence(std::vector<double>& turbulence) const;  // rho k, rho omega (2 x cells); empty without
     [[nodiscard]] double time() const;
     [[nodiscard]] std::uint64_t steps() const;
     [[nodiscard]] std::uint64_t rejected() const;

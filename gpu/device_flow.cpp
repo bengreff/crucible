@@ -106,7 +106,9 @@ void transportSetup(const Flow& flow, Setup& s) {
 
 std::string unsupported(const Definition& d) {
     if(d.experiment != Case::Chamber) return "only a Chamber";
-    if(d.turbulence.enabled) return "no turbulence yet";
+    if(d.turbulence.enabled && (d.turbulence.wallFunctions || d.turbulence.propertyCorrections || d.turbulence.consistentFlux))
+        return "SST without wall functions, property corrections or the consistent flux";
+    if(d.turbulence.enabled && d.wallSlip) return "SST with no-slip walls only";
     if(d.unityLewis) return "no unity-Lewis discriminator";
     if(d.lowMach != LowMach::None) return "no low-Mach correction";
     if(d.temperatureReconstruction || d.boundedFaceEnthalpy || d.extremumBoundedEnthalpy) return "the default reconstruction only";
@@ -167,6 +169,7 @@ Setup setupFrom(const Flow& flow, const std::vector<double>& temperature) {
         SupplyData x;
         x.massFlow = u.massFlow; x.totalTemperature = u.totalTemperature; x.opens = u.opens; x.ramp = u.ramp;
         x.area = flow.supplyAreas()[n]; x.composition = u.composition;
+        x.turbulenceIntensity = u.turbulenceIntensity; x.viscosityRatio = u.viscosityRatio;
         s.supplies.push_back(x);
     }
     s.ambient = d.massFractions();
@@ -181,6 +184,20 @@ Setup setupFrom(const Flow& flow, const std::vector<double>& temperature) {
     s.temperature = temperature;
     s.time = flow.time();
     if(!d.transport.viscosity.empty()) transportSetup(flow, s);
+    if(d.turbulence.enabled) {
+        // Flow's constructor and prepareTransport: the ambient k and omega after the composition, the wall distance,
+        // and the cells next to a no-slip wall (the side wall's, then the plate's).
+        s.nt = 2;
+        s.ambient.push_back(d.turbulence.ambientK); s.ambient.push_back(d.turbulence.ambientOmega);
+        s.prandtl = d.turbulence.prandtl; s.schmidt = d.turbulence.schmidt; s.wallOmegaFactor = d.turbulence.wallOmegaFactor;
+        const auto& t = flow.turbulence();
+        s.turbulence.resize(2 * N);
+        for(std::size_t q = 0; q < N; ++q) { s.turbulence[q] = t[2 * q]; s.turbulence[N + q] = t[2 * q + 1]; }
+        s.wallDistance = flow.wallDistances();
+        s.wallCell.assign(N, 0);
+        for(int i = 0; i < m.nz; ++i) s.wallCell[m.index(i, m.nr - 1)] = 1;
+        for(int j = 0; j < m.nr; ++j) if(s.faceSupply[j] < 0) s.wallCell[m.index(0, j)] = 1;
+    }
     return s;
 }
 }  // namespace crucible::gpu
