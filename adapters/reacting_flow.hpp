@@ -11,6 +11,7 @@
 #include "core/equilibrium_table.hpp"
 #include "core/flow.hpp"
 #include "core/manifold_runtime.hpp"
+#include "adapters/chem_integrator.hpp"
 
 namespace crucible { class Spray; }
 
@@ -99,6 +100,10 @@ class ReactingFlow {
     std::array<long, 2> routePair{}, routePairSubsteps{};
     double routePairSeconds = 0;
     long routeColdMix = 0;  // route C (TABLE_ALL.md, "Cover 2"), not checkpointed
+    // Route R (setStiffRoute; CHEM_INTEGRATOR.md): updates it took, their accepted and rejected sub-steps, and its
+    // refusals (sent on to CVODES) by rodas3::Refusal. Not checkpointed.
+    long routeStiff = 0, routeStiffSubsteps = 0, routeStiffRejected = 0;
+    std::array<long, rodas3::kRefusals> routeStiffRefused{};
   };
   static const char* fallbackReasonName(std::size_t reason);
   // The fallback tally as text lines, each starting with indent; level names the AMR level.
@@ -168,6 +173,12 @@ class ReactingFlow {
   void setPairRoutes(bool on);
   const std::string& pairNote() const { return pairNote_; }
   bool coldMixRoute() const { return coldMix_; }  // route C passed its construction check
+  // Route R (docs/evidence/CHEM_INTEGRATOR.md), off unless set or CRUCIBLE_CHEM_STIFF=1 at construction: with FiniteRate
+  // and no PaSR closure, a cell left to CVODES by the skip, the cold limit and routes I, P and C is first advanced by
+  // our own RODAS3 integrator (StiffIntegrator) at this object's rtol and atol, written back as the CVODES path writes
+  // back; a refusal goes on to CVODES. Throws if the mechanism has more species than rodas3::kMaxN holds.
+  void setStiffRoute(bool on);
+  bool stiffRoute() const { return stiff_; }
   void setColdLimit(double t) { coldLimit_ = t; }
   // A liquid spray (core/spray.hpp) inside the shared step: it moves after the flow step with the
   // same dt, before the second reaction half (docs/evidence/SPRAY.md, Coupling). Null: none.
@@ -205,6 +216,8 @@ class ReactingFlow {
   double coldLimit_ = 0;
   std::size_t hIndex_ = 0;  // the H atom's medium index (the species count if none), for the fallback tally
   bool routes_ = false;
+  bool stiff_ = false;  // route R
+  double rtol_ = 0, atol_ = 0;
   // Route C (TABLE_ALL.md, "Cover 2"): on with the routes if its construction check passed.
   bool coldMix_ = false;
   std::size_t h2Index_ = 0, o2Index_ = 0;

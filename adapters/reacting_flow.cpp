@@ -40,6 +40,9 @@ struct ReactingFlow::Worker {
   std::array<long, 2> routePair{}, routePairSubsteps{};
   double routePairSeconds = 0;
   long routeColdMix = 0;
+  std::unique_ptr<StiffIntegrator> stiff;  // route R (null while off)
+  long stiffTaken = 0, stiffSubsteps = 0, stiffRejected = 0;
+  std::array<long, rodas3::kRefusals> stiffRefused{};
   std::array<ReactingFlow::Fallback, kFallbackReasons> fallback{};
   std::array<long, ReactingFlow::kHOnlyYBins * ReactingFlow::kHOnlyTBins> hOnly{};
   std::array<long, 5> frozenWeight{};
@@ -53,7 +56,7 @@ struct ReactingFlow::Worker {
 
 ReactingFlow::ReactingFlow(Flow& flow, const std::string& mechanism, int threads, double rtol,
                            double atol, Chemistry chemistry)
-    : flow_(flow), chemistry_(chemistry) {
+    : flow_(flow), chemistry_(chemistry), rtol_(rtol), atol_(atol) {
   // One worker per thread of the flow's pool, which runs the reaction loops too.
   flow_.setThreads(threads);
   for (int i = 0; i < flow_.threads(); ++i)
@@ -116,6 +119,15 @@ ReactingFlow::ReactingFlow(Flow& flow, const std::string& mechanism, int threads
       atom_[static_cast<std::size_t>(slot)] = a;
     }
   }
+  // Route R's switch (CHEM_INTEGRATOR.md): a CRUCIBLE_* variable, so it is in a restart's signature.
+  if (const char* stiff = std::getenv("CRUCIBLE_CHEM_STIFF"); stiff && std::string(stiff) == "1") setStiffRoute(true);
+}
+
+void ReactingFlow::setStiffRoute(bool on) {
+  stiff_ = on;
+  if (on)
+    for (auto& w : workers_)
+      if (!w->stiff) w->stiff = std::make_unique<StiffIntegrator>(w->source, rtol_, atol_);
 }
 
 ReactingFlow::~ReactingFlow() {
@@ -356,6 +368,8 @@ void ReactingFlow::react(double dt) {
     w->routePair.fill(0), w->routePairSubsteps.fill(0);
     w->routePairSeconds = 0;
     w->routeColdMix = 0;
+    w->stiffTaken = w->stiffSubsteps = w->stiffRejected = 0;
+    w->stiffRefused.fill(0);
     std::fill(w->frozenNode.begin(), w->frozenNode.end(), 0);
   }
   const std::size_t nt = manifold_ ? flow_.turbulence().size() / cells : 0;
@@ -472,6 +486,27 @@ void ReactingFlow::react(double dt) {
           }
         }
       }
+      if (stiff_ && !equilibrium && !closure_) {
+        // Route R (setStiffRoute; CHEM_INTEGRATOR.md): the CVODES path's start and write-back, our own integrator.
+        worker.z[0] = flow_.temperature(q);
+        std::copy(y.begin(), y.end(), worker.z.begin() + 1);
+        const auto res = worker.stiff->advance(rho, worker.z.data(), dt);
+        if (res.ok()) {
+          ++worker.stiffTaken;
+          worker.stiffSubsteps += res.accepted, worker.stiffRejected += res.rejected;
+          double sum = 0;
+          for (std::size_t k = 0; k < ns; ++k) {
+            worker.clipped = std::max(worker.clipped, -worker.z[k + 1]);
+            y[k] = std::max(worker.z[k + 1], 0.0);
+            sum += y[k];
+          }
+          for (double& v : y) v /= sum;
+          flow_.setMassFractions(q, y.data());
+          worker.mismatch = std::max(worker.mismatch, std::abs(flow_.temperature(q) - worker.z[0]));
+          continue;
+        }
+        ++worker.stiffRefused[static_cast<std::size_t>(res.refusal)];
+      }
       if (!equilibrium) ++worker.integrated;
       worker.z[0] = flow_.temperature(q);
       std::copy(y.begin(), y.end(), worker.z.begin() + 1);
@@ -550,6 +585,9 @@ void ReactingFlow::react(double dt) {
     for (std::size_t p = 0; p < 2; ++p) stats_.routePair[p] += w->routePair[p], stats_.routePairSubsteps[p] += w->routePairSubsteps[p];
     stats_.routePairSeconds += w->routePairSeconds;
     stats_.routeColdMix += w->routeColdMix;
+    stats_.routeStiff += w->stiffTaken;
+    stats_.routeStiffSubsteps += w->stiffSubsteps, stats_.routeStiffRejected += w->stiffRejected;
+    for (std::size_t r = 0; r < rodas3::kRefusals; ++r) stats_.routeStiffRefused[r] += w->stiffRefused[r];
     for (std::size_t r = 0; r < kFallbackReasons; ++r) stats_.fallback[r].add(w->fallback[r]);
     for (std::size_t b = 0; b < w->hOnly.size(); ++b) stats_.hOnly[b] += w->hOnly[b];
     if (dump_) {
@@ -609,6 +647,19 @@ std::string ReactingFlow::fallbackReport(int level, const char* indent) const {
                   "pair sent to CVODES %ld (%ld by the domain); cold premixed (route C) %ld\n",
                   indent, st.routeInert, st.routePair[0], st.routePairSubsteps[0], st.routePair[1], st.routePairSubsteps[1],
                   st.routePairSeconds, st.routePairCap, st.routePairOutside, st.routeColdMix);
+    out += line;
+  }
+  if (stiff_) {
+    long refused = 0;
+    std::string causes;
+    for (std::size_t r = 1; r < rodas3::kRefusals; ++r)
+      if (st.routeStiffRefused[r]) {
+        refused += st.routeStiffRefused[r];
+        causes += std::string(causes.empty() ? "" : ", ") + rodas3::refusalName(r) + " " + std::to_string(st.routeStiffRefused[r]);
+      }
+    std::snprintf(line, sizeof line, "%s  route R (CHEM_INTEGRATOR.md): %ld updates, %ld sub-steps, %ld rejected; %ld refused to CVODES%s%s%s\n",
+                  indent, st.routeStiff, st.routeStiffSubsteps, st.routeStiffRejected, refused, causes.empty() ? "" : " (",
+                  causes.c_str(), causes.empty() ? "" : ")");
     out += line;
   }
   for (std::size_t r = 0; r < kFallbackReasons; ++r) {
