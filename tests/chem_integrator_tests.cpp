@@ -39,6 +39,7 @@ void check(bool ok, const char* what, double value, double limit) {
 }
 
 constexpr double kRtol = 1e-6, kAtol = 1e-12, kMultiple = 100;
+int gScheme = 3;      // --scheme 4: RODAS4 (amendment A2), with R0' at order 4
 double gTighten = 1;  // --tighten f: route R at rtol / f, atol / f in R1 to R4 (reported only; the bars stay at kRtol, kAtol)
 constexpr double p0 = 101325;
 
@@ -64,18 +65,20 @@ void coefficients() {
   for (int i = 0; i < 4; ++i) {
     double z = 1;
     s.jacobian(&z, w.jac, w.f0);
-    if (r3::step(s, 1, &z, hs[i], w) != r3::Refusal::None) throw std::runtime_error("R0 step failed");
+    const auto r = gScheme == 4 ? r3::step4(s, 1, &z, hs[i], w) : r3::step(s, 1, &z, hs[i], w);
+    if (r != r3::Refusal::None) throw std::runtime_error("R0 step failed");
     en[i] = std::abs(w.zn[0] - 1 / std::sqrt(1 + 2 * hs[i]));
-    ee[i] = std::abs(w.k[3][0]);
-    std::printf("  h %.4f: |z_new - exact| %.6e, |K_4| %.6e\n", hs[i], en[i], ee[i]);
+    ee[i] = std::abs(w.err[0]);
+    std::printf("  RODAS%d, h %.4f: |z_new - exact| %.6e, |estimate| %.6e\n", gScheme, hs[i], en[i], ee[i]);
   }
+  const double p = gScheme == 4 ? 4 : 3;  // the scheme's order: local orders p + 1 and p
   for (int i = 1; i < 3; ++i) {
     const double pn = std::log2(en[i] / en[i + 1]), pe = std::log2(ee[i] / ee[i + 1]);
     char what[128];
-    std::snprintf(what, sizeof what, "R0' z_new's local order, h %.4f to %.4f (3.7 to 4.3)", hs[i], hs[i + 1]);
-    check(pn >= 3.7 && pn <= 4.3, what, pn, 4.3);
-    std::snprintf(what, sizeof what, "R0' K_4's order, h %.4f to %.4f (2.7 to 3.3)", hs[i], hs[i + 1]);
-    check(pe >= 2.7 && pe <= 3.3, what, pe, 3.3);
+    std::snprintf(what, sizeof what, "R0' z_new's local order, h %.4f to %.4f (%.1f to %.1f)", hs[i], hs[i + 1], p + 0.7, p + 1.3);
+    check(pn >= p + 0.7 && pn <= p + 1.3, what, pn, p + 1.3);
+    std::snprintf(what, sizeof what, "R0' the estimate's order, h %.4f to %.4f (%.1f to %.1f)", hs[i], hs[i + 1], p - 0.3, p + 0.3);
+    check(pe >= p - 0.3 && pe <= p + 0.3, what, pe, p + 0.3);
   }
 }
 
@@ -95,7 +98,9 @@ struct Integrators {
   thermo::StiffIntegrator stiff;
   thermo::ReactionStep ref, work;
   explicit Integrators(thermo::ReactionSource& s)
-      : source(s), stiff(s, kRtol / gTighten, kAtol / gTighten), ref(s, 1e-10, 1e-20), work(s, kRtol, kAtol) {}
+      : source(s), stiff(s, kRtol / gTighten, kAtol / gTighten), ref(s, 1e-10, 1e-20), work(s, kRtol, kAtol) {
+    stiff.control().scheme = gScheme;
+  }
 };
 
 void compare(Integrators& in, double rho, const std::vector<double>& z0, double dt, Tally& t, const char* label) {
@@ -322,7 +327,7 @@ void duct(const std::string& name) {
   for (Flow* f : {&on, &off}) f->setInitialState(cells, ys);
   thermo::ReactingFlow a(on, name, 2, kRtol, kAtol, thermo::Chemistry::FiniteRate);
   thermo::ReactingFlow b(off, name, 2, kRtol, kAtol, thermo::Chemistry::FiniteRate);
-  a.setStiffRoute(true);
+  a.setStiffRoute(true, gScheme);
   a.react(1e-6);
   b.react(1e-6);
   const auto& sa = a.stats();
@@ -389,6 +394,12 @@ int main(int argc, char** argv) {
     if (argc > 1 && std::string(argv[1]) == "--diagnose") {
       diagnose(CRUCIBLE_SOURCE_DIR "/tools/mechanisms/h2o2_highT.yaml");
       return 0;
+    }
+    if (argc > 2 && std::string(argv[1]) == "--scheme") {
+      gScheme = std::stoi(argv[2]);
+      if (gScheme != 3 && gScheme != 4) throw std::invalid_argument("--scheme takes 3 or 4");
+      std::printf("route R with RODAS%d\n", gScheme);
+      argv += 2, argc -= 2;
     }
     if (argc > 2 && std::string(argv[1]) == "--tighten") {
       gTighten = std::stod(argv[2]);

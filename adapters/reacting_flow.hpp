@@ -177,7 +177,8 @@ class ReactingFlow {
   // and no PaSR closure, a cell left to CVODES by the skip, the cold limit and routes I, P and C is first advanced by
   // our own RODAS3 integrator (StiffIntegrator) at this object's rtol and atol, written back as the CVODES path writes
   // back; a refusal goes on to CVODES. Throws if the mechanism has more species than rodas3::kMaxN holds.
-  void setStiffRoute(bool on);
+  // scheme 3: RODAS3 (CRUCIBLE_CHEM_STIFF=1); 4: RODAS4 (amendment A2, CRUCIBLE_CHEM_STIFF=4).
+  void setStiffRoute(bool on, int scheme = 3);
   bool stiffRoute() const { return stiff_; }
   void setColdLimit(double t) { coldLimit_ = t; }
   // A liquid spray (core/spray.hpp) inside the shared step: it moves after the flow step with the

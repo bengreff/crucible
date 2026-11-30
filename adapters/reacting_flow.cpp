@@ -120,14 +120,17 @@ ReactingFlow::ReactingFlow(Flow& flow, const std::string& mechanism, int threads
     }
   }
   // Route R's switch (CHEM_INTEGRATOR.md): a CRUCIBLE_* variable, so it is in a restart's signature.
-  if (const char* stiff = std::getenv("CRUCIBLE_CHEM_STIFF"); stiff && std::string(stiff) == "1") setStiffRoute(true);
+  if (const char* stiff = std::getenv("CRUCIBLE_CHEM_STIFF"); stiff && (std::string(stiff) == "1" || std::string(stiff) == "4"))
+    setStiffRoute(true, std::string(stiff) == "4" ? 4 : 3);
 }
 
-void ReactingFlow::setStiffRoute(bool on) {
+void ReactingFlow::setStiffRoute(bool on, int scheme) {
   stiff_ = on;
   if (on)
-    for (auto& w : workers_)
+    for (auto& w : workers_) {
       if (!w->stiff) w->stiff = std::make_unique<StiffIntegrator>(w->source, rtol_, atol_);
+      w->stiff->control().scheme = scheme;
+    }
 }
 
 ReactingFlow::~ReactingFlow() {
