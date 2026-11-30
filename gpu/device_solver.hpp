@@ -1,0 +1,65 @@
+#pragma once
+// The one-level explicit gas step on a CUDA device (docs/evidence/GPU_PORT.md). This header holds plain
+// arrays only, so the .cu file needs no core header; gpu/device_flow.cpp fills a Setup from a crucible::Flow.
+// FP64 throughout, structure of arrays on the device: component c of cell q at c * cells + q.
+#include <cstddef>
+#include <cstdint>
+#include <string>
+#include <vector>
+
+namespace crucible::gpu {
+// A thermally perfect species as core/medium.hpp's Species, with Medium's derived constants: the
+// specific gas constant R / W and the divided enthalpy coefficients a0, a1/2, a2/3, a3/4, a4/5, a5.
+struct SpeciesData {
+    double tMid{}, tHigh{}, tLow{}, specificR{};
+    double low[7]{}, high[7]{}, lowest[7]{};
+    double lowH[6]{}, highH[6]{}, lowestH[6]{};
+};
+struct SupplyData {
+    double massFlow{}, totalTemperature{}, opens{}, ramp{}, area{};
+    std::vector<double> composition;
+};
+struct Setup {
+    int nz{}, nr{}, ns{};
+    std::vector<SpeciesData> species;
+    // Per cell: volume, centroid radius, the integral of dV / r, the r^2 moment.
+    std::vector<double> volume, cellR, pressureMeasure, secondMoment;
+    // Axial faces (nz + 1) x nr: area. Radial faces nz x (nr + 1): area vector (z, r), its length, the
+    // reference radius and the r^2 moment.
+    std::vector<double> axialArea;
+    std::vector<double> radialAz, radialAr, radialArea, radialRadius, radialSecond;
+    double cfl{}, backPressure{}, ambientTemperature{}, outletRelaxation{}, span{}, dz{};
+    bool secondOrder{true};
+    // Per injector ring the supply it carries (-1: plate), the supplies, and the ambient composition.
+    std::vector<int> faceSupply;
+    std::vector<SupplyData> supplies;
+    std::vector<double> ambient;
+    // The state, structure of arrays: rho, rho u_z, rho u_r, E (4 x cells), partial densities (ns x cells),
+    // the temperature guesses (cells), and the time.
+    std::vector<double> state, partial, temperature;
+    double time{};
+};
+class Solver {
+public:
+    explicit Solver(const Setup& setup);
+    ~Solver();
+    Solver(const Solver&) = delete;
+    Solver& operator=(const Solver&) = delete;
+    // Flow::step for the supported subset: the stable step, the two stages with their admissibility
+    // checks, up to 14 halvings, landing on the supplies' schedule events. Returns the step taken.
+    double step(double maxDt);
+    void download(std::vector<double>& state, std::vector<double>& partial) const;
+    [[nodiscard]] double time() const;
+    [[nodiscard]] std::uint64_t steps() const;
+    [[nodiscard]] std::uint64_t rejected() const;
+    [[nodiscard]] std::size_t deviceBytes() const;
+    // Per-kernel device time [ms] summed since the last reset (only when profiling is on: it
+    // synchronises after each kernel group).
+    void setProfiling(bool on);
+    [[nodiscard]] std::string profile() const;
+    static std::string deviceName();
+private:
+    struct Impl;
+    Impl* impl_;
+};
+}  // namespace crucible::gpu

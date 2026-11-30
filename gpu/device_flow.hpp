@@ -1,0 +1,18 @@
+#pragma once
+// A crucible::Flow's mesh, medium, definition and state as the device step's plain Setup
+// (docs/evidence/GPU_PORT.md). Nothing in core/ is changed: everything is read through Flow's public interface,
+// and Medium's derived constants (R / W, the divided enthalpy coefficients) are recomputed here with the
+// constructor's arithmetic, so they are the same bit for bit.
+#include <string>
+#include <vector>
+
+#include "core/flow.hpp"
+#include "gpu/device_solver.hpp"
+
+namespace crucible::gpu {
+// Why the device step cannot run this definition (empty: it can).
+std::string unsupported(const Definition& definition);
+// The setup from a flow's current state; temperature holds the per-cell guesses of the energy inversion
+// (Flow keeps its own private; pass those the flow was given, e.g. p / (rho R) of setInitialState's primitives).
+Setup setupFrom(const Flow& flow, const std::vector<double>& temperature);
+}  // namespace crucible::gpu
