@@ -101,6 +101,22 @@ Written and committed on 29 November 2026 at about 22:29 CST.
 
 **The bound**: as G3. The law adds `exp`, `expm1`, `log1p`, `atan`, `atan2`, `cbrt` and `hypot`, each within an ulp or two in CUDA's library; the law's Newton stops at a step of 1e-13 u+, where its quadratic convergence leaves the root a few ulp from the exact one whichever iterate stops it. **PASS if D(n) ≤ 1e-13 × n and the time difference ≤ 1e-13 × n at n = 1, 10 and 100**, for both builds, over the bulk, the species, rho k and rho omega.
 
+## Amendment to G2c, and the reruns after main's 80ee90d (written about 22:37 CST, before any rerun)
+
+Main's 80ee90d settled the floor rule: `TransportFits::floor` is recorded only when the caller names the fits' lowest temperature (`thermo::transportFits(mechanism, T)`), and the default fits carry 0, evaluated exactly as before tonight. `Medium::transport`'s formula, `log(max(T, floor))`, did not change, and the device's is the same (`dmax(T, floor)`, so a zero floor holds nothing). No device code changes. G2c's first result below was measured under cc91307, when the default fits carried h2o2.yaml's 300 K floor.
+- **G2c amended**: its fits are now `transportFits("h2o2.yaml", 300)`, so that a floor is recorded (the driver prints it) and the 150 K slug lies below it. The case, the bound and the builds are otherwise as registered. It is judged only if the printed coldest cell is below the printed floor.
+- **Reruns after the all-clear**: G2 and G3 unchanged (their default fits now carry no floor, so G3 should return to its first result's lines), G2c as amended, both builds.
+
+## Check G5: Table A's lookup on the device (pre-registered before its device code was built or run)
+
+Written and committed on 29 November 2026 at about 22:37 CST; the device code was written on the Mac while backhouse was off limits and is not yet built.
+
+**The case.** G1's case and state (inviscid, the 10 h2o2.yaml species) under LocalEquilibrium chemistry from Table A: h2o2.yaml's table rebuilt in my tree by `crucible_build_equilibrium_table` (its provenance line recorded with the result). The CPU side is `thermo::ReactingFlow` (1 thread, LocalEquilibrium, `useEquilibriumTable(table, 0)`, no audit), stepped by `ReactingFlow::step`; the device side is the device step followed by its projection (`Solver::project`, a port of `EquilibriumTable::lookup` and of `ReactingFlow::reactTable`'s table path). 128x32, 100 free steps, both builds.
+
+**What else can differ**: `log` in the lookup's ln rho_r, and `ReactingFlow::step`'s extra `stableDt` before each flow step, which refreshes the CPU's temperature guesses (the device step has no such refresh), so the energy inversion may end a few ulp apart. Both are additive at round-off.
+
+**The bound**: as G1. **PASS if D(n) ≤ 1e-13 × n and the time difference ≤ 1e-13 × n at n = 1, 10 and 100**, for both builds. It is judged only if no cell leaves the table on either side (the device's outside count and the CPU's `tableFallbacks` both zero at every step), since the device has no Cantera fallback; otherwise it is reported as not judged, with the counts.
+
 ## Check G2c: the result (measured, 29 November, about 22:29 CST, RAM-disk build of main's cc91307 plus the device floor)
 
 **PASS** (gpu_port/g2c_2026-11-29.txt). h2o2.yaml's floor is 300 K (Cantera's lowest phase temperature, printed by the driver), and the slug's cells start at 150 K.

@@ -105,7 +105,8 @@ BenchCase makeCase(int nz, int nr, bool viscous, bool sst = false, bool cold = f
   s.ramp = 0;  // fully open from t = 0, no schedule event
   d.supplies = {s};
   if (viscous || sst) {  // tests/step_cost.cpp's viscous configuration (without SST unless sst): transport, no-slip walls at 600 K
-    d.transport = thermo::transportFits("h2o2.yaml");
+    // G2c names the fits' lowest temperature (300 K), so that main's 80ee90d records a floor and holds the fits below it.
+    d.transport = cold ? thermo::transportFits("h2o2.yaml", 300) : thermo::transportFits("h2o2.yaml");
     d.wallTemperature = 600;
   }
   if (sst) {  // tests/step_cost.cpp's turbulence: supply I 0.05 and viscosity ratio 10, its Spalart-Rumsey ambient
