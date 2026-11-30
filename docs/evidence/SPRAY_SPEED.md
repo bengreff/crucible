@@ -392,6 +392,13 @@ same change on the old base, the one that reads i10s's checkpoint.
   - The cost per base step now follows the parcel count: 99.9% of parcels take at most 16 sub-steps. Walls were not taken
     (Ben: busy machines); `timing.sh` measures them.
 
+**Verdict on 7.4's criteria (29 November, 23:40 CST):**
+- **Criterion missed as worded.** "Every check keeps its verdict" fails on spray_amr's dt check, which went from FAIL to
+  PASS (1.087e-12 to 1.7e-15). No check went from pass to fail. Every other criterion of 7.4 passes.
+- **The tier 1 check ran on the old base** (main 08d6f32 plus the Zeno fix), because main has not read version-1
+  checkpoints since f21dbb6. **It must be repeated on main from a new checkpoint** (a version-2 one past t_L) before the
+  implicit heating's run-level agreement is claimed for main's build.
+
 ## 8. Threading the parcel loop: already parallel (read from the code; shares measured in section 1)
 
 - The parcel loop (`Spray::move`, every `moveParcel`), `applyLoads`' rates() and `exchangeDt`'s rates() all run on the
@@ -403,11 +410,13 @@ same change on the old base, the one that reads i10s's checkpoint.
 - Nothing to change; no patch. Tier 1's runs take CRUCIBLE_T1_THREADS (1 in the agreement runs), and the spray uses the
   same pool. How the spray's wall scales with threads is in `timing.sh` (section 4), for a quiet machine.
 
-## 9. State at the park (29 November)
+## 9. State at the park (29 November, 23:40 CST)
 
-- On main: the probe (1), the Zeno fix with F5 (2) and runfail's F4 as its second check, the failed exponential heating
-  on record (3.2), and the pre-registrations of the timing (4), the parcel-count study (5), the film floor (6) and the
-  implicit heating (7).
-- On the branch, NOT BUILT (backhouse off limits from 22:45 for the disk repair): the film floor (8435566 and its comment)
-  and the implicit heating as `implicit_v2.patch`. `allclear.sh` builds and checks them all, one at a time, once the lead
-  gives the all-clear.
+- On main: the probe (1); the Zeno fix with F5 (2) and runfail's F4; the failed exponential heating (3.2); the film floor
+  (6.1); and the implicit heating with the gate at x >= 1 (7.4, 7.5), with F6 and F7. Also the pre-registrations of the
+  timing (4) and of the parcel-count study (5).
+- On record as FAILED, not landed: the exponential form (3.2), and the implicit heating with the gate at x >= 8 (7.3,
+  inert: F7 void, bit for bit in tier 1).
+- Next, in order: the hot-window rerun on main from a new version-2 checkpoint, repeating 7.5's tier 1 check; the
+  timing (`timing.sh`) on a quiet machine; the parcel-count study (`parcel_study.sh`, criteria in 5); then the two calls a
+  parcel outside the sub-steps (applyLoads and exchangeDt, now 39% of the calls). Threading needs no change (8).

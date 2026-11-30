@@ -63,19 +63,24 @@ counts instead of walls. Merge protocol: rebase on main and send the lead "ready
 - Next: part 4, the gate at x >= 1 (SPRAY_SPEED.md 7.4, pre-registered in f1565bf): F7, then tier 1 Bv3 against zB, then
   the probe.
 
-## Next
+## Next (hand-off at 23:40 CST)
 
-1. Zeno fix: DONE, on main (ce340f3 with F5; 1c1d3c7 adds runfail's F4, PASS on it).
-2. Exponential heating v1: FAILED as registered (SPRAY_SPEED.md 3.2), not landed. v2, the implicit end state: pre-registered
-   (SPRAY_SPEED.md 7), written as `spray_speed_2026-11-29/implicit_v2.patch`, NOT BUILT.
-3. Film transport floor (SPRAY_SPEED.md 6): on the branch (8435566 and the comment commit), NOT BUILT; main holds only
-   built code until the all-clear.
-4. Threading: already parallel with dynamic blocks (SPRAY_SPEED.md 8); nothing to do.
-5. Scripts left unlaunched: `timing.sh` (quiet machine) and `parcel_study.sh` (criteria in SPRAY_SPEED.md 5).
-6. After the lead's all-clear: put `allclear.sh`, `run_case.sh`, `probe_sum.py`, `compare_series.py`, srcE (git archive of
-   the branch tip) and files/ (scratch: spray_D0.cpp = the Zeno fix's spray.cpp md5 69a6da2e; v2 files; probe_v2.cpp) in
-   the base directory and run `allclear.sh <base>` detached. It takes about 25 minutes (guessed). Then judge sections 6 and 7
-   against their bands and send "ready".
+Landed on main tonight: the probe and the i10s stall's cause (1a98cdb, 5435908); the Zeno fix with F5 (ce340f3) and its
+tier 1 check (694e1ea); runfail's F4 on it (1c1d3c7); the film floor (f843b1c, a70041f, checked in its results commit);
+the implicit heating (8a82b9e). Failed and on record: the exponential form (SPRAY_SPEED.md 3.2) and the gate-8 variant (7.3).
+
+1. **The hot-window rerun on main.** main reads only version-2 checkpoints (f21dbb6), so make a new checkpoint past t_L on
+   main's build and repeat 7.5's tier 1 check there (bands as 3.1). Then window H on the fixed spray (the Zeno stall held
+   i10s since 14 November).
+2. **Timing** on a quiet machine: `spray_speed_2026-11-29/timing.sh` (probe builds before and after, 1, 2 and 4 threads).
+   Rebuild the probe binaries first: the RAM disk copies are gone at the next WSL restart.
+3. **The parcel-count study**: `parcel_study.sh`, criteria pre-registered in SPRAY_SPEED.md 5 (7 runs from 0 to 25 ms).
+4. **Threading the parcel loop**: nothing to do. It already runs on the pool in dynamic blocks; the serial rest is 0.9%
+   (SPRAY_SPEED.md 8). Measure the scaling in item 2.
+5. Then the two rates() calls a parcel outside the sub-steps (applyLoads, exchangeDt: 39% of the calls now).
+
+Nothing of mine runs on backhouse. The RAM disk tree `/dev/shm/n29_spray` holds rebuildable sources, builds and run copies
+only; every result is committed.
 
 ## Pre-registration commits after the rebases (commit messages name the old SHAs)
 
