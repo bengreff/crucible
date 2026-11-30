@@ -54,4 +54,17 @@ Brief: SPEED_PLAN.md section 5, item 6: samples from BDF2's interpolant, k and o
 - **Next, in order:** (1) the prototype's criteria and the chamber study's implicit mode re-run on the Anderson default (reported moves, not yet seen); (2) I1 with I3 together (the pseudo-CFL schedule on top of Anderson, check I's bars against ad40); (3) K2's open question (the probe of cells (36 to 38, 10) at 10, 20 and 40 μs caps, transport increment and half sources apart); (4) the timing run on a quiet machine (timing.sh); (5) item 5 and the device smoother as before.
 - 23:44: rebased onto main 613bbe0, whose tier 1 driver gained the evaluation's per-sample records (`takeRecord`; one conflict where the first sample is taken, resolved by keeping both: the books first, then the record). Main's code changes since ade40d4 (the evaluation, the spray's implicit heating, mhd, antimatter) mean the checked builds are not the rebased ones, so **part3b.sh and anderson_default.sh run again unchanged** on the rebased trees (ROOT `/dev/shm/n29_implicit2/rb`: rf = main 613bbe0, pm = 43c6d92, ad = bb3f5da), from 23:45, in one attached session.
 - 23:56: the reruns on the rebased trees PASS with the same figures, each series identical to its run before the rebase (IMPLICIT_TIER1.md). Nothing of mine runs on backhouse (checked with ps at 23:55:54). Checkpoint version 4.
-- 23:57 to 00:07: main moved to 1378a7a; rebased (no conflict) and all three scripts' checks rerun there: the same verdicts and figures (IMPLICIT_TIER1.md). Nothing of mine runs on backhouse after 00:07:12. The RAM disk holds `/dev/shm/n29_implicit2/{p3,rb,rb2}` (runs only for p3; about 2 GB in all, guessed from the 633 MB of one set) until WSL restarts.
+- 23:57 to 00:07: main moved to 1378a7a; rebased (no conflict) and both scripts' checks rerun there: the same verdicts and figures (IMPLICIT_TIER1.md). Nothing of mine runs on backhouse after 00:07:12. The RAM disk holds `/dev/shm/n29_implicit2/{p3,rb,rb2}`, each with its runs (p3's build directories deleted at 23:57), until WSL restarts.
+
+### State at hand-off (00:09 CST on 30 November; merged by the lead, main at 295bc23)
+
+- **The checkpoint is version 4** (fa22d4d on main): tier 1's driver fields gain part 3's `books` and `lastEmitted`; a version 3 file is refused by name. Anderson adds nothing to it (R4).
+- **Anderson acceleration (depth 4) is now the implicit step's default** (af2420d on main): `ImplicitControl::andersonDepth` 4, tier 1's `CRUCIBLE_T1_ANDERSON` 4, 0 turns it off. Check A passed (the explicit path, the Anderson-off path and the default against I3's setting, each bit for bit).
+- **Part 3 is on main** (71fa8d1): the passing samples' rates are period means of the interpolated integrals; S2'(a), S2'(b), S1', P2' pass.
+- The SHAs earlier in this section (f8b5d08, 7f86dca, 38c0a48, 43c6d92, bb3f5da) are from before the rebases; on main they are 71fa8d1, fa22d4d, af2420d, 167196f and 5c305ce. The judge outputs: `implicit_tier1/part3b_judge_2026-11-29.txt`, `anderson_default_judge_2026-11-29.txt`, `rebased_613bbe0_judge_2026-11-29.txt`, `rebased_1378a7a_judge_2026-11-30.txt`.
+- **Next, in order:**
+  1. The implicit prototype's criteria and the chamber study's implicit mode rerun on the Anderson default (they take it unchecked; report how far they move).
+  2. I1 with I3 together: the pseudo-CFL schedule on top of Anderson, judged by check I's bars against ad40.
+  3. K2's open question: the probe of cells (36 to 38, 10) at 10, 20 and 40 μs caps, with the transport increment and the half sources printed apart.
+  4. The timing run on a quiet machine (`implicit_tier1/timing.sh`).
+  5. Item 5 (a cheaper p0 sample), then the device smoother (red-black from S-T).
