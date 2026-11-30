@@ -1,0 +1,27 @@
+check A judged 2026-11-29 23:42:35 CST, ad 3f35d703
+adx: exit 0
+ad40off: exit 0
+  Anderson depth 0; the turbulence's own relaxation 0 (0: off)
+ad40: exit 0
+  Anderson depth 4; the turbulence's own relaxation 0 (0: off)
+### A(a), the explicit path
+== adx against pmx
+  series identical (52 lines)
+  end lines identical
+### A(b), Anderson off
+== ad40off against pm40
+  series identical (1002 lines)
+  end lines identical
+### A(c), the default against I3's setting
+== ad40 against a40
+  series identical (1002 lines)
+  end lines identical
+### K1(a) on ad (reported)
+K1: laminar case P under the time error, with and without rho k and rho omega in it: every step and the final state identical bit for bit  PASS
+### implicit lines at 10 ms
+-- ad40off
+  implicit: 2117 steps, 5.32 inner iterations per step (most 76), 0 unconverged (redone), 87 rejected (87 on the time error); the last: 59 iterations, defect 3.735e-07 from 2.440e-04, turbulence 8.897e-05, time error 1.329e-04, step 2.904e-05 s; explicit stable step 3.167e-07 s
+  inner iterations: 11257 accepted, 479 on rejected attempts; the last step's first turbulence defect 1.313e-01; probe: cell 0, 0.000 of the cell norm's sum, volume 0.000e+00 of the mean, rho omega 0.000e+00 of the RMS, not beside a wall-function cell
+-- ad40
+  implicit: 2083 steps, 3.71 inner iterations per step (most 38), 0 unconverged (redone), 85 rejected (85 on the time error); the last: 23 iterations, defect 1.579e-05 from 3.609e-04, turbulence 8.906e-05, time error 1.426e-04, step 2.835e-05 s; explicit stable step 3.167e-07 s
+  inner iterations: 7723 accepted, 313 on rejected attempts; the last step's first turbulence defect 1.362e-01; probe: cell 0, 0.000 of the cell norm's sum, volume 0.000e+00 of the mean, rho omega 0.000e+00 of the RMS, not beside a wall-function cell
