@@ -28,6 +28,7 @@ struct NozzleCase {
     double loopRadius{1.6}, coilStart{-1.2};  // the fitted loops' radius and the first loop's z (sections 9 and 11)
     bool tabulated{false};    // the fitted field read from a 0.01 m grid (section 11) in place of the direct sum
     double backFace{0};       // z of the control volume's back face (section 11 moves it behind the coils)
+    double boost{0};          // the source's centre-of-mass speed along +z, as a fraction of c (ANTIMATTER_COMPARISON.md, not blind)
     int spectrum{0};    // 0: every pion at beta 0.81 (the brief's mean); 1: synthetic, beta uniform with mean 0.81, sd 0.08
     double omegaDt{0.05};
     int count{40000};
@@ -68,6 +69,11 @@ Result run(const NozzleCase& c) {
         const double u=beta/std::sqrt(1-beta*beta)*cl;
         for(int sign:{1,-1}) {
             Particle p=energetic::pion(1,sign*u*st*std::cos(phi),sign*u*st*std::sin(phi),sign*u*ct);
+            if(c.boost!=0) {
+                // Lorentz boost of the drawn (centre-of-mass) momentum to the lab, the centre of mass moving at boost c along +z.
+                const double gb=1/std::sqrt(1-c.boost*c.boost),g=p.gamma();
+                p.uz=gb*(p.uz+c.boost*g*cl);
+            }
             p.z=c.birth;
             population.add(p);
         }
@@ -211,10 +217,39 @@ int mirror(const std::vector<double>& fractions,bool checks) {
     }
     return 0;
 }
+
+// NOT BLIND (ANTIMATTER_COMPARISON.md section 7): run after Keane and Zhang was read. Section 7's idealized field with
+// the paper's 12.5 T, the annihilation point at 75% and 77% of the length from the strong end, the back open, and the
+// three candidate causes of the miss one at a time and together: the source's centre of mass moving toward the
+// exhaust at 0.072807 c (a 10 MeV antiproton on a proton at rest, derived), decay off, the back absorbing (backward
+// pions count zero instead of against the thrust). Nothing in the registered rows is changed by it.
+int paper() {
+    std::printf("NOT BLIND: run after the paper was read. Idealized linear field, R 1.5 m, L 3.8 m, exit field 0, pi+ beta 0.81, 40,000\n");
+    const double cm=0.072807;
+    NozzleCase registered;registered.birth=0.75*registered.length;
+    printMirror("section 7's 3L/4 row again (12 T)",run(registered));
+    for(double fraction:{0.75,0.77}) {
+        NozzleCase base;base.peak=12.5;base.birth=fraction*base.length;
+        char label[96];
+        auto show=[&](const char* what,NozzleCase c) {
+            std::snprintf(label,sizeof label,"%.2f L, 12.5 T, %s",fraction,what);
+            printMirror(label,run(c));
+        };
+        show("as registered",base);
+        NozzleCase c;
+        c=base;c.boost=cm;show("source boosted",c);
+        c=base;c.decay=false;show("decay off",c);
+        c=base;c.backOpen=false;show("back absorbing",c);
+        c=base;c.boost=cm;c.decay=false;show("boosted, decay off",c);
+        c=base;c.boost=cm;c.decay=false;c.backOpen=false;show("all three",c);
+    }
+    return 0;
+}
 } // namespace
 
 int main(int argc,char** argv) {
     std::setvbuf(stdout,nullptr,_IOLBF,0);
+    if(argc>1&&std::string(argv[1])=="paper") return paper();
     if(argc>1&&std::string(argv[1])=="mirror") {
         // crucible_beamed_core mirror [checks] [fraction ...]: section 11's checks T1 and T2, then the rows.
         bool checks=false;
