@@ -48,3 +48,34 @@ Worker "evaluate", branch `worktree-agent-af27577bfc0023892`. Started 22:48 CST 
 - Rebased onto main 093f93f and rebuilt all four targets: 0 warnings. ev.sh again: E2 and E2b, the ledger's 61 lines, the selftest with E1, P2 with E3b, E4 and E5 give the same lines and verdicts as the first build.
 - The smoke stage (not a registered check): the guarded driver rebuilt, the selftest and P2 again (P2's evaluation file identical, every row but the label), then a development run on the base plus one level (149 x 16, finest 298 x 32), one thread, the LOX open from 0.2 ms, to 0.3 ms: it ran in 1.5 minutes, the composite's exit rings and the injected liquid's power in went through the evaluation without error, and `lox_DEVELOPMENT_evaluation.tsv` was written; no ring kept its cell value. No liquid reached the exit, so the liquid element has run only on E2's synthetic windows. A first try to 0.6 ms passed 0.39 ms in about 3 minutes, then ran 6 more minutes through the LOX ramp without reaching its next flush; I stopped it by its PIDs (my own run).
 - **Open, found here:** the evaluation's "booked budget's closure" line (inlet + igniter + liquid in + wall heat - outlet - liquid out - wall loss - storage, over P_av) is -2.4e-5 on P2 and +1.8e-6 on the LOX run, against -4.8e-16 on C1, while tier 1's own budgets close to 3e-15. A booked energy source is missing from that line in tier 1. The candidates are L4c's booked sources (the turbulence correction's energy, the clipped and the prescribed rho k), which the composite's Measurements leaves at zero or does not sum. It is a reported line, not judged, and does not enter any quantity or band.
+
+## The booked closure traced (E6, 23:43 to 23:47 CST; EVALUATION.md section 10)
+
+The reported closure line omitted the turbulence correction's energy, which the gas's budget books apart from its energy rate. Tier 1 runs SST with the Hasan-Pecnik corrections; C1 runs without them, so C1 closed. Fixed: the records sum that energy, the igniter, the rho k sources and the exchanged energy over the levels (the composite leaves them at zero), and the closure counts the correction as a booked source (not in P_av). Measured: the closure is 5.6e-16 on P2 and -4.3e-17 on the LOX smoke run (bar 1e-9). The correction's mean power was +157.6 W and -19.58 W, as predicted from the old closure. The spray's exchange agrees between gas and liquid to 7e-13 W. The igniter was off in both windows, so summing it over the levels is a fix by reading only and has not been exercised.
+
+The assemble tool on L5's hand example is E4 (`python3 tools/assemble_band.py --selftest`). It passed on backhouse's Python 3.12.3 three times tonight, and no separate run was needed.
+
+## Hand-over: what a tier 1 run gives now, and how to assemble a band
+
+**What it prints.**
+- Before the end, nothing new, except at t_s (or the 60 ms ceiling). There, after the settle judge's window block, comes "the evaluation written: <out>_evaluation.tsv". An error prints "the evaluation (...) FAILED: ..." and the run goes on.
+- At the end, a block headed "The evaluation [label]":
+  - the window, its samples, "the judged window" or "NOT the judged window (development)", and settled or not;
+  - the ledger table: available, jet (eta), unmixed, bound, thermal, turbulent, liquid (when not zero), transverse, non-uniform, wall heat, storage, pressure credit, residual, each in W and as % of P_av;
+  - eta from the elements, and the liquid line's two parts (when liquid left the exit);
+  - two "beside" lines: elements against the booked outlet mass flow, F_vac and energy flow; the power in against the booked inlet + igniter + liquid in; the booked closure;
+  - one "booked sources" line;
+  - one line per quantity (F_vac, Isp_vac on the chamber flow, Isp_vac on the engine inlet flow, c*, eta) with its central value, the settling SE and batch, the ledger band, the quadrature, the protocol band, the closure contribution and the number of empty slots.
+- A run on the base alone with no liquid adds the E3b line.
+
+**The file.** `<out>_evaluation.tsv` beside `<out>_series.csv`:
+- `<out>` is `rl10_t1_central` for the central case and `<CRUCIBLE_T1_OUT>_DEVELOPMENT` in development.
+- Tab-separated rows: `meta` (format, label, start, end, samples, judged, settled), `line` (13 ledger lines, W and fraction), `beside` (the ledger's mdot, F, c, Isp, c_max, eta, the liquid's parts, the booked comparisons, the closure and the booked sources), `quantity` (5), and `contribution` (quantity, class, name, the two ends, filled 1 or 0).
+- Every quantity carries its settling and closure rows when filled, and the 12 named empty slots: mesh; turbulence, wall functions, chemistry table, spray; the seven protocol input brackets.
+
+**A band from a central run plus one coarser mesh.**
+1. The central run: `crucible_rl10_tier1 run central`. Its file `rl10_t1_central_evaluation.tsv` is written at t_s.
+2. The mesh member: the same case with the finest level halved. `central` fixes the base and the levels, so this is a development run, `CRUCIBLE_T1_LEVELS=2 CRUCIBLE_T1_OUT=mesh crucible_rl10_tier1 run development`, to its own t_s (a re-meshed member starts cold, tier1_run_definition.md). Its development `CRUCIBLE_T1_END` must reach t_L + 30 ms or more, or it is never judged. The file is `mesh_DEVELOPMENT_evaluation.tsv`.
+3. `python3 tools/assemble_band.py rl10_t1_central_evaluation.tsv --mesh mesh_DEVELOPMENT_evaluation.tsv 2`. It takes order 1 unless told; `... 2 2` gives second order. The output shows, per quantity, the contributions (settling and closure from the central file, discretization as the Richardson estimate), the ledger band and the protocol band, each with its quadrature and class subtotals, the slots still empty, and a note if the mesh run was unsettled.
+4. Input and model members fill their slots with `--var CLASS NAME FILE`, once per bracket end, with NAME exactly the slot's name. Example: `--var input "hot-gas wall temperature" t300.tsv --var input "hot-gas wall temperature" t834.tsv`.
+- Not checked tonight: whether a warm member (10 ms of transient, then one 20 ms window) reaches the evaluation's judged path, since the driver's check schedule counts from t_L. And no run has reached t_s yet.
