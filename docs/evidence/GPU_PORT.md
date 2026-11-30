@@ -121,6 +121,20 @@ Written and committed on 29 November 2026 at about 22:37 CST; the device code wa
 
 **The bound**: as G1. **PASS if D(n) ≤ 1e-13 × n and the time difference ≤ 1e-13 × n at n = 1, 10 and 100**, for both builds. It is judged only if no cell leaves the table on either side (the device's outside count and the CPU's `tableFallbacks` both zero at every step), since the device has no Cantera fallback; otherwise it is reported as not judged, with the counts.
 
+## Checks G6 and G7: the first end-to-end engine run on the device, and its ledger (pre-registered before their device code was written or run)
+
+Written and committed on 29 November 2026 at about 23:05 CST.
+
+**G6, the case.** tests/chamber_study.cpp's C1 in its `eqt` mode, explicit: the C1 contour and supply (premixed H2/O2 at O/F 5, 0.4 kg/s, 300 K), the valve opening from 0 over a 5e-4 s ramp, the igniter's 0.5 J over 0.2 ms from 0.2 ms in the 10 mm by 10 mm core 5 mm off the injector face, the ambient N2 fill at rest at 1000 Pa and 300 K (Flow's own Chamber start), inviscid with slip walls, CFL 0.4, LocalEquilibrium chemistry from Table A (G5's table file) after every flow step, 64x12, from t = 0 to 6 ms. Samples every 2 us, each side advanced to the same targets as chamber_study does. The CPU side is `thermo::ReactingFlow` (1 thread) with `advanceTo`. The device side is the device step and its projection, looped to each target, with the igniter on the device and the boundary budgets of `Flow::rhs` and `Flow::accept` kept on the host from the device's boundary face fluxes.
+
+**G6, the comparison.** At every sample: the period means (`periodMean`) of the outlet mass flow, the injector-face pressure and the vacuum thrust (device thrust plus the ambient's axial force), and the mass and energy balance errors.
+
+**G6, what round-off can explain.** G1 to G5 grew about linearly, at about 4e-17 relative per step (D(100) a few 1e-15). Over about 105,000 steps (6 ms at about 5.7e-8 s per step) that is about 4e-12 (derived). Light-off and the starting transient can amplify a round-off difference beyond linear growth, by an amount not known in advance.
+
+**G6, the bound.** PASS if, at every sample to 6 ms, the relative differences of the three period means are at most 1e-8 (a factor of about 2,500 over linear growth), and the balance errors' absolute differences at most 1e-12. It is judged only if no cell leaves the table on either side at any step (device outside count and CPU fallbacks both zero); otherwise it is reported as not judged. If the run cannot reach 6 ms before tonight's hard stop, the samples reached are reported, and the check is not judged. Reported beside it: each side's settled drift over its last 1 ms (CHAMBER_C1.md criterion 1).
+
+**G7, the ledger.** At 6 ms, `ledger::evaluate(ledger::ofChamber(flow, mean, 0, true))` from the CPU flow and its last period mean, against the same from an evaluation `Flow` loaded with the device's final state (`setInitialState` from the device's primitives and mass fractions; its schedule replaced by its state at 6 ms, valve fully open and igniter off, since `setInitialState` restarts the clock) and the device's last period mean. **PASS if thrust, exhaust speed, specific impulse, efficiency and the residual line agree to relative 1e-8** (the residual's difference over the available power). Loading through `setInitialState` re-derives the conserved state from the primitives at round-off (about 1e-15), inside that bound.
+
 ## Checks G4 and G5, and the reruns: the results (measured, 29 November, 22:59 CST, RAM-disk build of e81d436 on main ed02062)
 
 All built at the first compile and **all PASS** (gpu_port/checks_2026-11-29.txt; one run per check and build, 128x32, 100 free steps, bound 1e-13 n). The card was busy with another job (90 to 97% use before the runs), which does not affect a correctness check.
