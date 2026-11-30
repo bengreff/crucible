@@ -1,0 +1,222 @@
+Sun Nov 29 23:23:03 CST 2026
+ 23:23:03 up 29 min,  1 user,  load average: 16.13, 9.03, 6.13
+3facaed82fcc5f483d1ec162f8335b0e  core/spray.cpp
+ccd719107bd6a90e201b638700d78213  core/spray.hpp
+d2c7dcd880895a679b4d0776c6f1289e  tests/spray_tests.cpp
+E3 built 23:23:32, warnings 0
+spray tests E3 exit 1 23:24:01
+F7. The implicit end state at the wet bulb (stiff, near equilibrium)
+  F3's O2/H2 at 183.9 K, d 0.15 um, wet bulb 100.486318 K: vaporised in step 0 and 0 (20: not), mass difference 0.000e+00, T difference 0.000e+00 K, identical
+  F3's O2/H2 at 183.9 K, d 0.20 um, wet bulb 100.486318 K: vaporised in step 0 and 0 (20: not), mass difference 0.000e+00, T difference 0.000e+00 K, identical
+  F3's O2/H2 at 183.9 K, d 0.30 um, wet bulb 100.486318 K: vaporised in step 0 and 0 (20: not), mass difference 0.000e+00, T difference 0.000e+00 K, identical
+  F3's O2/H2 at 183.9 K, d 0.50 um, wet bulb 100.486318 K: vaporised in step 1 and 1 (20: not), mass difference 8.438e-15, T difference 0.000e+00 K
+  F3's O2/H2 at 183.9 K, d 1.00 um, wet bulb 100.486318 K: vaporised in step 6 and 6 (20: not), mass difference 9.603e-15, T difference 0.000e+00 K
+  F3's O2/H2 at 183.9 K: sub-steps over its 5 drops, at the thermal limit 1745, implicit 74
+  F5's O2/H2 at 172.4 K, d 0.15 um, wet bulb 103.433766 K: vaporised in step 0 and 0 (20: not), mass difference 0.000e+00, T difference 0.000e+00 K, identical
+  F5's O2/H2 at 172.4 K, d 0.20 um, wet bulb 103.433766 K: vaporised in step 0 and 0 (20: not), mass difference 0.000e+00, T difference 0.000e+00 K, identical
+  F5's O2/H2 at 172.4 K, d 0.30 um, wet bulb 103.433766 K: vaporised in step 0 and 0 (20: not), mass difference 0.000e+00, T difference 0.000e+00 K, identical
+  F5's O2/H2 at 172.4 K, d 0.50 um, wet bulb 103.433766 K: vaporised in step 1 and 1 (20: not), mass difference 1.216e-14, T difference 1.421e-14 K
+  F5's O2/H2 at 172.4 K, d 1.00 um, wet bulb 103.433766 K: vaporised in step 7 and 7 (20: not), mass difference 1.160e-14, T difference 2.842e-14 K
+  F5's O2/H2 at 172.4 K: sub-steps over its 5 drops, at the thermal limit 1978, implicit 76
+  10 runs: 0 threw, 0 vaporised more than one step apart, 4 differ from the old sub-steps
+  (F7) no throw; vaporised in the same or an adjacent step; not void (runs apart) 0.000e+00 (limit 0e+00)  PASS
+  (F7) liquid mass against the sub-steps, relative to the initial                1.216e-14 (limit 1e-02)  PASS
+  (F7) drop T against the sub-steps [K]                                          2.842e-14 (limit 5e-01)  PASS
+F6. The implicit heating against the sub-steps at the thermal limit
+  F3's O2/H2 at 183.9 K: sub-steps over its 12 drops, at the thermal limit 3178, implicit 293 (10.85 times fewer)
+  H2 at 1,000 K: sub-steps over its 12 drops, at the thermal limit 270, implicit 270 (1.00 times fewer)
+  H2 at 2,500 K: sub-steps over its 12 drops, at the thermal limit 267, implicit 267 (1.00 times fewer)
+  36 runs: 0 threw, 0 vaporised more than one step apart, 30 identical bit for bit; largest mass difference 1.835e-04 of the initial, largest T difference 0.0151 K
+  (F6) no throw; vaporised in the same or an adjacent step (runs apart)          0.000e+00 (limit 0e+00)  PASS
+  (F6) liquid mass against the sub-steps, relative to the initial                1.835e-04 (limit 1e-02)  PASS
+  (F6) drop T against the sub-steps [K]                                          1.511e-02 (limit 5e-01)  PASS
+  (F6) the liquid energy budget, worst over both methods                         4.404e-15 (limit 1e-12)  PASS
+F7. The implicit end state at the wet bulb (stiff, near equilibrium)
+  (b) |h_medium - h_NIST| on the engine's zero [J/kg]                            1.245e+03 (limit 1e+03)  FAIL
+  (b) KH-RT: liquid mass through every child and RT event                        1.044e-12 (limit 1e-13)  FAIL
+  (F3) no throw; every drop vaporised or at least its start and above the floor (bad runs) 0.000e+00 (limit 0e+00)  PASS
+  (F3) the liquid energy budget, worst over the sweep                            7.014e-16 (limit 1e-12)  PASS
+  (F4) every advance returns within 30 s of wall (runs completed)                1.230e+02 (limit 1e+02)  PASS
+  (F4) no throw; every drop vaporised or at least its start and above the floor (bad runs) 0.000e+00 (limit 0e+00)  PASS
+  (F4) the liquid energy budget, worst over the sweep                            6.859e-16 (limit 1e-12)  PASS
+  (F4) the most sub-steps in a run                                               1.900e+01 (limit 1e+03)  PASS
+  (F5) no throw; at most 10,000 sub-steps; every drop vaporised or at least its start (bad runs) 0.000e+00 (limit 0e+00)  PASS
+  (F5) the liquid energy budget, worst over the sweep                            7.756e-16 (limit 1e-12)  PASS
+FAIL: 2 failure(s)
+E2 against E3, check lines differing: 28
+4c4
+<   (a) d^2 against d0^2 - K t at 1,000 times (relative to d0^2)                   1.224e-13 (limit 1e-10)  PASS
+---
+>   (a) d^2 against d0^2 - K t at 1,000 times (relative to d0^2)                   1.222e-13 (limit 1e-10)  PASS
+6c6
+<   (a) d^2 against d0^2 - K t at 1,000 times (relative to d0^2)                   1.908e-13 (limit 1e-10)  PASS
+---
+>   (a) d^2 against d0^2 - K t at 1,000 times (relative to d0^2)                   1.907e-13 (limit 1e-10)  PASS
+17,25c17,25
+<   (a) gas mass balance with the exchange                                         7.949e-16 (limit 1e-11)  PASS
+<   (a) gas energy balance with the exchange                                       3.329e-16 (limit 1e-11)  PASS
+<   (a) gas axial momentum balance with the exchange                               7.546e-20 (limit 1e-11)  PASS
+<   (a) liquid mass ledger                                                         3.931e-13 (limit 1e-11)  PASS
+<   (a) liquid energy ledger                                                       2.534e-13 (limit 1e-11)  PASS
+<   (a) liquid axial momentum ledger                                               2.537e-13 (limit 1e-11)  PASS
+<   (b) whole system mass                                                          7.763e-14 (limit 1e-11)  PASS
+<   (b) whole system energy                                                        2.753e-14 (limit 1e-11)  PASS
+<   (b) whole system axial momentum                                                5.371e-17 (limit 1e-11)  PASS
+---
+>   (a) gas mass balance with the exchange                                         2.997e-16 (limit 1e-11)  PASS
+>   (a) gas energy balance with the exchange                                       6.884e-16 (limit 1e-11)  PASS
+>   (a) gas axial momentum balance with the exchange                               3.773e-20 (limit 1e-11)  PASS
+>   (a) liquid mass ledger                                                         3.948e-13 (limit 1e-11)  PASS
+>   (a) liquid energy ledger                                                       2.547e-13 (limit 1e-11)  PASS
+>   (a) liquid axial momentum ledger                                               2.524e-13 (limit 1e-11)  PASS
+>   (b) whole system mass                                                          7.755e-14 (limit 1e-11)  PASS
+>   (b) whole system energy                                                        2.709e-14 (limit 1e-11)  PASS
+>   (b) whole system axial momentum                                                5.331e-17 (limit 1e-11)  PASS
+36,44c36,44
+<   (c) gas mass balance with the exchange                                         5.685e-16 (limit 1e-11)  PASS
+<   (c) gas energy balance with the exchange                                       1.129e-16 (limit 1e-11)  PASS
+<   (c) gas axial momentum balance with the exchange                               6.367e-19 (limit 1e-11)  PASS
+<   (c) liquid mass ledger                                                         1.927e-13 (limit 1e-11)  PASS
+<   (c) liquid energy ledger                                                       1.578e-13 (limit 1e-11)  PASS
+<   (c) liquid axial momentum ledger                                               1.575e-13 (limit 1e-11)  PASS
+<   (c) whole system mass                                                          1.775e-14 (limit 1e-11)  PASS
+<   (c) whole system energy                                                        5.720e-15 (limit 1e-11)  PASS
+<   (c) whole system axial momentum                                                2.538e-17 (limit 1e-11)  PASS
+---
+>   (c) gas mass balance with the exchange                                         4.561e-16 (limit 1e-11)  PASS
+>   (c) gas energy balance with the exchange                                       2.892e-16 (limit 1e-11)  PASS
+>   (c) gas axial momentum balance with the exchange                               2.358e-19 (limit 1e-11)  PASS
+>   (c) liquid mass ledger                                                         1.949e-13 (limit 1e-11)  PASS
+>   (c) liquid energy ledger                                                       1.597e-13 (limit 1e-11)  PASS
+>   (c) liquid axial momentum ledger                                               1.603e-13 (limit 1e-11)  PASS
+>   (c) whole system mass                                                          1.709e-14 (limit 1e-11)  PASS
+>   (c) whole system energy                                                        6.135e-15 (limit 1e-11)  PASS
+>   (c) whole system axial momentum                                                2.611e-17 (limit 1e-11)  PASS
+53c53
+<   (F4) the most sub-steps in a run                                               1.250e+02 (limit 1e+03)  PASS
+---
+>   (F4) the most sub-steps in a run                                               1.900e+01 (limit 1e+03)  PASS
+57,58c57,58
+<   (F6) liquid mass against the sub-steps, relative to the initial                0.000e+00 (limit 1e-02)  PASS
+<   (F6) drop T against the sub-steps [K]                                          0.000e+00 (limit 5e-01)  PASS
+---
+>   (F6) liquid mass against the sub-steps, relative to the initial                1.835e-04 (limit 1e-02)  PASS
+>   (F6) drop T against the sub-steps [K]                                          1.511e-02 (limit 5e-01)  PASS
+60,64c60,64
+<   (F7) no throw; vaporised in the same or an adjacent step; not void (runs apart) 0.000e+00 (limit 0e+00)  FAIL
+<   (F7) liquid mass against the sub-steps, relative to the initial                0.000e+00 (limit 1e-02)  PASS
+<   (F7) drop T against the sub-steps [K]                                          0.000e+00 (limit 5e-01)  PASS
+<   (F7) the liquid energy budget, worst over both methods                         2.347e-16 (limit 1e-12)  PASS
+< FAIL: 3 failure(s)
+---
+>   (F7) no throw; vaporised in the same or an adjacent step; not void (runs apart) 0.000e+00 (limit 0e+00)  PASS
+>   (F7) liquid mass against the sub-steps, relative to the initial                1.216e-14 (limit 1e-02)  PASS
+>   (F7) drop T against the sub-steps [K]                                          2.842e-14 (limit 5e-01)  PASS
+>   (F7) the liquid energy budget, worst over both methods                         2.436e-16 (limit 1e-12)  PASS
+> FAIL: 2 failure(s)
+  N2:1 at 300 K, 3 film points: wet bulb 108.553227074 K (T_sat 119.621223957 K, evaporating), B_M 1.1024e+00, K 9.716492e-08 m^2/s, time to d_min 1.029177e-01 s
+  1134 sub-steps; drop temperature at the end 108.553227074 K
+  H2:1 at 1200 K, 3 film points: wet bulb 115.155594844 K (T_sat 119.621223957 K, evaporating), B_M 5.1106e+01, K 1.873295e-06 m^2/s, time to d_min 5.338181e-03 s
+  1095 sub-steps; drop temperature at the end 115.155594844 K
+transfer E3 exit 0; differing from E1: 0
+selftest E3 exit 0 23:24:02: 0 check(s) failed
+Bv3 and its probe built 23:24:12
+bdeafebe9d18ee371283fa98463e6a98  /dev/shm/n29_spray/bin/t1_Bv3
+d68f3b6f1587e00fbbbaeb4819e5c60f  /dev/shm/n29_spray/bin/t1_probeBv3
+base steps 12 (t 2.118018e-02 to 2.119126e-02 s), parcels moved 544283 (45357 a step), sub-steps 754439 (1.386 a parcel), retakes 36
+sub-steps by binding limit: end 543438 (72.0%), drag 34393 (4.6%), mass 4925 (0.7%), thermal 148566 (19.7%), cell 0 (0.0%), eddy 23086 (3.1%), retaken 31 (0.0%), unmatched 0 (0.0%)
+  condensing: 110 (0.0%): end 20, thermal 59, retaken 31
+  below saturation: 754329 (100.0%): end 543418, drag 34393, mass 4925, thermal 148507, eddy 23086
+parcels by sub-steps in one move: 1: 432933 (79.5%), 2: 63628 (11.7%), 3-4: 41302 (7.6%), 5-8: 4529 (0.8%), 9-16: 1502 (0.3%), 17-32: 383 (0.1%), 33-64: 6 (0.0%), 65-128: 0 (0.0%), 129-256: 0 (0.0%), >256: 0 (0.0%)
+by start diameter [um]: parcels, sub-steps, a parcel, share of sub-steps
+     <0.3:     1675     18682    11.15    2.5%
+    0.3-1:    20127     51551     2.56    6.8%
+      1-3:    97266    193742     1.99   25.7%
+     3-10:   106749    153547     1.44   20.4%
+    10-30:   104705    110691     1.06   14.7%
+   30-100:   140842    148839     1.06   19.7%
+     >100:    72919     77387     1.06   10.3%
+by start z [mm]: parcels, sub-steps, a parcel
+      <2:     6926     10849     1.57
+     2-7:   118211    156874     1.33
+    7-20:   316617    423819     1.34
+   20-50:   102418    162541     1.59
+     >50:      111       356     3.21
+rates() calls 2810508 (5.16 a parcel), wall 6.361 s: applyLoads 544283 in 1.265 s (2.32 us each), stage 1 754439 in 1.695 s (2.25 us each), stage 2 967503 in 2.126 s (2.20 us each), exchangeDt 544283 in 1.275 s (2.34 us each)
+inside rates(): Medium::transport 0.699 s (11.0%), two Medium::properties 0.256 s (4.0%), film integrals 2.007 s (31.6%), B_T solves 2.400 s (37.7%) , the rest 0.999 s (15.7%)
+wall over the steps: spray 6.995 s (0.583 s a step), moveParcel 4.203 s; snapshot and locate 0.0190, moved list 0.0031, gatherGas 0.0108, applyLoads 1.3042, parcel loop 4.2167, merge 0.0356, Flow::exchange 0.0004, release 0.0001 , exchangeDt 1.4055
+cycles 2..12: 7.816 s (0.711 s a base step); the spray's share 83.0% (exchangeDt included; the run's own share line leaves it out)
+sub-steps past the old thermal limit in one step (the exponential or implicit form): 97034 (12.9%)
+G2   pass  slot areas: largest relative error 3.43e-14 against A_L and A_H / 2
+     one step: dt 1.436e-06 s, budgets mass -3.537e-16, energy 1.364e-15
+Table B /home/greff/crucible_p0/rl10_s.bin: Table B built 2026-10-21 02:43 CDT by crucible_build_manifold_table from /Users/ben/inquiry-project/tools/mechanisms/h2o2_highT.yaml, Cantera 3.2.0; f_H 5 nodes {0.133333,0.142857,0.153846,0.166667,0.181818} as given, Z_N {0.000000,0.300000}, eta 11 over [0,1], ln rho 9 over [0.001, 80] kg/m3; progress variable the specific entropy; 990 nodes in 16 s on 3 threads; node element error 5.78e-10 raw, 3.64e-16 after projection, |sum Y - 1| 4.44e-16; gates: 2a FAIL, 2b pass, 2c FAIL, criterion 1 pass -- GATE FAILURE
+restart: from /dev/shm/n29_spray/case/ck.ckpt
+restart: t 21.18 ms, 2118 samples, 4750 base steps, 45210 parcels
+--- t 21.500 ms  [DEVELOPMENT (protocol §6): not the reported case]
+  liquid 0.00751299 kg in 57602 parcels; within 6.84 mm of the face: T_max 230.8 K, 10121 parcels in 8 finest cells (1265.12 per cell)
+  implicit: 285 steps, 1.44 inner iterations per step (most 3), 0 unconverged (redone), 0 rejected (0 on the time error); the last: 1 iterations, defect 1.223e-05 from 1.953e-04, turbulence 4.808e-05, time error 1.798e-04, step 2.598e-07 s; explicit stable step 1.887e-07 s
+  budgets: (a) gas 4.06e-15, (b) liquid 1.55e-13, (c) whole system 1.13e-14 (limit 1e-11)
+end [DEVELOPMENT (protocol §6): not the reported case]: 2150 samples, the grid to 4.34e-16 s; face area to 0 at worst; 0 non-finite values; 7 samples with p0 or c* undefined (no forward flux); worst budgets (a) 1.16e-13, (b) 1.55e-13, (c) 1.16e-13; 770 base steps shortened by the exchange bound; 851 flashes, 1.032e-06 kg flashed
+32 common rows from 0.02119 to 0.02150 s
+       mdot_kg_s: largest relative difference 7.087e-06 at 0.02144 s
+          fvac_N: largest relative difference 2.620e-04 at 0.02141 s
+   isp_chamber_s: largest relative difference 2.620e-04 at 0.02141 s
+     isp_inlet_s: largest relative difference 2.620e-04 at 0.02141 s
+           p0_Pa: largest relative difference 4.395e-04 at 0.02143 s
+        pface_Pa: largest relative difference 5.216e-05 at 0.02140 s
+       cstar_m_s: largest relative difference 4.392e-04 at 0.02143 s
+         qwall_W: largest relative difference 3.001e-05 at 0.02148 s
+         qface_W: largest relative difference 8.091e-03 at 0.02140 s
+       liquid_kg: largest relative difference 3.800e-04 at 0.02140 s
+         parcels: largest relative difference 7.219e-04 at 0.02130 s
+== zBv3 rows
+t_s,mdot_kg_s,fvac_N,isp_chamber_s,isp_inlet_s,p0_Pa,pface_Pa,cstar_m_s,qwall_W,qface_W,liquid_kg,parcels
+0.021190000000000001,4.4205546625835437,14851.870459203867,90.618205625411633,90.431735048444992,667824.06194900721,669276.85358247312,1868.0844699716749,-549924.87488268304,-127.32537552792118,0.0060596125987627649,45561
+0.0212,4.3670259250246666,14988.346129717513,91.450907500063877,91.26272342195324,672804.59367073851,674532.40711470984,1905.0851437837403,-550728.2482606764,-125.67878435064074,0.0061081311860533465,45836
+0.021210000000000003,4.3230258833453696,15114.923851505973,92.223217361783327,92.033444054835954,672901.71363627655,679846.7754966534,1924.7530254156065,-551668.29026103858,-123.44645136277866,0.0061576324048494297,46149
+0.021220000000000003,4.2970677487504876,15235.603346769654,92.959539385774463,92.768250904346431,671533.84059793013,685002.2130001561,1932.4439868458985,-552733.56386969809,-120.94163525787164,0.0062069140855506794,46532
+0.021230000000000002,4.2919954783239049,15375.829982693587,93.815127654149109,93.622078576856822,670071.34613469243,689837.0335540307,1930.5142137839196,-553804.46484123229,-118.58583262301134,0.006257107634059028,46906
+0.021240000000000002,4.2960107329216148,15500.299926519903,94.574576977035349,94.379965134816985,669845.64503446687,694223.2228946212,1928.0602138600309,-554889.45280434622,-116.52750665688386,0.0063066233570155785,47270
+0.021250000000000002,4.2948610704442816,15589.471451974878,95.118654145753368,94.922922722951128,671423.96065262018,697982.11956381972,1933.1205077346258,-556057.53113498667,-114.17970110247546,0.0063554750650549078,47646
+0.021260000000000001,4.2829126934087487,15632.5928741432,95.381758103712258,95.185485275940621,674413.34086619294,701032.94201723882,1947.1443270521493,-557181.82003305235,-110.47479189859787,0.0064048760552338846,48000
+0.021270000000000001,4.2643102434628286,15629.772501129712,95.364549689298826,95.168312272325068,677784.88316361816,703256.01456897147,1965.4151403039473,-558393.92926574242,-104.47402168294624,0.006454065406515508,48423
+0.02128,4.2550345628459905,15632.03639923202,95.378362790100738,95.18209694907182,682319.3319394748,704493.72509994498,1982.8770969031527,-559628.29869464808,-96.249974139115452,0.0065025927064327896,48854
+0.021290000000000003,4.2619838008879345,15689.709778340057,95.730255041078834,95.533265090025694,686348.28630441241,704740.31364048726,1991.3333694020121,-560672.7730304451,-84.162017522662993,0.0065508567981461185,49317
+0.021300000000000003,4.2915171953983435,15767.108850596669,96.202502968653462,96.004541244401778,691196.05588493217,703931.38178309484,1991.5976572784834,-561579.81478614057,-73.359668497119856,0.0065980959491968071,49829
+0.021310000000000003,4.3318156626740407,15723.314403677425,95.935292572018199,95.737880702803807,696356.34804653772,702002.58134490624,1987.8004483175682,-562386.84166967636,-75.432795702002352,0.0066457004167148059,50346
+0.021320000000000002,4.3590239232162187,15522.117206091243,94.707694400313002,94.512808634300285,701817.43228630419,699176.15376080701,1990.8847102814796,-563014.34214413015,-82.836816089114251,0.0066918958141810956,50810
+0.021330000000000002,4.3740975094540628,15207.662380032194,92.789058483982132,92.598120811443991,707484.00005292613,695845.49834450544,2000.0431928115681,-563252.03682782489,-86.688116390444279,0.0067376309812751433,51327
+0.021340000000000001,4.3821537182189125,14892.421971306903,90.86562936050737,90.678649644716813,712745.09454946721,692694.821446763,2011.2119539595344,-562920.46369489515,-86.478314828208781,0.0067829059549774987,51857
+0.021350000000000001,4.3896240486672342,14657.947085197768,89.434988452226008,89.250952652989056,717519.13396750274,690657.66589871747,2021.2376195386721,-562012.44022132352,-83.275214284180194,0.006827417210961236,52292
+0.021360000000000001,4.3935261508864203,14538.272784935303,88.704799592913631,88.522266347572454,721488.64671441168,690013.55349845113,2030.6145709010545,-560562.06780734577,-76.867673874708473,0.0068714014194656758,52799
+0.02137,4.3932348743436398,14548.862560437516,88.769412764474907,88.586746560692347,724516.19101353246,690901.12507844681,2039.2707274811246,-558625.66791866964,-67.527818564493998,0.0069151021976113607,53275
+0.021380000000000003,4.3885360638636071,14688.999796301552,89.624455561285345,89.44002988408846,726620.30814941879,693518.29693818616,2047.3829039504808,-556334.88562848559,-64.204836226784494,0.0069590579832432753,53630
+0.021390000000000003,4.3829683252133229,14957.625761274761,91.26346816896546,91.07566979613307,728353.00938172371,697971.73400873586,2054.8721177490929,-554003.91482254199,-58.665826030013648,0.0070039579999281315,53974
+0.021400000000000002,4.3769950977880994,15286.113419316855,93.267724954239355,93.075802300678163,729739.75734440715,704003.79743757751,2061.5940882409609,-552029.90526116337,-49.339177825456389,0.0070492542418755426,54273
+0.021410000000000002,4.3703700020302927,15593.671741692877,95.144282077157527,94.948497918206712,730993.64336611226,711129.59712235117,2068.2670173248534,-550705.30475757248,-41.958826292455107,0.0070947666857031251,54592
+0.021420000000000002,4.3663347052968682,15831.028202146106,96.592504817784885,96.393740563077827,732590.7928923188,718745.29439913016,2074.7016138820577,-549948.86869869591,-41.82045739564176,0.0071408760474837201,54953
+0.021430000000000001,4.3692674372495599,16024.903418838472,97.775428160683589,97.57422973287926,733968.17176373512,726295.10812627256,2077.2071634897079,-549311.43091225356,-47.600980659843543,0.0071868410058996968,55279
+0.021440000000000001,4.3772451734339981,16203.845066062684,98.867234814105132,98.663789709540922,735817.48341614427,733322.82434375724,2078.6455631052472,-548398.61001770815,-57.429755721426936,0.0072328965447845464,55595
+0.02145,4.3812918554735214,16390.825989573528,100.00809285089434,99.802300133564145,738299.69654535886,739509.56896878954,2083.7313132327263,-547047.16833471914,-65.266641215679783,0.0072788634143962543,55901
+0.021460000000000003,4.3788575047356639,16585.949902484517,101.19863507324757,100.99039250498983,741502.34649263008,744777.48570360127,2093.9337137303933,-545223.31839042052,-70.884663098574009,0.0073253513655292674,56208
+0.021470000000000003,4.3718165427798539,16789.201597433159,102.4387686939361,102.22797422752312,744806.77459267946,749200.51645920135,2106.6524928891308,-543031.04038015287,-73.426165469962172,0.0073722024107987436,56555
+0.021480000000000003,4.3627647364957021,16993.04229538533,103.682496097336,103.46914233762318,748781.24096173584,752999.09906198818,2122.2882709264863,-540594.45664417371,-77.627282110779774,0.0074191836914654927,56912
+0.021490000000000002,4.3517060408133066,17194.269141291348,104.91027516730252,104.69439493214269,753199.53702844062,756555.54479897546,2140.2362022381835,-537952.876234147,-89.846106751958857,0.0074661493720272415,57248
+0.021499999999999998,4.3424093034891111,17385.537347276404,106.07729191897478,105.85901024267504,756505.73393245169,760132.49936751765,2154.233028233059,-535604.38480222609,-100.20863471962869,0.00751298780352433,57602
+== probe lines
+SPRAYPROBE t 2.118017728e-02 dt 1.7728e-07 cycle 0.000000 parcels 45219 moved 45210 retakes 0 state0 2 0 0 0 0 0 0 0 state1 45194 261 31 5030 0 359 0 0 state2 0 0 0 0 0 0 0 0 hist 41544 2380 1158 128 0 0 0 0 0 0 diasub 447 4269 10528 8927 8774 11815 6117 diapar 129 1677 8106 8872 8688 11697 6041 zsub 661 10846 28881 10478 11 zpar 578 9825 26320 8480 7 calls 45210 50877 53080 45210 ctime 0.106284 0.117931 0.123028 0.111416 inner 0.049871 0.018391 0.144307 0.174553 move 0.267293 phase 0.001359 0.000247 0.000750 0.109180 0.268402 0.003428 0.000025 0.000002 exdt 0.123418 stiff 995
+SPRAYPROBE t 2.118035460e-02 dt 1.7732e-07 cycle 0.569795 parcels 45224 moved 45219 retakes 0 state0 3 0 0 0 0 0 0 0 state1 45202 227 37 4566 0 378 0 0 state2 0 0 0 0 0 0 0 0 hist 41651 2396 1134 38 0 0 0 0 0 0 diasub 391 3829 10532 8934 8785 11833 6109 diapar 126 1678 8115 8872 8686 11697 6045 zsub 652 10672 28620 10458 11 zpar 578 9834 26320 8480 7 calls 45219 50413 52554 45219 ctime 0.108920 0.112336 0.116194 0.107067 inner 0.048289 0.017451 0.138762 0.169637 move 0.252621 phase 0.001487 0.000248 0.000828 0.113129 0.253701 0.002859 0.000023 0.000002 exdt 0.117326 stiff 1053
+SPRAYPROBE t 2.118070923e-02 dt 3.5463e-07 cycle 0.607518 parcels 45250 moved 45224 retakes 2 state0 6 0 0 0 0 0 2 0 state1 45203 607 111 9126 0 737 0 0 state2 0 0 0 0 0 0 0 0 hist 38002 5035 2058 107 22 0 0 0 0 0 diasub 675 2338 16681 9076 8879 11957 6186 diapar 124 1677 8121 8870 8687 11699 6046 zsub 759 11539 31403 12078 13 zpar 579 9839 26314 8485 7 calls 45224 55792 61493 45224 ctime 0.106819 0.127485 0.139280 0.104387 inner 0.051946 0.019365 0.150231 0.181706 move 0.294515 phase 0.001892 0.000494 0.001482 0.110833 0.295689 0.002901 0.000056 0.000003 exdt 0.114565 stiff 2524
+SPRAYPROBE t 2.118141849e-02 dt 7.0926e-07 cycle 0.660486 parcels 45263 moved 45250 retakes 10 state0 3 0 0 1 0 0 9 0 state1 45194 1674 314 14125 0 1482 0 0 state2 0 0 0 0 0 0 0 0 hist 35539 4949 4440 232 81 9 0 0 0 0 diasub 1202 2885 20382 10689 9070 12231 6343 diapar 133 1686 8116 8870 8693 11703 6049 zsub 882 13037 35411 13461 11 zpar 579 9840 26324 8500 7 calls 45250 62802 76501 45250 ctime 0.099889 0.141843 0.168631 0.103972 inner 0.056549 0.020211 0.161572 0.195516 move 0.341872 phase 0.001303 0.000235 0.000751 0.102680 0.342963 0.003873 0.000027 0.000002 exdt 0.114488 stiff 5535
+SPRAYPROBE t 2.118267515e-02 dt 1.2567e-06 cycle 0.744546 parcels 45321 moved 45263 retakes 0 state0 0 0 0 5 0 0 0 0 state1 45174 3889 558 15609 0 2588 0 0 state2 0 0 0 0 0 0 0 0 hist 33828 6396 4027 808 164 38 2 0 0 0 diasub 1866 4910 17895 14630 9349 12590 6583 diapar 136 1679 8121 8869 8703 11702 6053 zsub 1022 14559 37839 14360 43 zpar 586 9832 26334 8502 9 calls 45263 67823 95060 45263 ctime 0.108234 0.150802 0.202619 0.104398 inner 0.062597 0.022772 0.179328 0.212153 move 0.388808 phase 0.001648 0.000270 0.001408 0.111153 0.389947 0.002576 0.000031 0.000007 exdt 0.115130 stiff 10691
+SPRAYPROBE t 2.118393576e-02 dt 1.2606e-06 cycle 0.728277 parcels 45364 moved 45321 retakes 0 state0 0 0 0 9 0 0 0 0 state1 45238 3988 603 14275 0 2643 0 0 state2 0 0 0 0 0 0 0 0 hist 34399 6208 4003 482 176 53 0 0 0 0 diasub 1954 4999 16532 14672 9395 12642 6562 diapar 138 1694 8108 8889 8705 11722 6065 zsub 1017 13758 37517 14414 50 zpar 574 9838 26375 8523 11 calls 45321 66756 91864 45321 ctime 0.103277 0.143940 0.193402 0.104252 inner 0.060134 0.022157 0.171433 0.205868 move 0.369976 phase 0.001500 0.000251 0.000773 0.106628 0.371013 0.002085 0.000023 0.000002 exdt 0.115103 stiff 11176
+SPRAYPROBE t 2.118520030e-02 dt 1.2645e-06 cycle 0.763778 parcels 45408 moved 45364 retakes 4 state0 0 0 0 8 0 0 4 0 state1 45259 4273 699 14033 0 2581 0 0 state2 0 0 0 0 0 0 0 0 hist 34475 6192 4014 436 180 67 0 0 0 0 diasub 2244 5026 16255 14711 9386 12653 6582 diapar 152 1683 8098 8900 8724 11732 6075 zsub 991 13691 37467 14660 48 zpar 572 9848 26387 8547 10 calls 45364 66857 91011 45364 ctime 0.110433 0.150119 0.197459 0.108266 inner 0.062064 0.022424 0.179359 0.212640 move 0.381409 phase 0.002246 0.000193 0.001119 0.114487 0.382533 0.002235 0.000022 0.000006 exdt 0.119510 stiff 11554
+SPRAYPROBE t 2.118647240e-02 dt 1.2721e-06 cycle 0.760709 parcels 45448 moved 45408 retakes 2 state0 1 0 0 5 0 0 2 0 state1 45300 4085 612 14034 0 2618 0 0 state2 0 0 0 0 0 0 0 0 hist 34529 6149 4040 466 176 46 2 0 0 0 diasub 2045 4936 16214 14809 9424 12647 6582 diapar 151 1680 8082 8913 8735 11756 6091 zsub 944 13712 37393 14571 37 zpar 573 9849 26414 8562 10 calls 45408 66657 89824 45408 ctime 0.108250 0.148325 0.198397 0.109295 inner 0.062775 0.023232 0.178010 0.211571 move 0.380615 phase 0.002137 0.000229 0.000762 0.111408 0.381724 0.002514 0.000029 0.000008 exdt 0.120914 stiff 11303
+SPRAYPROBE t 2.118774172e-02 dt 1.2693e-06 cycle 0.746342 parcels 45482 moved 45448 retakes 7 state0 1 0 0 9 0 0 5 0 state1 45358 4078 609 14240 0 2585 0 0 state2 0 0 0 0 0 0 0 0 hist 34581 6159 3960 507 191 50 0 0 0 0 diasub 1897 5087 16411 14800 9464 12622 6604 diapar 136 1691 8071 8932 8748 11770 6100 zsub 987 13708 37462 14706 22 zpar 578 9868 26420 8573 9 calls 45448 66885 90071 45448 ctime 0.101965 0.149557 0.197160 0.104844 inner 0.060902 0.022245 0.174856 0.208889 move 0.381054 phase 0.001267 0.000273 0.000740 0.104914 0.382230 0.003400 0.000026 0.000002 exdt 0.115852 stiff 11292
+SPRAYPROBE t 2.118901542e-02 dt 1.2737e-06 cycle 0.742360 parcels 45533 moved 45482 retakes 1 state0 1 0 0 11 0 0 1 0 state1 45376 4192 479 14058 0 2551 0 0 state2 0 0 0 0 0 0 0 0 hist 34693 6095 3986 472 198 37 1 0 0 0 diasub 2129 4727 16310 14824 9399 12698 6582 diapar 159 1663 8089 8922 8764 11780 6105 zsub 1017 13641 37353 14629 29 zpar 581 9863 26453 8574 11 calls 45482 66669 90094 45482 ctime 0.106056 0.149214 0.197603 0.103532 inner 0.061410 0.022327 0.175541 0.210068 move 0.380278 phase 0.001489 0.000321 0.000715 0.108839 0.381373 0.002824 0.000023 0.000006 exdt 0.113889 stiff 11330
+SPRAYPROBE t 2.119000000e-02 dt 9.8458e-07 cycle 0.749008 parcels 45561 moved 45533 retakes 7 state0 1 0 0 5 0 0 5 0 state1 45455 2952 347 15126 0 2002 0 0 state2 0 0 0 0 0 0 0 0 hist 35023 5531 4438 372 144 25 0 0 0 0 diasub 1698 3798 19357 12759 9286 12485 6510 diapar 149 1664 8107 8922 8782 11789 6120 zsub 907 13798 37042 14115 31 zpar 574 9884 26472 8592 11 calls 45533 65893 83532 45533 ctime 0.105444 0.155156 0.192530 0.106752 inner 0.061469 0.022891 0.178167 0.208920 move 0.382477 phase 0.001450 0.000177 0.000742 0.109417 0.383680 0.003628 0.000050 0.000010 exdt 0.117445 stiff 8351
+SPRAYPROBE t 2.119126081e-02 dt 1.2608e-06 cycle 0.743235 parcels 45582 moved 45561 retakes 3 state0 2 0 0 6 0 0 3 0 state1 45465 4167 525 14285 0 2562 0 0 state2 0 0 0 0 0 0 0 0 hist 34669 6138 4044 481 170 58 1 0 0 0 diasub 2134 4747 16645 14716 9480 12666 6627 diapar 142 1655 8132 8918 8790 11795 6129 zsub 1010 13913 37431 14611 50 zpar 574 9891 26484 8600 12 calls 45561 67015 92419 45561 ctime 0.098972 0.148735 0.199588 0.107016 inner 0.061122 0.022518 0.175538 0.208758 move 0.382281 phase 0.001220 0.000206 0.000728 0.101566 0.383409 0.003286 0.000026 0.000002 exdt 0.117867 stiff 11230
+SPRAYPROBE t 2.119200000e-02 dt 7.3919e-07 cycle 0.745487 parcels 45603 moved 45582 retakes 9 state0 2 0 0 5 0 0 9 0 state1 45526 1835 278 15226 0 1435 0 0 state2 0 0 0 0 0 0 0 0 hist 35609 4892 4622 345 104 10 0 0 0 0 diasub 1224 3085 21155 10957 9154 12323 6418 diapar 138 1668 8116 8921 8797 11804 6138 zsub 953 13386 36006 13941 30 zpar 575 9876 26501 8618 12 calls 45582 64316 76579 45582 ctime 0.100130 0.146734 0.172523 0.109341 inner 0.057886 0.021477 0.167951 0.199234 move 0.351262 phase 0.001303 0.000220 0.000749 0.102884 0.352477 0.004690 0.000024 0.000002 exdt 0.121086 stiff 5604
+Sun Nov 29 23:27:40 CST 2026
+
+[exited with code 0]

@@ -773,7 +773,11 @@ void Spray::moveParcel(std::size_t index, double dt, int worker) {
     const auto l1 = liquid_.at(p.t);
     double step = std::min(remaining, 0.25 * r1.tau);
     if (r1.mass > 0) step = std::min(step, 0.25 * m / r1.mass);
-    if (!r1.boiling && r1.stiffness > 0) step = std::min(step, 0.25 * m * l1.cp / r1.stiffness);
+    // The thermal limit, a quarter of the drop's thermal time m c_l / stiffness. With implicitHeating a sub-step past it
+    // can take the implicit end state below instead (SPRAY_SPEED.md 7).
+    const double thermal = !r1.boiling && r1.stiffness > 0 ? 0.25 * m * l1.cp / r1.stiffness
+                                                           : std::numeric_limits<double>::infinity();
+    if (!settings_.implicitHeating) step = std::min(step, thermal);
     const double speed = std::sqrt(sq(p.uz) + sq(p.ur) + sq(p.ut));
     if (speed > 0) step = std::min(step, 0.5 * cellSize_[static_cast<std::size_t>(cell)] / speed);
     if (p.eddyTime > 0) step = std::min(step, p.eddyTime);  // the sub-step ends with the interaction
@@ -789,6 +793,98 @@ void Spray::moveParcel(std::size_t index, double dt, int worker) {
     // zero to within the rounding of a contracted multiply-add).
     const bool held = r1.boiling && r1.heat > 0;
     for (int retake = 0;; ++retake) {
+      // Past the thermal limit (only with implicitHeating): the implicit end state, if the drop is stiff (x = lambda step
+      // at least 1; SPRAY_SPEED.md 7.4, lambda = stiffness / (m c_l)) and so near its quasi-steady state that backward Euler's lag, at most the
+      // linearised gap |f1| / (lambda c_l) over 1 + x, is under 0.05 K. Otherwise the thermal limit, as before.
+      if (step > thermal) {
+        const double x = 0.25 * step / thermal;
+        const double gap = std::abs(fh1) * 4 * thermal / l1.cp;
+        if (!(x >= 1 && gap <= 0.05 * (1 + x))) step = thermal;
+      }
+      if (step > thermal) {
+        // Backward Euler on h: the root of g(hx) = hx - h - step f(hx), bracketed (g rises with hx: the heating falls as the
+        // drop warms) and found by the Illinois form of regula falsi; the rates at the end state are taken at the
+        // explicit predictor's mass. Then s by backward Euler at the end state's rate.
+        s1 = s0 + step * fs1;
+        h1 = h;
+        m1 = m;
+        t1 = p.t;
+        if (s1 * std::sqrt(s1) < minMass || !(s1 > 0)) {
+          m1 = 0;
+          break;
+        }
+        const double mq = s1 * std::sqrt(s1);
+        Parcel q = p;
+        Rates rq;
+        auto heating = [&](double hx) {  // f at enthalpy hx, below saturation
+          q.t = liquid_.temperature(hx);
+          q.d = std::cbrt(6 * mq / (pi * liquid_.at(q.t).density));
+          rq = rates(q, gas, work);
+          return (rq.heat - rq.mass * liquid_.at(rq.surface).latent) / mq;
+        };
+        double lo = h, hi = h, glo = 0, ghi = 0;
+        bool solvable = fh1 != 0;
+        if (fh1 > 0) {  // heating: g(h) < 0; at saturation the heat all evaporates (f = 0), so g(hSat) >= hSat - h > 0
+          glo = -step * fh1;
+          hi = hSat;
+          ghi = hSat - h;
+        } else if (fh1 < 0) {  // cooling: g(h) > 0; the table's floor must give g < 0
+          ghi = -step * fh1;
+          lo = liquid_.enthalpy(liquid_.minTemperature());
+          glo = lo - h - step * heating(lo);
+          solvable = glo < 0;
+        }
+        if (!solvable && fh1 != 0) {  // no bracket: the thermal limit after all
+          step = thermal;
+          continue;
+        }
+        const double x = 0.25 * step / thermal;
+        double hx = std::clamp(h + step * fh1 / (1 + x), lo, hi);  // backward Euler on the linearised heating
+        // The best point so far: the start, with stage 1's rates at the start's mass, until an iterate does better.
+        double best = h, bestT = p.t, bestG = std::abs(fh1) * step, bestMass = r1.mass, bestDrop = m;
+        int side = 0;
+        for (int it = 0; it < 40 && solvable && hi - lo > 1e-3; ++it) {
+          const double g = hx - h - step * heating(hx);
+          if (std::abs(g) < bestG) {
+            best = hx;
+            bestT = q.t;
+            bestG = std::abs(g);
+            bestMass = rq.mass;
+            bestDrop = mq;
+          }
+          if (std::abs(g) <= 1e-4) break;
+          if (g < 0) {
+            lo = hx;
+            glo = g;
+            if (side == -1) ghi *= 0.5;
+            side = -1;
+          } else {
+            hi = hx;
+            ghi = g;
+            if (side == 1) glo *= 0.5;
+            side = 1;
+          }
+          hx = (lo * ghi - hi * glo) / (ghi - glo);
+          if (!(hx > lo && hx < hi)) hx = 0.5 * (lo + hi);
+        }
+        if (hi == hSat && hi - lo <= 1e-3 && bestG > 1e-2) {  // the root is saturation itself: boiling from the next
+          best = hSat;
+          bestT = tSat;
+        }
+        if (bestMass > 0 && step > 2 * 0.25 * bestDrop / bestMass && retake < 30) {  // the end state's mass limit
+          step = std::max(0.25 * bestDrop / bestMass, 0.25 * step);
+          continue;
+        }
+        s1 = s0 + step * (-2.0 / 3 * bestMass / std::cbrt(bestDrop));
+        if (!(s1 > 0) || s1 * std::sqrt(s1) < minMass) {  // vaporised within the step
+          m1 = 0;
+          break;
+        }
+        m1 = r1.mass == 0 && bestMass == 0 ? m : s1 * std::sqrt(s1);
+        h1 = best;
+        t1 = bestT;
+        break;
+      }
       s1 = s0 + step * fs1;
       h1 = h + step * fh1;
       m1 = m;

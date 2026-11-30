@@ -2,7 +2,7 @@
 // stated before the code: S0 (properties), S1 (the drop model's algebra and integrator), S3 (budgets
 // with parcels), S4 (threads), S5 (breakup) and S8 (turbulent dispersion); F2 (the flashed mass), F3 (Heun's stage 2
 // just short of saturation, docs/evidence/SPEED_PLAN.md 7.6), F4 (a sub-step retaken toward saturation, the i10s
-// stall, docs/evidence/night_2026-11-29/runfail.md; runfail's check) and F5 (the retake's Zeno stall, SPRAY_SPEED.md 2.1). S2's reference is tools/drop_film_1d.cpp.
+// stall, docs/evidence/night_2026-11-29/runfail.md; runfail's check), F5 (the retake's Zeno stall, SPRAY_SPEED.md 2.1) and F6 (the implicit heating, SPRAY_SPEED.md 7). S2's reference is tools/drop_film_1d.cpp.
 // With the argument "cost" it measures S6 instead: the S3 run with and without the spray; with "lafon",
 // the model's side of S2(c) (outer step dt, default 2 us).
 // Usage: crucible_spray_tests [cost [threads] | lafon [dt]]
@@ -874,6 +874,199 @@ void zeno(thermo::ReactionSource& source) {
   check(thrown == 0 && worstBudget <= 1e-12, "(F5) the liquid energy budget, worst over the sweep", worstBudget, 1e-12);
 }
 
+// F6 (SPRAY_SPEED.md 7, stated before it was built, with the bands of 3.1's check): the implicit heating
+// (Settings::implicitHeating) against the sub-steps at the thermal limit, single drops at rest, one-way, over 20 base steps of 1.26 us (the probe
+// case's). Pass: nothing throws; each drop vaporises in the same base step by both, or in adjacent ones; while both hold
+// it, the liquid mass within 1e-2 of the initial mass and T within 0.5 K at every step's end; the liquid energy budget
+// at most 1e-12 in every run.
+void implicitHeating(thermo::ReactionSource& source) {
+  std::printf("F6. The implicit heating against the sub-steps at the thermal limit\n");
+  struct GasCase {
+    const char* name;
+    const char* fill;
+    double p, t;
+  };
+  const GasCase gases[] = {{"F3's O2/H2 at 183.9 K", "O2:0.27,H2:0.73", 579378.25, 183.932},
+                           {"H2 at 1,000 K", "H2:1", 660e3, 1000},
+                           {"H2 at 2,500 K", "H2:1", 660e3, 2500}};
+  const double sizes[] = {0.2e-6, 0.5e-6, 1e-6, 2e-6, 5e-6, 20e-6}, temps[] = {90, 100};
+  constexpr double dt = 1.26e-6;
+  constexpr int steps = 20;
+  double worstM = 0, worstT = 0, worstBudget = 0;
+  long thrown = 0, apart = 0, identical = 0, runs = 0;
+  for (const auto& g : gases) {
+    Flow flow(chamber(source, 4, 2, 0.004, 0.002, g.fill, g.p, g.t));
+    const auto liquid = liquidFor(flow.medium());
+    std::array<long, 2> gasSubsteps{};
+    for (const double d0 : sizes)
+      for (const double t0 : temps) {
+        std::array<std::vector<double>, 2> mass, temp;
+        std::array<int, 2> gone{steps, steps};
+        bool ok = true;
+        for (int method = 0; method < 2; ++method) {
+          Spray::Settings settings;
+          settings.twoWay = false;
+          settings.breakup.on = false;
+          settings.dispersion = false;
+          settings.implicitHeating = method == 1;
+          Parcel p;
+          p.z = 0.0015;
+          p.r = 0.0005;
+          p.d = d0;
+          p.count = 1;
+          p.t = t0;
+          try {
+            Spray spray(flow, liquid, settings);
+            spray.add(p);
+            const double m0 = spray.liquidMass();
+            for (int k = 0; k < steps; ++k) {
+              spray.advance(dt);
+              const bool alive = !spray.parcels().empty();
+              mass[method].push_back(alive ? spray.liquidMass() / m0 : 0);
+              temp[method].push_back(alive ? spray.parcels()[0].t : 0);
+              if (!alive && gone[method] == steps) gone[method] = k;
+              const double budget = std::abs(spray.balanceErrors()[1]);
+              worstBudget = std::isfinite(budget) ? std::max(worstBudget, budget) : std::numeric_limits<double>::infinity();
+            }
+            gasSubsteps[static_cast<std::size_t>(method)] += spray.ledger().substeps;
+          } catch (const std::exception& e) {
+            ok = false;
+            if (thrown++ == 0) std::printf("  %s, d %.1f um, T %.0f K, method %d threw: %s\n", g.name, d0 * 1e6, t0, method, e.what());
+          }
+        }
+        ++runs;
+        if (!ok) continue;
+        if (std::abs(gone[0] - gone[1]) > 1) ++apart;
+        identical += mass[0] == mass[1] && temp[0] == temp[1];
+        for (int k = 0; k < steps; ++k)
+          if (k < gone[0] && k < gone[1]) {
+            worstM = std::max(worstM, std::abs(mass[1][static_cast<std::size_t>(k)] - mass[0][static_cast<std::size_t>(k)]));
+            worstT = std::max(worstT, std::abs(temp[1][static_cast<std::size_t>(k)] - temp[0][static_cast<std::size_t>(k)]));
+          }
+      }
+    std::printf("  %s: sub-steps over its 12 drops, at the thermal limit %ld, implicit %ld (%.2f times fewer)\n", g.name,
+                gasSubsteps[0], gasSubsteps[1], gasSubsteps[1] > 0 ? static_cast<double>(gasSubsteps[0]) / gasSubsteps[1] : 0.0);
+  }
+  std::printf("  %ld runs: %ld threw, %ld vaporised more than one step apart, %ld identical bit for bit; largest mass difference "
+              "%.3e of the initial, largest T difference %.4f K\n", runs, thrown, apart, identical, worstM, worstT);
+  check(thrown == 0 && apart == 0, "(F6) no throw; vaporised in the same or an adjacent step (runs apart)",
+        static_cast<double>(thrown + apart), 0);
+  check(thrown == 0 && worstM <= 1e-2, "(F6) liquid mass against the sub-steps, relative to the initial", worstM, 1e-2);
+  check(thrown == 0 && worstT <= 0.5, "(F6) drop T against the sub-steps [K]", worstT, 0.5);
+  check(thrown == 0 && worstBudget <= 1e-12, "(F6) the liquid energy budget, worst over both methods", worstBudget, 1e-12);
+}
+
+// F7 (SPRAY_SPEED.md 7.2, stated before it was built): the implicit end state where it runs. Drops of 0.15 to 1 um,
+// each started at its own wet bulb (bisection on Q - mdot L with the model's rates, as S1(a)), in the cold O2/H2 gases of
+// F3 and F5, at rest, one-way, over 20 base steps of 1.26 us by both methods. F6's bands; void if no run differs.
+void wetBulbImplicit(thermo::ReactionSource& source) {
+  std::printf("F7. The implicit end state at the wet bulb (stiff, near equilibrium)\n");
+  struct GasCase {
+    const char* name;
+    const char* fill;
+    double p, t;
+  };
+  const GasCase gases[] = {{"F3's O2/H2 at 183.9 K", "O2:0.27,H2:0.73", 579378.25, 183.932},
+                           {"F5's O2/H2 at 172.4 K", "O2:0.30223,H2:0.69777", 735936.3, 172.358}};
+  const double sizes[] = {0.15e-6, 0.2e-6, 0.3e-6, 0.5e-6, 1e-6};
+  constexpr double dt = 1.26e-6;
+  constexpr int steps = 20;
+  double worstM = 0, worstT = 0, worstBudget = 0;
+  long thrown = 0, apart = 0, differ = 0, runs = 0;
+  for (const auto& g : gases) {
+    Flow flow(chamber(source, 4, 2, 0.004, 0.002, g.fill, g.p, g.t));
+    const auto& medium = flow.medium();
+    const auto liquid = liquidFor(medium);
+    std::array<long, 2> gasSubsteps{};
+    for (const double d0 : sizes) {
+      Parcel p;
+      p.z = 0.0015;
+      p.r = 0.0005;
+      p.d = d0;
+      p.count = 1;
+      p.t = 90;
+      Spray::Settings settings;
+      settings.twoWay = false;
+      settings.breakup.on = false;
+      settings.dispersion = false;
+      double wetBulb = 0;
+      {
+        Spray probe(flow, liquid, settings);
+        probe.add(p);
+        const auto cg = cellGas(flow, static_cast<std::size_t>(probe.parcels()[0].cell));
+        std::vector<double> work(4 * medium.size() + 8);
+        auto balance = [&](double t) {
+          Parcel q = p;
+          q.t = t;
+          const auto r = probe.rates(q, cg.gas, work);
+          return r.heat - r.mass * liquid.at(r.surface).latent;
+        };
+        const double tSat = liquid.saturationTemperature(cg.gas.p);
+        double lo = liquid.minTemperature(), hi = tSat;
+        for (int it = 0; it < 200; ++it) {
+          const double mid = 0.5 * (lo + hi);
+          if (mid <= lo || mid >= hi) break;
+          Parcel q = p;
+          q.t = mid;
+          if (probe.rates(q, cg.gas, work).boiling) { hi = mid; continue; }
+          (balance(mid) > 0 ? lo : hi) = mid;
+        }
+        wetBulb = std::abs(balance(lo)) < std::abs(balance(hi)) ? lo : hi;
+      }
+      p.t = wetBulb;
+      std::array<std::vector<double>, 2> mass, temp;
+      std::array<int, 2> gone{steps, steps};
+      bool ok = true;
+      for (int method = 0; method < 2; ++method) {
+        settings.implicitHeating = method == 1;
+        try {
+          Spray spray(flow, liquid, settings);
+          spray.add(p);
+          const double m0 = spray.liquidMass();
+          for (int k = 0; k < steps; ++k) {
+            spray.advance(dt);
+            const bool alive = !spray.parcels().empty();
+            mass[static_cast<std::size_t>(method)].push_back(alive ? spray.liquidMass() / m0 : 0);
+            temp[static_cast<std::size_t>(method)].push_back(alive ? spray.parcels()[0].t : 0);
+            if (!alive && gone[static_cast<std::size_t>(method)] == steps) gone[static_cast<std::size_t>(method)] = k;
+            const double budget = std::abs(spray.balanceErrors()[1]);
+            worstBudget = std::isfinite(budget) ? std::max(worstBudget, budget) : std::numeric_limits<double>::infinity();
+          }
+          gasSubsteps[static_cast<std::size_t>(method)] += spray.ledger().substeps;
+        } catch (const std::exception& e) {
+          ok = false;
+          if (thrown++ == 0) std::printf("  %s, d %.2f um, method %d threw: %s\n", g.name, d0 * 1e6, method, e.what());
+        }
+      }
+      ++runs;
+      if (!ok) continue;
+      if (std::abs(gone[0] - gone[1]) > 1) ++apart;
+      const bool same = mass[0] == mass[1] && temp[0] == temp[1];
+      differ += !same;
+      double runM = 0, runT = 0;
+      for (int k = 0; k < steps; ++k)
+        if (k < gone[0] && k < gone[1]) {
+          runM = std::max(runM, std::abs(mass[1][static_cast<std::size_t>(k)] - mass[0][static_cast<std::size_t>(k)]));
+          runT = std::max(runT, std::abs(temp[1][static_cast<std::size_t>(k)] - temp[0][static_cast<std::size_t>(k)]));
+        }
+      worstM = std::max(worstM, runM);
+      worstT = std::max(worstT, runT);
+      std::printf("  %s, d %.2f um, wet bulb %.6f K: vaporised in step %d and %d (20: not), mass difference %.3e, T difference "
+                  "%.3e K%s\n", g.name, d0 * 1e6, wetBulb, gone[0], gone[1], runM, runT, same ? ", identical" : "");
+    }
+    std::printf("  %s: sub-steps over its 5 drops, at the thermal limit %ld, implicit %ld\n", g.name, gasSubsteps[0],
+                gasSubsteps[1]);
+  }
+  std::printf("  %ld runs: %ld threw, %ld vaporised more than one step apart, %ld differ from the old sub-steps\n", runs, thrown,
+              apart, differ);
+  if (differ == 0) std::printf("  (F7) VOID: no run differs, so the implicit end state did not run\n");
+  check(thrown == 0 && apart == 0 && differ > 0, "(F7) no throw; vaporised in the same or an adjacent step; not void (runs apart)",
+        static_cast<double>(thrown + apart), 0);
+  check(thrown == 0 && worstM <= 1e-2, "(F7) liquid mass against the sub-steps, relative to the initial", worstM, 1e-2);
+  check(thrown == 0 && worstT <= 0.5, "(F7) drop T against the sub-steps [K]", worstT, 0.5);
+  check(thrown == 0 && worstBudget <= 1e-12, "(F7) the liquid energy budget, worst over both methods", worstBudget, 1e-12);
+}
+
 // ---------------------------------------------------------------------------------------------------
 // S8
 
@@ -1056,6 +1249,8 @@ int main(int argc, char** argv) {
     stage2(source);
     stall(source);
     zeno(source);
+    implicitHeating(source);
+    wetBulbImplicit(source);
   } catch (const std::exception& e) {
     std::printf("error: %s\n", e.what());
     return 2;

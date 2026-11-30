@@ -95,6 +95,10 @@ class Spray {
     // Turbulent dispersion (SPRAY.md, Turbulent dispersion), when the flow carries SST's k and omega.
     bool dispersion{true};
     bool implicitCoupling{true};
+    // A sub-step past a quarter of the drop's thermal time m c_l / stiffness: the implicit end state when the drop is
+    // stiff and near its quasi-steady state (true), or always the sub-steps at that limit (false, the 5 November sub-step
+    // with the Zeno fix, kept for comparisons; SPRAY_SPEED.md 7).
+    bool implicitHeating{true};
     // false: one-way, the drop model alone in a fixed gas (tests): the exchange is booked in the ledger
     // but not given to the gas, and the seen gas takes no implicit loads.
     bool twoWay{true};

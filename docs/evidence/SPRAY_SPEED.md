@@ -351,6 +351,47 @@ sub-step with the Zeno fix exactly):
     and mdot, F_vac, p0 and c* within 0.5%. No throw, and budget (b) under 1e-11.
   - Reported: the probe's counts over 12 base steps from 21.18 ms.
 
+### 7.5 Results with the gate at x >= 1: PASS as registered (measured 23:23 to 23:32 CST, backhouse's RAM disk; `implicit_v3_checks.txt`)
+
+E3 is main's base with the floor and the change; it builds with 0 warnings (spray.cpp md5 3facaed8, tests d2c7dcd8). Bv3 is the
+same change on the old base, the one that reads i10s's checkpoint.
+- **F7 PASS, not void.** 4 of 10 runs differ from the old sub-steps. The 0.15 to 0.3 um drops vaporise within the first
+  step in both methods, identically.
+  - Mass difference at most 1.2e-14 of the initial; T at most 2.8e-14 K; energy budget 2.4e-16.
+  - Sub-steps: 1,745 to 74 in F3's gas and 1,978 to 76 in F5's (24 and 26 times fewer).
+- **F6 PASS.** 6 of 36 runs differ. Mass at most 1.8e-4 of the initial (band 1e-2); T at most 0.015 K (band 0.5);
+  energy budget 4.4e-15. Sub-steps in F3's gas: 3,178 to 293. The hot H2 cases are unchanged.
+- F3, F4 and F5 pass; F4's most sub-steps in a run falls from 125 to 19.
+- S1(a) passes on both drops (1.222e-13 and 1.907e-13, against 1.224e-13 and 1.908e-13 before). Its sub-steps fall from 1,700
+  to 1,134 (N2) and from 1,393 to 1,095 (H2).
+- S3's and S8(c)'s budgets pass at changed values (each under 4e-13 against 1e-11). The only failures are the known ones.
+  spray_transfer is unchanged. Tier 1's selftest: 0 failed.
+- **spray_amr: one verdict changes, from FAIL to PASS** (`implicit_v3_spray_amr.txt`). The registered criterion asked every
+  check to keep its verdict, so it is **not met to the letter**. The known failure, "every step's dt within the limit and
+  the end time equal", was 1.087e-12 against 1e-12 and is now 1.7e-15. No check goes from pass to fail. All of spray_amr's
+  budgets pass at changed values, and its bit-identity checks pass (now on 248 parcels, 247 before). Read: the AMR spray's
+  dt check sat on its bar by rounding, and the path changed. Whether this counts is the lead's call; it is not a regression.
+- **Tier 1, Bv3 against t1_B, 21.18 to 21.50 ms: PASS.** It reaches 21.50 ms with no throw; budget (b) is 1.55e-13; 285
+  implicit steps against 282. Largest relative differences over the 32 rows:
+  - liquid mass 3.8e-4 (band 2e-2);
+  - mdot 7.1e-6, F_vac 2.6e-4, p0 4.4e-4 and c* 4.4e-4 (band 5e-3 each).
+  - At 21.50 ms: 57,602 parcels and 0.00751299 kg, against 57,571 and 0.0075153.
+- **The gain** (the probe on Bv3, the same 12 base steps from 21.18 ms; load-independent counts):
+
+| | Before (section 1) | Implicit heating, gate 1 |
+|---|---|---|
+| sub-steps a parcel | 3.640 | **1.386** (2.6 times fewer) |
+| rates() calls a parcel | 9.28 | **5.16** (1.8 times fewer) |
+| parcels over 32 sub-steps in one move | 7,220 | **6** |
+| sub-steps set by the thermal limit | 71.4% | 19.7% |
+| sub-steps a parcel under 0.3 um / 0.3 to 1 um | 223 / 32 | 11.2 / 2.6 |
+| stage-2 rates() calls over stage-1 calls | 1.00 | 1.28 (the solves) |
+
+  - The floor for any per-parcel scheme is 4 calls a parcel (section 1). At 5.16, the two calls outside the sub-steps
+    (applyLoads and exchangeDt) are now 39% of the calls.
+  - The cost per base step now follows the parcel count: 99.9% of parcels take at most 16 sub-steps. Walls were not taken
+    (Ben: busy machines); `timing.sh` measures them.
+
 ## 8. Threading the parcel loop: already parallel (read from the code; shares measured in section 1)
 
 - The parcel loop (`Spray::move`, every `moveParcel`), `applyLoads`' rates() and `exchangeDt`'s rates() all run on the

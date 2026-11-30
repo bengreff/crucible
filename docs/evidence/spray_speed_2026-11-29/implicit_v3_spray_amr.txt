@@ -1,0 +1,85 @@
+Sun Nov 29 23:28:39 CST 2026
+3facaed82fcc5f483d1ec162f8335b0e  core/spray.cpp
+spray_amr E3 exit 0 23:32:43
+E1 (= E0) against E3, check lines differing: 30
+4c4
+<   parcel list bit-identical, every field (247 against 247 parcels)                       0.000e+00 (limit 0e+00)  PASS
+---
+>   parcel list bit-identical, every field (248 against 248 parcels)                       0.000e+00 (limit 0e+00)  PASS
+6,9c6,9
+<   every step's dt within the limit and the end time equal (largest relative difference)  1.087e-12 (limit 1e-12)  FAIL
+<   final gas state, partial densities and turbulence (largest relative difference)        1.663e-13 (limit 1e-12)  PASS
+<   parcel list, every field (48 against 48 parcels; largest relative difference)          6.687e-13 (limit 1e-12)  PASS
+<   ledger: injected, exchanged, outflow mass and wall impulse (largest relative difference) 2.420e-14 (limit 1e-12)  PASS
+---
+>   every step's dt within the limit and the end time equal (largest relative difference)  1.729e-15 (limit 1e-12)  PASS
+>   final gas state, partial densities and turbulence (largest relative difference)        1.901e-13 (limit 1e-12)  PASS
+>   parcel list, every field (48 against 48 parcels; largest relative difference)          5.411e-13 (limit 1e-12)  PASS
+>   ledger: injected, exchanged, outflow mass and wall impulse (largest relative difference) 3.022e-14 (limit 1e-12)  PASS
+14,15c14,15
+<   (a) composite gas budget with the exchange: mass                                       1.467e-15 (limit 1e-11)  PASS
+<   (a) composite gas budget with the exchange: energy                                     8.516e-16 (limit 1e-11)  PASS
+---
+>   (a) composite gas budget with the exchange: mass                                       8.383e-16 (limit 1e-11)  PASS
+>   (a) composite gas budget with the exchange: energy                                     5.535e-16 (limit 1e-11)  PASS
+17,22c17,22
+<   (b) liquid ledger: mass                                                                1.411e-12 (limit 1e-11)  PASS
+<   (b) liquid ledger: energy                                                              7.547e-13 (limit 1e-11)  PASS
+<   (b) liquid ledger: axial momentum                                                      7.831e-13 (limit 1e-11)  PASS
+<   (c) whole system: mass                                                                 4.606e-13 (limit 1e-11)  PASS
+<   (c) whole system: energy                                                               1.770e-13 (limit 1e-11)  PASS
+<   (c) whole system: axial momentum                                                       1.929e-16 (limit 1e-11)  PASS
+---
+>   (b) liquid ledger: mass                                                                1.418e-12 (limit 1e-11)  PASS
+>   (b) liquid ledger: energy                                                              7.527e-13 (limit 1e-11)  PASS
+>   (b) liquid ledger: axial momentum                                                      7.951e-13 (limit 1e-11)  PASS
+>   (c) whole system: mass                                                                 4.616e-13 (limit 1e-11)  PASS
+>   (c) whole system: energy                                                               1.767e-13 (limit 1e-11)  PASS
+>   (c) whole system: axial momentum                                                       1.935e-16 (limit 1e-11)  PASS
+27,28c27,28
+<   (a) composite gas budget with the exchange: mass                                       1.467e-15 (limit 1e-11)  PASS
+<   (a) composite gas budget with the exchange: energy                                     8.516e-16 (limit 1e-11)  PASS
+---
+>   (a) composite gas budget with the exchange: mass                                       8.383e-16 (limit 1e-11)  PASS
+>   (a) composite gas budget with the exchange: energy                                     5.535e-16 (limit 1e-11)  PASS
+30,35c30,35
+<   (b) liquid ledger: mass                                                                1.411e-12 (limit 1e-11)  PASS
+<   (b) liquid ledger: energy                                                              7.547e-13 (limit 1e-11)  PASS
+<   (b) liquid ledger: axial momentum                                                      7.831e-13 (limit 1e-11)  PASS
+<   (c) whole system: mass                                                                 4.606e-13 (limit 1e-11)  PASS
+<   (c) whole system: energy                                                               1.770e-13 (limit 1e-11)  PASS
+<   (c) whole system: axial momentum                                                       1.929e-16 (limit 1e-11)  PASS
+---
+>   (b) liquid ledger: mass                                                                1.418e-12 (limit 1e-11)  PASS
+>   (b) liquid ledger: energy                                                              7.527e-13 (limit 1e-11)  PASS
+>   (b) liquid ledger: axial momentum                                                      7.951e-13 (limit 1e-11)  PASS
+>   (c) whole system: mass                                                                 4.616e-13 (limit 1e-11)  PASS
+>   (c) whole system: energy                                                               1.767e-13 (limit 1e-11)  PASS
+>   (c) whole system: axial momentum                                                       1.935e-16 (limit 1e-11)  PASS
+42,43c42,43
+<   (a) composite gas budget with the exchange: mass                                       1.467e-15 (limit 1e-11)  PASS
+<   (a) composite gas budget with the exchange: energy                                     8.516e-16 (limit 1e-11)  PASS
+---
+>   (a) composite gas budget with the exchange: mass                                       8.383e-16 (limit 1e-11)  PASS
+>   (a) composite gas budget with the exchange: energy                                     5.535e-16 (limit 1e-11)  PASS
+45,50c45,50
+<   (b) liquid ledger: mass                                                                1.411e-12 (limit 1e-11)  PASS
+<   (b) liquid ledger: energy                                                              7.547e-13 (limit 1e-11)  PASS
+<   (b) liquid ledger: axial momentum                                                      7.831e-13 (limit 1e-11)  PASS
+<   (c) whole system: mass                                                                 4.606e-13 (limit 1e-11)  PASS
+<   (c) whole system: energy                                                               1.770e-13 (limit 1e-11)  PASS
+<   (c) whole system: axial momentum                                                       1.929e-16 (limit 1e-11)  PASS
+---
+>   (b) liquid ledger: mass                                                                1.418e-12 (limit 1e-11)  PASS
+>   (b) liquid ledger: energy                                                              7.527e-13 (limit 1e-11)  PASS
+>   (b) liquid ledger: axial momentum                                                      7.951e-13 (limit 1e-11)  PASS
+>   (c) whole system: mass                                                                 4.616e-13 (limit 1e-11)  PASS
+>   (c) whole system: energy                                                               1.767e-13 (limit 1e-11)  PASS
+>   (c) whole system: axial momentum                                                       1.935e-16 (limit 1e-11)  PASS
+53c53
+< FAIL (1 failed)
+---
+> PASS (0 failed)
+Sun Nov 29 23:32:43 CST 2026
+
+[exited with code 0]
