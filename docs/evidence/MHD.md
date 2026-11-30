@@ -326,3 +326,19 @@ docs/evidence/mhd_integration/flow_expose.patch applied to main at 4808504 (runf
 
 - **FD, the explicit gas path is unchanged.** The digests of check fd (five Flow cases: Sod 100 x 4; the nozzle 80 x 12 second order, with temperature reconstruction, and first order; two-species Sod; 200 to 300 steps each) from a build of main plus this branch without the patch, against the same with the patch. Pass: all five digests and times identical (bit for bit).
 - **The suites.** `crucible_tests` (the core suite, ctest `core_verification`) on the patched build: 0 failed, as before. The MHD checks A and A2 bit for bit (they now compare two calls of one reconstruction, so FD is what shows Flow unchanged), and A0, C, E, F, G, H at their bars.
+
+**Results** (backhouse, RAM disk, gcc 13 Release, one thread; measured, 23:13 to 23:17 CST). Build A: this branch at 393a675 (main 4808504 plus the MHD work, without the patch). Build B: e084cd4 and 7a63931 (the patch, and core/mhd on the shared reconstruction). Both built with 0 compiler warnings.
+
+| Check | Measured | Bar | Verdict |
+|---|---|---|---|
+| FD Sod 100 x 4, 200 steps | b4615e4ee00656c8 in A and in B; t 0.11328802484974347 in both | identical | PASS |
+| FD nozzle 80 x 12, 300 steps | 112060bc01ff9d6f in both | identical | PASS |
+| FD nozzle, temperature reconstruction | 00e81855fb59f7ed in both | identical | PASS |
+| FD nozzle, first order | cdc6794d794067e3 in both | identical | PASS |
+| FD two-species Sod | 0c53d759f4fce65a in both | identical | PASS |
+| core suite (`crucible_tests`) on B | exit 0, "All core verification checks passed"; its 31-line output identical to A's | 0 failed | PASS |
+| A, A2 on B | bit for bit (1,600 and 2,400 values) | 1e-12 | PASS |
+| A0, F, S, C, E, G, H, B2, D2(a) on B | the same numbers as before the switch to the shared reconstruction, to every printed digit | as registered | PASS |
+| I2, D2(b) on B | 1.73e-2 and 1.71, unchanged | as registered | FAIL, as before |
+
+So the gas step's explicit path is unchanged bit for bit on these five cases, the core suite's output is unchanged line for line, and the gas step and the MHD step now run one reconstruction. Of section 10's table, steps 1, 2 (the admissibility and normalisation; refresh's other energy is not yet shared), 4 (the species rule, through step 1), 5 (inlet and outlet public, not yet called by the MHD step) and 6 (BoundaryRates public, not yet used by it) are done; 3 (the face-flux policy), 7 and 8 remain.
