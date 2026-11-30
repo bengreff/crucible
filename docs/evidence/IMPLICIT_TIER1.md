@@ -298,3 +298,14 @@ Builds at -j 4, no warnings: part 2 (this branch on main 8b3a6cb) tier 1 md5 1bd
 - What the probe does show (measured): from 5 to 8 ms the error sits in one place, cells (36 to 38, 10) at mid radius (j = 10 of 16), about a quarter of the base's 149 columns from the face, and the turbulence's error stays at 1.8e-4 to 7.2e-4 while the bulk's is 1.6e-6 to 1.1e-5. Inferred, not checked: a turbulence feature there (a shear layer or a k-omega front) whose transport increments are not smooth from step to step.
 - The cost (measured on pP's lines): by 8.5 ms 18,781 inner iterations went into rejected attempts, against 10,912 on accepted steps; 536 steps were redone on the time error.
 - On this build pP passed 8.5 ms's line normally (its end), where tonight's n40 stalled on f2780444; whether it stalls after 8.5 ms is not tested here (pP ends at 8.5 ms).
+
+### K2', F2 (the turbulence's time error in the inner loop's norm): FAIL on (a)
+
+- pK (mode rms, cap 40 μs) to 10 ms, against the registered bars (the references per the amendment):
+  - **(a) FAIL:** 5,218 accepted steps to 10 ms, against at most 2 times m40's 2,117 (4,234). 4,837 of them (93%, derived) were set by the turbulence's error, which was 1.25e-3 at 10 ms in this norm against the bulk's 3.4e-6.
+  - (b) met: 4,235 steps over [0.5, 10] ms against m40's 1,579 (derived from the lines at 0.5 and 10 ms).
+  - (c) met: against m10 over [0.5, 10] ms, RMS at most 6.03e-4 (mdot) and largest at most 8.91e-3 (mdot at 1.60 ms); F_vac 5.3e-5 / 3.4e-4, p0 2.1e-5 / 2.2e-4, p_face 3.1e-5 / 1.4e-4, q_wall 3.9e-5 / 9.1e-5.
+  - (d) met: worst budget (a) 1.45e-13; 10 ms reached, 0 non-finite values.
+- So in the inner loop's own norm the turbulence still changes far faster than the bulk (1.25e-3 against 3.4e-6), and it is not a floor: it is 14 times the inner tolerance (derived). With check P's failure, the stall's cause is not the norm. What the two runs do show is that rho k and rho omega, as the step's transport increments measure them, vary over a 40 μs step far more than the bulk. Whether that variation is the turbulence's real time scale (then a turbulence-limited step is right, and costs about 2.5 times the steps) or the split sources' interplay with the transport increment is not settled tonight.
+- The work, total inner iterations over [0.5, 10] ms (accepted plus rejected attempts, derived from the lines at 0.5 and 10 ms): p40 10,021; pK 18,119.
+- Item 2 stays off by default.
