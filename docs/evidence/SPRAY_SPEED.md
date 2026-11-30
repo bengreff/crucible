@@ -84,3 +84,52 @@ step, is computed exactly as now.
   reaches 21.50 ms (its first progress line) within 20 minutes of wall, with no throw and budget (b) under the run's 1e-11 at
   that line. Reported, not judged: the 21.19 ms series row against the unfixed binary's (equal when no deep retake came
   before it).
+
+## 3. The cheaper sub-step: the drop's heating in exponential form
+
+**Why** (section 1): the old thermal limit sets 71% of sub-steps. Below 3 um the drop's thermal time m c_l / stiffness is far
+shorter than the base step, and the explicit Heun needs a quarter of it to stay stable. The drop then sits at its wet
+bulb, so those sub-steps mostly resolve a relaxation that is already over.
+
+### 3.1 The change and its checks (pre-registered: written and committed before the change is built or run)
+
+**The change** (`core/spray.cpp`, `Spray::moveParcel`; `Spray::Settings::exponentialHeating`, default true; false keeps
+the 5 November sub-step with the Zeno fix, for comparisons):
+- The thermal limit no longer bounds the sub-step. The other limits (a quarter of the drag time and of the mass time, half
+  a cell, the eddy's end, the base step's end) stay as they are.
+- A sub-step **within** the old thermal limit is computed exactly as now (Heun on s = m^(2/3) and h).
+- A sub-step **beyond** it takes the drop's temperature as relaxing within the step at stage 1's rate
+  lambda = stiffness / (m c_l), with x = lambda step:
+  - h by the exponential form of Heun (ETD2RK, Cox and Matthews 2002). The predictor is h + step phi1(x) f1 with
+    phi1 = (1 - e^-x) / x. The corrector is h_a + step phi2(x) (f2 - f1 + lambda (h_a - h)) with phi2 = (1 - phi1) / x.
+    It is exact for a linear relaxation, it does not overshoot the linearised wet bulb at any x, and it is Heun as x
+    goes to 0.
+  - s by the integral of a mass rate linear in T along that relaxation: s0 + step ((1 - w2) fs1 + w2 fs2), with
+    w2 = (1 - phi1) / (1 - e^-x). w2 is 1/2 as x goes to 0 (Heun) and tends to 1 as x grows (the rate at the relaxed state).
+  - Stage 2's thermal limit triggers a retake only if stage 2 is more than twice as stiff as stage 1 (within the old limit
+    this is the old test exactly, derived). The retake keeps the Zeno fix's quarter floor.
+- The exchange stays minus the parcel's change, so the budgets stay exact by construction.
+
+**Check F4** (new, `tests/spray_tests.cpp`): the new heating against the old sub-steps (`exponentialHeating` false),
+single drops at rest, one-way, breakup and dispersion off, each over 20 `advance(1.26 us)` (the probe case's base step):
+- Drops: d0 0.2, 0.5, 1, 2, 5 and 20 um; T0 90 and 100 K.
+- Gases (4 x 2 cells at rest): F3's O2/H2 at 183.932 K and 579,378.25 Pa; H2 at 1,000 K and 660 kPa; H2 at 2,500 K and
+  660 kPa. That makes 36 drops, each run by both methods.
+- **Pass** (bands guessed):
+  - nothing throws;
+  - each drop vaporises in the same base step by both methods, or in adjacent ones;
+  - at every step's end where both hold the drop: the liquid mass within 1e-2 of the initial mass, and T within 0.5 K;
+  - the liquid energy budget at most 1e-12 in every run.
+- Reported: the sub-steps per gas by each method; the runs that are identical bit for bit (expected for drops never past
+  the thermal limit); the largest differences.
+
+**The other checks** (on the change, against the Zeno fix alone):
+- As 2.1: every spray check keeps its verdict, the only failures stay the three known; F3 and F5 pass; the ctests
+  face_inlet and chemistry_skip pass; tier 1's selftest 0 failed. The lines that change value are listed.
+- **Tier 1 from i10s's 21.18 ms checkpoint** (one thread, i10s's environment):
+  - it reaches 21.50 ms with no throw and budget (b) under 1e-11 at that line;
+  - at each of the 32 series rows from 21.19 to 21.50 ms: the liquid mass within 2% of the Zeno-fix run's, and mdot,
+    F_vac, p0 and c* within 0.5% (bands guessed).
+- **The gain**, reported, not judged. Walls are not measured tonight (Ben: the machines are busy, so timings wait for a quiet
+  machine). The load-independent counts are: sub-steps a parcel, rates() calls a parcel and the most sub-steps of one parcel
+  in one move, from the probe on both builds over the same 12 base steps from 21.18 ms.
