@@ -2,6 +2,7 @@
 // copy of Flow::axialSlopes / Flow::radialProfiles' rule until they are hoisted; MHD.md section 3), the pressure
 // hoop source, hllc at zero-field faces, SSPRK2 and its halving, Measurements' budgets and thrust ledger.
 #include "core/mhd.hpp"
+#include "core/reconstruction.hpp"
 #include <algorithm>
 #include <cmath>
 #include <numbers>
@@ -12,21 +13,14 @@ namespace crucible {
 namespace {
 constexpr double pi=std::numbers::pi;
 double sq(double x) { return x*x; }
-double minmod(double a,double b) { return a*b<=0 ? 0 : std::copysign(std::min(std::abs(a),std::abs(b)),a); }
 const double kRootMu0=std::sqrt(mhd::kMu0);
 // Reconstructed variables: rho, u_z, u_r, p (Flow's order), then u_theta, b_theta, b1_z, b1_r.
 constexpr int kVars=8;
 using V8=std::array<double,kVars>;
 V8 pack(const Mhd::Cell& c) { return {c.rho,c.uz,c.ur,c.p,c.ut,c.bt,c.bz,c.br}; }
 Mhd::Cell unpack(const V8& v) { return {v[0],v[1],v[2],v[3],v[4],v[5],v[6],v[7]}; }
-bool even(int k) { return k==0 || k==1 || k==3 || k==6; }
-// Mass fractions from partial densities: negatives clipped, then normalised (Flow's rule, copied with it).
-void normalise(const double* partial,std::size_t n,double* y) {
-    double sum=0;
-    for(std::size_t k=0;k<n;++k) { y[k]=std::max(partial[k],0.0);sum+=y[k]; }
-    if(!(sum>0)) throw std::runtime_error("Mhd: no species mass in a cell.");
-    for(std::size_t k=0;k<n;++k) y[k]/=sum;
-}
+// Mass fractions from partial densities: the gas step's own (core/flow.hpp).
+void normalise(const double* partial,std::size_t n,double* y) { normaliseFractions(partial,n,y); }
 }
 
 AppliedField appliedField(const field::Field& coils) {
@@ -241,101 +235,49 @@ void Mhd::refresh(const std::vector<State>& s,const std::vector<double>& psi,con
         cells_[q]={u[0],u[1]/u[0],u[2]/u[0],u[0]*props.r*t,u[4]/u[0],u[5],b[0],b[1]};
     }
 }
-// The gas step's reconstruction rule (Flow::axialSlopes, Flow::radialProfiles), applied to all eight variables.
+// The gas step's reconstruction (core/reconstruction.hpp, the one rule Flow::axialSlopes and Flow::radialProfiles
+// call), for the eight variables and the mass fractions: rho and p bounded as positive, the fractions as fractions;
+// u_r, u_theta, b_theta and b_r odd in r, the rest even.
 void Mhd::reconstruct() {
     const auto& m=mesh_;const bool second=definition_.gas.secondOrder && !firstOrder_;
-    // Axial: interior minmod; the end columns' limited one-sided slope, rho and p face values kept within the cell's.
+    using reconstruction::Bound;
+    const reconstruction::Field fields[kVars]={{false,Bound::Positive},{false,Bound::Free},{true,Bound::Free},{false,Bound::Positive},
+                                              {true,Bound::Free},{true,Bound::Free},{false,Bound::Free},{true,Bound::Free}};
+    const reconstruction::Field fraction{false,Bound::Fraction};
+    const auto value=[&](std::size_t q,int k){return pack(cells_[q])[k];};
+    const auto fractionValue=[&](std::size_t q,int k){return fractions_[q*ns_+static_cast<std::size_t>(k)];};
     for(int i=0;i<m.nz;++i) for(int j=0;j<m.nr;++j) {
         const auto q=m.index(i,j);const V8 c=pack(cells_[q]);V8 slope{};
-        if(second) {
-            if(i==0 || i==m.nz-1) {
-                const double sign=i==0?-1:1;
-                const V8 a=pack(cells_[m.index(i==0?1:m.nz-2,j)]),b=pack(cells_[m.index(i==0?2:m.nz-3,j)]);
-                for(int k=0;k<kVars;++k) slope[k]=sign*minmod(c[k]-a[k],a[k]-b[k]);
-                for(int k:{0,3}) slope[k]=std::clamp(slope[k],-c[k],c[k]);
-            } else {
-                const V8 l=pack(cells_[m.index(i-1,j)]),r=pack(cells_[m.index(i+1,j)]);
-                if(definition_.unlimitedAxialSlopes) for(int k=0;k<kVars;++k) slope[k]=0.5*(r[k]-l[k]);
-                else for(int k=0;k<kVars;++k) slope[k]=minmod(c[k]-l[k],r[k]-c[k]);
-            }
+        if(second) for(int k=0;k<kVars;++k) {
+            // Test only (MHD.md, check D2): central slopes without the limiter at interior columns.
+            if(definition_.unlimitedAxialSlopes && i>0 && i<m.nz-1) slope[k]=0.5*(value(m.index(i+1,j),k)-value(m.index(i-1,j),k));
+            else slope[k]=reconstruction::axialSlope(m,i,j,k,fields[k],value);
         }
         V8 lo=c,hi=c;
         for(int k=0;k<kVars;++k) { lo[k]+=-1*0.5*slope[k];hi[k]+=1*0.5*slope[k]; }
         axialLow_[q]=unpack(lo);axialHigh_[q]=unpack(hi);
-    }
-    // Radial: slopes between centroids at the faces' reference radii; on the axis row r^2 curvature for the even
-    // variables and s r for the odd ones; the wall row's limited one-sided slope with rho and p kept at least half.
-    for(int i=0;i<m.nz;++i) for(int j=0;j<m.nr;++j) {
-        const auto q=m.index(i,j);const auto& cell=m.cells[q];const V8 c=pack(cells_[q]);
-        const double low=m.radialFaceRadius(i,j)-cell.r,high=m.radialFaceRadius(i,j+1)-cell.r;
-        auto value=[&](int b,int k){return pack(cells_[m.index(i,b)])[k];};
-        auto centroidSlope=[&](int a,int b,int k){return (value(b,k)-value(a,k))/(m.cells[m.index(i,b)].r-m.cells[m.index(i,a)].r);};
-        V8 slope{};
-        if(second && j==0) {
-            V8 curvature{};
-            auto moment=[&](int b){return m.cells[m.index(i,b)].radialSecondMoment;};
-            if(m.nr>=3) for(int k=0;k<kVars;++k) if(even(k))
-                curvature[k]=minmod((value(1,k)-c[k])/(moment(1)-moment(0)),(value(2,k)-value(1,k))/(moment(2)-moment(1)));
-            if(m.nr>=2) for(int k=0;k<kVars;++k) if(!even(k)) slope[k]=minmod(c[k]/cell.r,centroidSlope(0,1,k));
-            V8 top=c;const double face=m.radialFaceSecondMoment(i,1)-cell.radialSecondMoment;
-            for(int k=0;k<kVars;++k) top[k]+=even(k)?curvature[k]*face:slope[k]*high;
-            radialLow_[q]=unpack(c);radialHigh_[q]=unpack(top);
-            pressureSource_[q]=c[3]*cell.radialPressureMeasure+curvature[3]*(cell.r*cell.volume-cell.radialSecondMoment*cell.radialPressureMeasure);
-            continue;
-        }
-        if(second && j<m.nr-1) for(int k=0;k<kVars;++k) slope[k]=minmod(centroidSlope(j-1,j,k),centroidSlope(j,j+1,k));
-        if(second && j==m.nr-1 && m.nr>=3) {
-            const double reach=std::max(-low,high);
-            for(int k=0;k<kVars;++k) slope[k]=minmod(centroidSlope(j-1,j,k),centroidSlope(j-2,j-1,k));
-            for(int k:{0,3}) slope[k]=std::clamp(slope[k],-0.5*c[k]/reach,0.5*c[k]/reach);
-        }
-        V8 lo=c,hi=c;
-        for(int k=0;k<kVars;++k) { lo[k]+=slope[k]*low;hi[k]+=slope[k]*high; }
-        radialLow_[q]=unpack(lo);radialHigh_[q]=unpack(hi);
-        pressureSource_[q]=c[3]*cell.radialPressureMeasure+slope[3]*(cell.volume-cell.r*cell.radialPressureMeasure);
-    }
-    // Mass fractions by Flow's rules: axial minmod inside, the end columns' one-sided slope kept within [-Y, Y]; radially
-    // the axis row's r^2 curvature and the wall row's one-sided slope, each bounded to half the cell value at its reach.
-    auto Y=[&](std::size_t q,std::size_t k){return fractions_[q*ns_+k];};
-    for(int i=0;i<m.nz;++i) for(int j=0;j<m.nr;++j) {
-        const auto q=m.index(i,j);
         for(std::size_t k=0;k<ns_;++k) {
-            const double yc=Y(q,k);double slope=0;
-            if(second) {
-                if(i==0 || i==m.nz-1) {
-                    const double sign=i==0?-1:1;
-                    const auto n1=m.index(i==0?1:m.nz-2,j),n2=m.index(i==0?2:m.nz-3,j);
-                    slope=std::clamp(sign*minmod(yc-Y(n1,k),Y(n1,k)-Y(n2,k)),-yc,yc);
-                } else slope=minmod(yc-Y(m.index(i-1,j),k),Y(m.index(i+1,j),k)-yc);
-            }
-            yAxialLow_[q*ns_+k]=yc+-1*0.5*slope;yAxialHigh_[q*ns_+k]=yc+1*0.5*slope;
+            const double yc=fractions_[q*ns_+k];
+            const double s=second?reconstruction::axialSlope(m,i,j,static_cast<int>(k),fraction,fractionValue):0.0;
+            yAxialLow_[q*ns_+k]=yc+-1*0.5*s;yAxialHigh_[q*ns_+k]=yc+1*0.5*s;
         }
     }
     for(int i=0;i<m.nz;++i) for(int j=0;j<m.nr;++j) {
         const auto q=m.index(i,j);const auto& cell=m.cells[q];
-        const double low=m.radialFaceRadius(i,j)-cell.r,high=m.radialFaceRadius(i,j+1)-cell.r;
-        auto y=[&](int b,std::size_t k){return fractions_[m.index(i,b)*ns_+k];};
-        auto centroidSlope=[&](int a,int b,std::size_t k){return (y(b,k)-y(a,k))/(m.cells[m.index(i,b)].r-m.cells[m.index(i,a)].r);};
+        V8 lo{},hi{};double pressureSlope=0,pressureCurvature=0;
+        for(int k=0;k<kVars;++k) {
+            const auto p=reconstruction::radialProfile(m,i,j,k,fields[k],second,value);
+            lo[k]=p.low;hi[k]=p.high;
+            if(k==3) { pressureSlope=p.slope;pressureCurvature=p.curvature; }
+        }
+        radialLow_[q]=unpack(lo);radialHigh_[q]=unpack(hi);
+        const double c3=value(q,3);
+        pressureSource_[q]=second && j==0
+            ? c3*cell.radialPressureMeasure+pressureCurvature*(cell.r*cell.volume-cell.radialSecondMoment*cell.radialPressureMeasure)
+            : c3*cell.radialPressureMeasure+pressureSlope*(cell.volume-cell.r*cell.radialPressureMeasure);
         for(std::size_t k=0;k<ns_;++k) {
-            const double c=y(j,k);double lowValue=c,highValue=c;
-            if(second && j==0) {
-                if(m.nr>=3) {
-                    auto moment=[&](int b){return m.cells[m.index(i,b)].radialSecondMoment;};
-                    double curvature=minmod((y(1,k)-c)/(moment(1)-moment(0)),(y(2,k)-y(1,k))/(moment(2)-moment(1)));
-                    const double reach=std::max(m.radialFaceSecondMoment(i,1)-cell.radialSecondMoment,cell.radialSecondMoment);
-                    curvature=std::clamp(curvature,-0.5*c/reach,0.5*c/reach);
-                    highValue+=curvature*(m.radialFaceSecondMoment(i,1)-cell.radialSecondMoment);
-                }
-            } else if(second) {
-                double slope=0;
-                if(j<m.nr-1) slope=minmod(centroidSlope(j-1,j,k),centroidSlope(j,j+1,k));
-                else if(m.nr>=3) {
-                    const double reach=std::max(-low,high);
-                    slope=std::clamp(minmod(centroidSlope(j-1,j,k),centroidSlope(j-2,j-1,k)),-0.5*c/reach,0.5*c/reach);
-                }
-                lowValue+=slope*low;highValue+=slope*high;
-            }
-            yRadialLow_[q*ns_+k]=lowValue;yRadialHigh_[q*ns_+k]=highValue;
+            const auto p=reconstruction::radialProfile(m,i,j,static_cast<int>(k),fraction,second,fractionValue);
+            yRadialLow_[q*ns_+k]=p.low;yRadialHigh_[q*ns_+k]=p.high;
         }
     }
 }
