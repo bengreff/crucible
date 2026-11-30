@@ -5,6 +5,7 @@
 #include "core/reconstruction.hpp"
 #include <algorithm>
 #include <cmath>
+#include <cstdio>
 #include <numbers>
 #include <stdexcept>
 #include <string>
@@ -35,6 +36,36 @@ double coulombLogarithm(double ne,double te,double z) {
     return std::max(l,2.0);
 }
 double spitzerResistivity(double ne,double te,double z) { return 1.03e-4*z*coulombLogarithm(ne,te,z)*std::pow(te,-1.5); }
+namespace mhd {
+PlasmaNumbers plasmaNumbers(double ne,double te,double b,double speed,double scale,double eta,double p,double z,double ionMass) {
+    PlasmaNumbers out;
+    const double n=ne*1e-6;  // cm^-3
+    const double raw=te>10*z*z ? 24-std::log(std::sqrt(n)/te) : 23-std::log(std::sqrt(n)*z*std::pow(te,-1.5));
+    out.coulombLog=coulombLogarithm(ne,te,z);out.coulombFloor=!(raw>2.0);
+    out.collisionTime=3.44e5*std::pow(te,1.5)/(n*out.coulombLog);
+    out.meanFreePath=4.19e5*std::sqrt(te)*out.collisionTime;
+    out.knudsen=out.meanFreePath/scale;
+    out.hallParameter=1.76e11*b*out.collisionTime;
+    out.inertialLength=2.28e5/z*std::sqrt(ionMass/1.67262192e-27)/std::sqrt(n/z);
+    out.hallScale=out.inertialLength/scale;
+    out.magneticReynolds=eta>0 ? speed*scale/eta : std::numeric_limits<double>::infinity();
+    out.beta=b>0 ? 2*kMu0*p/(b*b) : std::numeric_limits<double>::infinity();
+    return out;
+}
+Verdict verdict(const PlasmaNumbers& x) {
+    if(!(x.knudsen<=0.3) || !(x.hallScale<=1)) return Verdict::Outside;
+    if(x.knudsen>0.03 || x.hallScale>0.1 || x.hallParameter>1 || x.coulombFloor) return Verdict::Marginal;
+    return Verdict::Inside;
+}
+const char* verdictText(Verdict v) {
+    switch(v) {
+        case Verdict::Inside: return "inside the resistive MHD range";
+        case Verdict::Marginal: return "marginal for resistive MHD";
+        case Verdict::Outside: return "OUTSIDE the resistive MHD range";
+    }
+    return "";
+}
+}
 
 // HLLD in the face frame (Miyoshi and Kusano, JCP 208, 2005), with the gas step's wave-speed form and Medium's
 // thermodynamics through Thermal: e is the specific internal energy, a the frozen sound speed, floor the energy floor.
@@ -707,8 +738,10 @@ Mhd::Field Mhd::field() const {
     }
     return out;
 }
-ledger::Inputs Mhd::ledgerInputs(double storage) const {
+ledger::Inputs Mhd::ledgerInputs(double storage,int species) const {
     const auto& m=mesh_;
+    if(species>=static_cast<int>(ns_)) throw std::invalid_argument("Mhd::ledgerInputs: species index out of range");
+    const auto share=[&](std::size_t q){return species>=0 ? fractions_[q*ns_+static_cast<std::size_t>(species)] : 1.0;};
     ledger::Inputs in;
     const double h0=ledger::zeroEnthalpy(medium_,y_.data());  // the inflow's (the definition's composition)
     // Power in: the inflow's total enthalpy flow, with its bound part (MhdDefinition::boundEnthalpy), less its
@@ -722,17 +755,70 @@ ledger::Inputs Mhd::ledgerInputs(double storage) const {
         inflowEnergy=last_.inlet*h;
     }
     in.availablePower=inflowEnergy-last_.inlet*h0;
+    if(species>=0) in.availablePower*=y_[static_cast<std::size_t>(species)];
     in.wallHeat=0;in.storage=storage;
     const int i=m.nz-1;
     for(int j=0;j<m.nr;++j) {
         const auto q=m.index(i,j);const auto& w=cells_[q];const double area=m.axialArea(m.nz,j);
         ledger::Element e;
         e.massFlow=w.rho*w.uz*area;e.axialVelocity=w.uz;e.transverseSpeed=std::hypot(w.ur,w.ut);e.pressureForce=w.p*area;
+        if(species>=0) { const double phi=share(q);e.massFlow*=phi;e.pressureForce*=phi; }
         const double* y=fractions_.data()+q*ns_;
         e.thermalEnthalpy=medium_.enthalpy(temperature_[q],y)-ledger::zeroEnthalpy(medium_,y);
         e.boundEnthalpy=bound;
         in.elements.push_back(e);
     }
     return in;
+}
+std::vector<Mhd::Region> Mhd::applicability(int plumeSpecies,double plumeThreshold) const {
+    const auto& m=mesh_;
+    if(plumeSpecies>=static_cast<int>(ns_)) throw std::invalid_argument("Mhd::applicability: species index out of range");
+    std::vector<Region> regions{{"domain"},{"exit column"}};
+    if(plumeSpecies>=0) { regions.push_back({"plume"});regions.push_back({"background"}); }
+    std::vector<double> outside(regions.size()),marginal(regions.size());
+    for(int i=0;i<m.nz;++i) for(int j=0;j<m.nr;++j) {
+        const auto q=m.index(i,j);const auto& w=cells_[q];const auto& b0=b0Cell_[q];
+        const double scale=0.5*(m.radius[i]+m.radius[i+1]);
+        const double b=std::sqrt(sq(w.bz+b0[0])+sq(w.br+b0[1])+sq(w.bt))*kRootMu0;
+        const double speed=std::sqrt(sq(w.uz)+sq(w.ur)+sq(w.ut));
+        const double z=definition_.ionCharge,ne=z*w.rho/definition_.ionMass,te=temperature_[q]/11604.518;
+        const auto x=mhd::plasmaNumbers(ne,te,b,speed,scale,resistivityAt(w,temperature_[q]),w.p,z,definition_.ionMass);
+        const auto v=mhd::verdict(x);
+        const double mass=w.rho*m.cells[q].volume;
+        auto add=[&](std::size_t k) {
+            auto& r=regions[k];
+            ++r.cells;r.mass+=mass;
+            r.maxKnudsen=std::max(r.maxKnudsen,x.knudsen);r.maxHallParameter=std::max(r.maxHallParameter,x.hallParameter);
+            r.maxHallScale=std::max(r.maxHallScale,x.hallScale);
+            r.minReynolds=std::min(r.minReynolds,x.magneticReynolds);r.maxReynolds=std::max(r.maxReynolds,x.magneticReynolds);
+            r.minBeta=std::min(r.minBeta,x.beta);r.maxBeta=std::max(r.maxBeta,x.beta);
+            if(x.coulombFloor) ++r.floorCells;
+            if(v==mhd::Verdict::Outside) outside[k]+=mass; else if(v==mhd::Verdict::Marginal) marginal[k]+=mass;
+        };
+        add(0);
+        if(i==m.nz-1) add(1);
+        if(plumeSpecies>=0) add(fractions_[q*ns_+static_cast<std::size_t>(plumeSpecies)]>=plumeThreshold ? 2 : 3);
+    }
+    for(std::size_t k=0;k<regions.size();++k) {
+        auto& r=regions[k];
+        if(r.mass>0) { r.outsideShare=outside[k]/r.mass;r.marginalShare=marginal[k]/r.mass; }
+        r.verdict=r.outsideShare>0.1 ? mhd::Verdict::Outside
+                  : (r.outsideShare>0.01 || r.outsideShare+r.marginalShare>0.1) ? mhd::Verdict::Marginal : mhd::Verdict::Inside;
+    }
+    return regions;
+}
+std::string Mhd::applicabilityReport(const std::vector<Region>& regions) {
+    std::string out="applicability (MHD.md section 23; L the local duct radius, one temperature; outside: Kn_e > 0.3 or d_i/L > 1; "
+                    "marginal: Kn_e > 0.03, d_i/L > 0.1, omega_ce tau_e > 1 or lnLambda at its floor; region verdict by mass, 1% and 10%):";
+    char line[640];
+    for(const auto& r:regions) {
+        if(r.cells==0) { std::snprintf(line,sizeof line,"\n  [%s] no cells",r.name.c_str());out+=line;continue; }
+        std::snprintf(line,sizeof line,"\n  [%s] %zu cells, %.4e kg; max Kn_e %.3e, max omega_ce tau_e %.3e, max d_i/L %.3e; Rm %.3e to %.3e; "
+                      "beta %.3e to %.3e; lnLambda floored in %zu cells; mass outside %.4g%%, marginal %.4g%%: %s",
+                      r.name.c_str(),r.cells,r.mass,r.maxKnudsen,r.maxHallParameter,r.maxHallScale,r.minReynolds,r.maxReynolds,
+                      r.minBeta,r.maxBeta,r.floorCells,100*r.outsideShare,100*r.marginalShare,mhd::verdictText(r.verdict));
+        out+=line;
+    }
+    return out;
 }
 } // namespace crucible

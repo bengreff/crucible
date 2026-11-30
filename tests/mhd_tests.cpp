@@ -554,6 +554,74 @@ void s() {
     check(std::abs(hi/1.287e-6-1)<=1e-3,"S Spitzer at 100 eV against 1.287e-6 ohm m",std::abs(hi/1.287e-6-1),1e-3);
     check(std::abs(lo/7.09e-4-1)<=1e-3,"S Spitzer at 1 eV against 7.09e-4 ohm m",std::abs(lo/7.09e-4-1),1e-3);
 }
+// AP1 to AP3 (MHD.md section 23): the applicability numbers against hand values, from a state, and by region.
+double rel(double a,double b) { return std::abs(a/b-1); }
+void ap() {
+    const double mp=1.67262192e-27;
+    {   // AP1
+        const auto x=mhd::plasmaNumbers(1e20,2,0.03,3e4,0.02,100,64,1,mp);
+        std::printf("AP1 tenuous: lnL %.7f tau_e %.7e lambda_e %.7e Kn %.7e hall %.7f d_i/L %.7f Rm %.7f beta %.7f; %s\n",x.coulombLog,
+                    x.collisionTime,x.meanFreePath,x.knudsen,x.hallParameter,x.hallScale,x.magneticReynolds,x.beta,mhd::verdictText(mhd::verdict(x)));
+        const double worst=std::max({rel(x.coulombLog,7.921625),rel(x.collisionTime,1.228257e-9),rel(x.meanFreePath,7.278103e-4),
+                                     rel(x.knudsen,3.639051e-2),rel(x.hallParameter,6.485196),rel(x.hallScale,1.14),rel(x.magneticReynolds,6),
+                                     rel(x.beta,0.1787217)});
+        check(worst<=1e-4,"AP1 tenuous state: largest relative difference from hand",worst,1e-4);
+        check(mhd::verdict(x)==mhd::Verdict::Outside,"AP1 tenuous state: verdict outside (1 = yes)",mhd::verdict(x)==mhd::Verdict::Outside,1);
+        const auto y=mhd::plasmaNumbers(1e24,2,0.03,3e4,0.02,100,6.4e5,1,mp);
+        std::printf("AP1 dense: lnL %.7f tau_e %.7e Kn %.7e hall %.7e d_i/L %.7e; %s\n",y.coulombLog,y.collisionTime,y.knudsen,y.hallParameter,
+                    y.hallScale,mhd::verdictText(mhd::verdict(y)));
+        const double worst2=std::max({rel(y.coulombLog,3.316455),rel(y.collisionTime,2.933792e-13),rel(y.knudsen,8.692172e-6),
+                                      rel(y.hallParameter,1.549042e-3),rel(y.hallScale,1.14e-2)});
+        check(worst2<=1e-4,"AP1 dense state: largest relative difference from hand",worst2,1e-4);
+        check(mhd::verdict(y)==mhd::Verdict::Inside,"AP1 dense state: verdict inside (1 = yes)",mhd::verdict(y)==mhd::Verdict::Inside,1);
+    }
+    const double T=2*11604.518;
+    auto duct=[&](int species) {
+        Definition d;d.nz=8;d.nr=4;d.length=0.1;d.inletRadius=0.02;d.experiment=Case::UniformDuct;d.backPressure=1e-3;
+        for(int k=0;k<species;++k) {
+            Species sp{k==0?"plume":"background",0.504,1000,{},{}};sp.low[0]=sp.high[0]=2.5;d.species.push_back(sp);
+        }
+        d.composition=species==1?std::vector<double>{1.0}:std::vector<double>{0.0,1.0};
+        MhdDefinition md;md.gas=d;md.dualEnergy=gDual;md.resistivity=Resistivity::Constant;md.magneticDiffusivity=100;md.ionMass=mp;
+        md.applied.flux=[](double,double r){return 0.03*r*r/2;};
+        md.applied.field=[](double,double){return std::array<double,2>{0.03,0.0};};
+        return md;
+    };
+    const double R=Medium::universalGasConstant/0.504;
+    {   // AP2
+        Mhd m(duct(1));
+        const double rho=1e20*mp,p=rho*R*T;
+        m.setInitialState(uniform(m,Primitive{rho,3e4,0,p}),zeros(m),zeros(m),{});m.refreshCells();
+        const auto regions=m.applicability();
+        std::printf("%s\n",Mhd::applicabilityReport(regions).c_str());
+        const double beta=2*mhd::kMu0*p/(0.03*0.03);
+        double worst=0;bool verdicts=true;
+        for(const auto& r:regions) {
+            worst=std::max({worst,rel(r.maxKnudsen,3.639051e-2),rel(r.maxHallParameter,6.485196),rel(r.maxHallScale,1.14),
+                            rel(r.maxReynolds,6),rel(r.minReynolds,6),rel(r.minBeta,beta),rel(r.maxBeta,beta)});
+            verdicts=verdicts && r.verdict==mhd::Verdict::Outside && r.outsideShare==1;
+        }
+        check(worst<=1e-4,"AP2 uniform state: largest relative difference from hand",worst,1e-4);
+        check(verdicts,"AP2 domain and exit column outside, share 1 (1 = yes)",verdicts,1);
+    }
+    {   // AP3
+        Mhd m(duct(2));
+        const std::size_t n=m.mesh().cells.size();
+        std::vector<Primitive> cells(n);std::vector<double> y(2*n);
+        for(int i=0;i<8;++i) for(int j=0;j<4;++j) {
+            const auto q=m.mesh().index(i,j);const bool plume=i<4;const double rho=(plume?1e24:1e20)*mp;
+            cells[q]=Primitive{rho,3e4,0,rho*R*T};y[2*q]=plume?1.0:0.0;y[2*q+1]=plume?0.0:1.0;
+        }
+        m.setInitialState(cells,zeros(m),zeros(m),{},y);m.refreshCells();
+        const auto regions=m.applicability(0);
+        std::printf("%s\n",Mhd::applicabilityReport(regions).c_str());
+        const bool ok=regions[0].verdict==mhd::Verdict::Inside && regions[1].verdict==mhd::Verdict::Outside &&
+                      regions[2].verdict==mhd::Verdict::Inside && regions[3].verdict==mhd::Verdict::Outside;
+        check(ok,"AP3 verdicts: domain in, exit out, plume in, background out (1 = yes)",ok,1);
+        const double share=1e-4/(1+1e-4);
+        check(rel(regions[0].outsideShare,share)<=1e-6,"AP3 domain's outside mass share against 9.999e-5",rel(regions[0].outsideShare,share),1e-6);
+    }
+}
 } // namespace
 
 int main(int argc,char** argv) {
@@ -568,7 +636,7 @@ int main(int argc,char** argv) {
         try {
             if(name=="a0") a0(); else if(name=="a") a(); else if(name=="b") b(); else if(name=="c") c();
             else if(name=="d") dcheck(); else if(name=="e") e(); else if(name=="f") f(); else if(name=="g") g();
-            else if(name=="s") s(); else if(name=="b2") b2(); else if(name=="d2") d2(); else if(name=="h") h(); else if(name=="i") i(); else if(name=="a2") a2(); else if(name=="i2") i2(); else if(name=="k") k(); else if(name=="fd") fd(); else if(name=="de3") de3(); else { std::printf("unknown check %s\n",name.c_str());++failures; }
+            else if(name=="s") s(); else if(name=="b2") b2(); else if(name=="d2") d2(); else if(name=="h") h(); else if(name=="i") i(); else if(name=="a2") a2(); else if(name=="i2") i2(); else if(name=="k") k(); else if(name=="fd") fd(); else if(name=="de3") de3(); else if(name=="ap") ap(); else { std::printf("unknown check %s\n",name.c_str());++failures; }
         } catch(const std::exception& x) { std::printf("FAIL %s threw: %s\n",name.c_str(),x.what());++failures; }
     }
     std::printf("%d failed\n",failures);

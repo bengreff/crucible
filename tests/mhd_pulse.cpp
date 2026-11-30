@@ -3,15 +3,19 @@
 // expands in a straight duct inside the diverging field of one current loop from core/coil, behind the pulse and
 // outside the wall. The MHD step carries the pulse and the background as two species of one gas (a tracer), with a
 // constant magnetic diffusivity (a stated scan parameter), a conducting wall and transmissive ends. Every step's exit
-// elements and the coil's power go to ledger::PulseAccumulator; the pulse ledger is printed at the end of a short run.
-// Usage: crucible_mhd_pulse [steps] [nz] [nr] [background density kg/m^3] [background pressure Pa] [coil centre field T] [dual 0/1]
+// elements and the coil's power go to ledger::PulseAccumulator three times: the mixture, the pulse's share and the
+// background's (the plume fraction, MHD.md sections 21 and 22, checks PF1 to PF3). The pulse ledger is formed from the
+// pulse's share against the pulse's energy and printed at the end with the applicability report (section 23).
+// Usage: crucible_mhd_pulse [steps] [nz] [nr] [background density kg/m^3] [background pressure Pa] [coil centre field T] [dual 0/1, default 1]
 #include "core/coil.hpp"
 #include "core/ledger.hpp"
 #include "core/mhd.hpp"
 
+#include <algorithm>
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
+#include <string>
 
 using namespace crucible;
 
@@ -19,7 +23,7 @@ int main(int argc,char** argv) {
     std::setvbuf(stdout,nullptr,_IONBF,0);
     const int steps=argc>1?std::atoi(argv[1]):4000,nz=argc>2?std::atoi(argv[2]):80,nr=argc>3?std::atoi(argv[3]):20;
     const double rhoBackground=argc>4?std::atof(argv[4]):1e-6,pBackground=argc>5?std::atof(argv[5]):1,coilField=argc>6?std::atof(argv[6]):0.1;
-    const bool dual=argc>7 && std::atoi(argv[7])!=0;
+    const bool dual=argc>7?std::atoi(argv[7])!=0:true;  // MHD.md section 24: on by default in this driver
     // Inputs (stated, synthetic): one gas of ion-electron pairs of hydrogen, gamma 5/3, R = R_u / 0.504.
     const Gas gas{5.0/3,Medium::universalGasConstant/0.504};
     Definition d;d.nz=nz;d.nr=nr;d.length=0.4;d.inletRadius=0.1;d.experiment=Case::UniformDuct;d.backPressure=1e-3;
@@ -43,12 +47,29 @@ int main(int argc,char** argv) {
                 "background mass %.4e kg, energy %.4e J; coil %.1f A at z 0.05 m\n",pulse.label.c_str(),state.pulseMass,
                 state.expansionSpeed,state.directedEnergy,state.thermalEnergy,state.axialMomentum,state.backgroundMass,
                 state.backgroundEnergy,2*loopRadius*centre/field::kMu0);
-    const auto content=[&]{ m.refreshCells();return m.measurements().energy+m.field().interactionEnergy; };
-    const double start=content();
-    double w=m.field().interactionEnergy,expelledPulse=0,expelledBackground=0;
-    ledger::PulseAccumulator accumulator;
     const auto& mesh=m.mesh();
+    const auto content=[&]{ m.refreshCells();return m.measurements().energy+m.field().interactionEnergy; };
+    // The pulse's share of the energy inside (MHD.md section 22): the sum of Y_p E V, a convention in mixed cells.
+    const auto pulseContent=[&]{
+        double e=0;
+        for(std::size_t q=0;q<mesh.cells.size();++q) {
+            const double* y=m.partialDensities().data()+2*q;e+=y[0]/(y[0]+y[1])*m.state()[q][3]*mesh.cells[q].volume;
+        }
+        return e;
+    };
+    const double start=content(),pulseStart=pulseContent(),w0=m.field().interactionEnergy;
+    double w=w0,expelledPulse=0,expelledBackground=0,pf1=0;
+    ledger::PulseAccumulator accumulator,pulseShare,backgroundShare;
     std::printf("background %.3e kg/m^3 at %.3e Pa; coil centre field %.3e T; dual energy %s\n",rhoBackground,pBackground,coilField,dual?"on":"off");
+    // PF1: the pulse's and the background's element sums add to the mixture's.
+    const auto split=[](const ledger::Sums& a,const ledger::Sums& b,const ledger::Sums& c) {
+        double worst=0;
+        const auto one=[&](double x,double y,double z){ if(z!=0) worst=std::max(worst,std::abs(x+y-z)/std::abs(z)); };
+        one(a.mass,b.mass,c.mass);one(a.momentum,b.momentum,c.momentum);one(a.pressure,b.pressure,c.pressure);
+        one(a.bound,b.bound,c.bound);one(a.thermal,b.thermal,c.thermal);one(a.transverse,b.transverse,c.transverse);
+        one(a.axialKinetic,b.axialKinetic,c.axialKinetic);
+        return worst;
+    };
     for(int k=1;k<=steps;++k) {
         double dt=0;
         try { dt=m.step(); }
@@ -61,7 +82,9 @@ int main(int argc,char** argv) {
         m.refreshCells();
         const double w1=m.field().interactionEnergy;
         const double coilPower=(w1-w)/dt;w=w1;  // MHD.md section 15, item 4: dW/dt, the domain's share
-        accumulator.add(m.ledgerInputs(0.0),dt,coilPower);
+        const auto mixture=m.ledgerInputs(0.0),own=m.ledgerInputs(0.0,0),rest=m.ledgerInputs(0.0,1);
+        accumulator.add(mixture,dt,coilPower);pulseShare.add(own,dt,coilPower);backgroundShare.add(rest,dt,0.0);
+        pf1=std::max(pf1,split(ledger::sums(own.elements,false),ledger::sums(rest.elements,false),ledger::sums(mixture.elements,false)));
         // The tracer's efflux from the exit column's cells (as the elements are taken).
         for(int j=0;j<mesh.nr;++j) {
             const auto q=mesh.index(mesh.nz-1,j);const auto c=m.cell(q);const double a=mesh.axialArea(mesh.nz,j);
@@ -77,16 +100,40 @@ int main(int argc,char** argv) {
                         f.maxDivergence,s.bodyAxialForce,f.coilForce,f.interactionEnergy,expelledPulse,expelledBackground,f.maxInduced,f.minBeta);
         }
     }
-    const double storage=content()-start;
+    const double storage=content()-start,w1=m.field().interactionEnergy,pulseStorage=pulseContent()-pulseStart+(w1-w0);
     {const auto s=m.measurements();const auto f=m.field();
      std::printf("end t %.4e s, steps %llu; budgets mass %.2e energy %.2e momentum %.2e; div B %.2e; storage %.4e J; expelled pulse %.4e kg, background %.4e kg; |b1| %.3e T, min beta %.3e\n",
                  s.time,static_cast<unsigned long long>(s.steps),s.massBalanceError,s.energyBalanceError,s.momentumBalanceError,f.maxDivergence,
                  storage,expelledPulse,expelledBackground,f.maxInduced,f.minBeta);
      std::printf("dual energy: sync %.4e J, cells on rho s at the end %llu\n",f.syncEnergy,static_cast<unsigned long long>(f.entropyCells));}
-    if(!(accumulator.totals().mass>0)) { std::printf("pulse ledger: no efflux yet in this window (nothing to form it from)\n");return 0; }
+    const std::string applicability=Mhd::applicabilityReport(m.applicability(0));
+    if(!(accumulator.totals().mass>0)) { std::printf("pulse ledger: no efflux yet in this window (nothing to form it from)\n%s\n",applicability.c_str());return 0; }
+    // PF1 over the window, PF2 the tracer's mass out, PF3 the coil's lines telescope (MHD.md section 22).
+    pf1=std::max(pf1,split(pulseShare.totals(),backgroundShare.totals(),accumulator.totals()));
+    std::printf("%s PF1 the pulse and background sums add to the mixture's, worst over steps and window: %.3e (bar 1e-12)\n",pf1<=1e-12?"PASS":"FAIL",pf1);
+    if(pulseShare.totals().mass>0) {
+        const double pf2=std::abs(pulseShare.totals().mass-expelledPulse)/expelledPulse;
+        std::printf("%s PF2 the pulse accumulator's mass %.6e kg against the tracer's %.6e kg: %.3e (bar 1e-12)\n",pf2<=1e-12?"PASS":"FAIL",
+                    pulseShare.totals().mass,expelledPulse,pf2);
+    } else std::printf("PF2 not formed: no pulse mass out yet\n");
     const auto r=accumulator.result(pulse.energy(),storage,pulse.frozenIonization(expelledPulse));
-    std::printf("pulse ledger over %.4e s (a short window: most of the pulse is still inside, so storage dominates; the background's "
-                "share of the efflux is printed above; not a result):\n  pulse energy %.4e J, coil in %.4e J, out %.4e J, coupling %.4e\n%s\n",
+    {const double pf3=std::abs((r.coilIn-r.coilOut)-(w1-w0))/(r.coilIn+r.coilOut+std::abs(w0));
+     std::printf("%s PF3 coil in - out %.6e J against W's change %.6e J: %.3e (bar 1e-12)\n",pf3<=1e-12?"PASS":"FAIL",r.coilIn-r.coilOut,w1-w0,pf3);}
+    std::printf("mixture ledger over %.4e s (every element's whole mass, background included, against the pulse's energy; for comparison only):\n"
+                "  pulse energy %.4e J, coil in %.4e J, out %.4e J, coupling %.4e\n%s\n",
                 r.duration,r.pulseEnergy,r.coilIn,r.coilOut,r.coupling,ledger::table(r.ledger).c_str());
+    if(pulseShare.totals().mass>0) {
+        const auto p=pulseShare.result(pulse.energy(),pulseStorage,pulse.frozenIonization(pulseShare.totals().mass));
+        std::printf("pulse ledger (the pulse's share of each element, MHD.md section 22; storage = the pulse's share of E plus W's change, %.4e J; "
+                    "a short window, not a result):\n  impulse %.4e N s, expelled pulse mass %.4e kg (%.4g of M), available energy %.4e J "
+                    "(pulse %.4e, coil in %.4e, out %.4e), I^2/(2 m E) %.4e, coupling I^2/(2 m E_pulse) %.4e\n%s\n",
+                    pulseStorage,p.ledger.thrust,p.ledger.massFlow,p.ledger.massFlow/pulse.mass,p.ledger.availablePower,p.pulseEnergy,p.coilIn,p.coilOut,
+                    p.ledger.efficiency,p.coupling,ledger::table(p.ledger).c_str());
+    }
+    {const auto& b=backgroundShare.totals();
+     std::printf("background's share (beside the pulse's, never added to it): mass %.4e kg, impulse %.4e N s, energy out %.4e J "
+                 "(thermal %.4e, axial kinetic %.4e, transverse %.4e)\n",b.mass,b.momentum+b.pressure,b.thermal+b.bound+b.unmixed+b.axialKinetic+b.transverse,
+                 b.thermal,b.axialKinetic,b.transverse);}
+    std::printf("%s\n",applicability.c_str());
     return 0;
 }

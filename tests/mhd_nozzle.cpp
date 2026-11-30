@@ -4,7 +4,8 @@
 // core/coil, outside the wall at the inlet plane. Conducting wall, Spitzer resistivity (a candidate closure). It runs a
 // short time and prints the thrust ledger's lines with the coil's, the budgets, div B, the coil's interaction energy
 // and the shared ledger's table. The state at the end is a start-up transient, not a settled nozzle.
-// Usage: crucible_mhd_nozzle [steps] [nz] [nr]
+// Dual energy is on by default (MHD.md section 24); the applicability report (section 23) is printed with the ledger.
+// Usage: crucible_mhd_nozzle [steps] [nz] [nr] [dual 0/1, default 1]
 #include "core/coil.hpp"
 #include "core/ledger.hpp"
 #include "core/mhd.hpp"
@@ -17,6 +18,7 @@ using namespace crucible;
 
 int main(int argc,char** argv) {
     const int steps=argc>1?std::atoi(argv[1]):3000,nz=argc>2?std::atoi(argv[2]):60,nr=argc>3?std::atoi(argv[3]):12;
+    const bool dual=argc>4?std::atoi(argv[4])!=0:true;
     // Inputs (stated, not measured): n = 1e20 m^-3 protons and electrons at 2 eV, entering at Mach 1.5.
     const double kB=1.380649e-23,eV=11604.518,n=1e20,temperature=2*eV,ionMass=1.67262192e-27;
     const double molar=0.504;  // kg/kmol per particle: (m_p + m_e) / 2
@@ -34,6 +36,7 @@ int main(int argc,char** argv) {
     md.inflow={true,rho,uz,0,0,p,0};
     // Ionization plus half the H2 dissociation per atom, 15.837 eV per 1.6735e-27 kg (MHD.md section 11, derived).
     md.boundEnthalpy=15.837*1.602176634e-19/1.6735e-27;
+    md.dualEnergy=dual;
     Mhd m(md);
     m.setInitialState(std::vector<Primitive>(m.mesh().cells.size(),Primitive{rho,uz,0,p}),
                       std::vector<double>(m.mesh().cells.size(),0.0),std::vector<double>(m.mesh().cells.size(),0.0),{});
@@ -75,5 +78,8 @@ int main(int argc,char** argv) {
     const auto in=m.ledgerInputs(storage);
     const auto l=ledger::evaluate(in);
     std::printf("shared ledger (storage over the last interval; a start-up transient, so the residual also carries the mismatch of a period-mean storage with the last step's rates, the ends' magnetic energy flux, and the exit cells' half-cell offset):\n%s\n",ledger::table(l).c_str());
+    const auto f=m.field();
+    std::printf("dual energy %s: sync %.4e J, cells on rho s at the end %llu\n",dual?"on":"off",f.syncEnergy,static_cast<unsigned long long>(f.entropyCells));
+    std::printf("%s\n",Mhd::applicabilityReport(m.applicability()).c_str());
     return 0;
 }

@@ -4,6 +4,7 @@
 #include <cstdint>
 #include <functional>
 #include <limits>
+#include <string>
 #include <vector>
 #include "core/coil.hpp"
 #include "core/flow.hpp"
@@ -61,6 +62,24 @@ struct MhdDefinition {
 // Coulomb logarithm and transverse Spitzer resistivity [ohm m] (NRL Plasma Formulary 2019, p. 34), n_e in m^-3, T_e in eV.
 double coulombLogarithm(double electronDensity, double electronTemperature, double charge);
 double spitzerResistivity(double electronDensity, double electronTemperature, double charge);
+namespace mhd {
+// Applicability (MHD.md section 23): the dimensionless numbers the resistive single-fluid closure rests on, NRL Plasma
+// Formulary 2019. n_e [m^-3], T_e [eV], B [T], speed [m/s], scale L [m], eta_m [m^2/s] (0: ideal), p [Pa], ion mass [kg].
+struct PlasmaNumbers {
+    double coulombLog{}, collisionTime{}, meanFreePath{}, knudsen{};  // lnLambda, tau_e [s], lambda_e [m], lambda_e / L
+    double hallParameter{};                                          // omega_ce tau_e
+    double inertialLength{}, hallScale{};                            // d_i [m], d_i / L
+    double magneticReynolds{}, beta{};                               // |u| L / eta_m, 2 mu0 p / B^2
+    bool coulombFloor{false};                                        // lnLambda at its floor of 2 (strongly coupled)
+};
+PlasmaNumbers plasmaNumbers(double electronDensity, double electronTemperature, double fieldTesla, double speed, double scale,
+                            double magneticDiffusivity, double pressure, double charge, double ionMass);
+// Outside: Kn_e > 0.3 or d_i / L > 1. Marginal: Kn_e > 0.03, d_i / L > 0.1, omega_ce tau_e > 1 or lnLambda at its floor.
+// Otherwise inside (VALIDITY_MONITOR.md's thresholds). Rm and beta are reported, not judged.
+enum class Verdict { Inside, Marginal, Outside };
+Verdict verdict(const PlasmaNumbers& numbers);
+const char* verdictText(Verdict verdict);
+}
 
 // One face's HLLD flux (Miyoshi and Kusano 2005) in the face frame, b units: normal velocity un, tangential ut1 (in the
 // meridional plane) and ut2 (theta), normal field bn (the same on both sides), tangential bt1, bt2. The Thermal of each
@@ -109,7 +128,25 @@ public:
     // The shared ledger's inputs from the exit column (LEDGER.md): elements of the exit face rings (cell values),
     // the available power as the inflow's total enthalpy flow less its dead-state part (no bound or unmixed part:
     // one working gas, no ionization model yet), no wall heat.
-    [[nodiscard]] ledger::Inputs ledgerInputs(double storage) const;
+    // With a species index (MHD.md sections 21 and 22): each element's mass flow and pressure force times the exit
+    // cell's fraction of that species, the available power times the inflow's; -1, the mixture (unchanged).
+    [[nodiscard]] ledger::Inputs ledgerInputs(double storage, int species=-1) const;
+    // Applicability per region (MHD.md section 23), from the current cell values (refreshCells first): the domain,
+    // the exit column and, with plumeSpecies >= 0, the plume (that species' fraction at least plumeThreshold) and the
+    // background. Mass shares of outside and marginal cells; the region's verdict by the 1% and 10% rule on mass.
+    struct Region {
+        std::string name;
+        std::size_t cells{};
+        double mass{};
+        double maxKnudsen{}, maxHallParameter{}, maxHallScale{};
+        double minReynolds{std::numeric_limits<double>::infinity()}, maxReynolds{};
+        double minBeta{std::numeric_limits<double>::infinity()}, maxBeta{};
+        double outsideShare{}, marginalShare{};
+        std::size_t floorCells{};  // cells with lnLambda at its floor
+        mhd::Verdict verdict{mhd::Verdict::Inside};
+    };
+    [[nodiscard]] std::vector<Region> applicability(int plumeSpecies=-1, double plumeThreshold=0.01) const;
+    [[nodiscard]] static std::string applicabilityReport(const std::vector<Region>& regions);
     [[nodiscard]] const Mesh& mesh() const { return mesh_; }
     [[nodiscard]] const Medium& medium() const { return medium_; }
     [[nodiscard]] const std::vector<State>& state() const { return state_; }
