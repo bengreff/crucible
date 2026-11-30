@@ -1280,6 +1280,60 @@ template <int NS, int NT> __global__ void projectKernel(const double* __restrict
     for(int k = 0; k < NS; ++k) P[k * N + q] = partial[k];
 }
 
+// G8: the report block's slots (8 bytes each): the status bits, the stable step's bits, the table projection's three
+// counts, then the 12 rates of a stage (Rates' order). One copy brings it back at each synchronisation.
+constexpr int kReportStatus = 0, kReportDt = 1, kReportCounts = 2, kReportRates = 5, kReportSlots = 17;
+__global__ void setBitsKernel(unsigned long long* to, unsigned long long bits) { *to = bits; }
+// Flow::rhs's boundary rates (one level, no body force or heating), then transportFluxes', from the boundary faces'
+// fluxes in the CPU's order: the host's sums of before G8 line by line, one thread, with __dmul_rn, __dadd_rn and
+// __dsub_rn so that neither build contracts them into FMAs (the host build has none). out: Rates' 12 doubles.
+static_assert(sizeof(Rates) == 12 * sizeof(double), "Rates is the report's 12 rate slots");
+__global__ void ratesKernel(Fields F, double igniterPower, double* __restrict__ out) {
+    if(blockIdx.x * blockDim.x + threadIdx.x != 0) return;
+    const int nz = C.nz, nr = C.nr, NA = F.NA, NR = F.NR;
+    double mass = 0, energy = 0, inlet = 0, outlet = 0, inletMomentum = 0, outletMomentum = 0, wallAxial = 0, heat = 0, wallHeat = 0,
+           plateHeat = 0;
+    energy = __dadd_rn(energy, igniterPower); heat = __dadd_rn(heat, igniterPower);
+    for(int j = 0; j < nr; ++j) {
+        const double area = F.axialArea[j], f0 = F.aflux[j], f1 = F.aflux[NA + j], f3 = F.aflux[3 * NA + j];
+        if(F.faceSupply[j] < 0) { wallAxial = __dadd_rn(wallAxial, __dmul_rn(area, f1)); continue; }
+        mass = __dadd_rn(mass, __dmul_rn(area, f0)); energy = __dadd_rn(energy, __dmul_rn(area, f3));
+        inlet = __dadd_rn(inlet, __dmul_rn(area, f0)); inletMomentum = __dadd_rn(inletMomentum, __dmul_rn(area, f1));
+    }
+    for(int j = 0; j < nr; ++j) {
+        const int f = nz * nr + j;
+        const double area = F.axialArea[f], f0 = F.aflux[f], f1 = F.aflux[NA + f], f3 = F.aflux[3 * NA + f];
+        mass = __dsub_rn(mass, __dmul_rn(area, f0)); energy = __dsub_rn(energy, __dmul_rn(area, f3));
+        outlet = __dadd_rn(outlet, __dmul_rn(area, f0)); outletMomentum = __dadd_rn(outletMomentum, __dmul_rn(area, f1));
+    }
+    for(int i = 0; i < nz; ++i) wallAxial = __dsub_rn(wallAxial, __dmul_rn(F.rarea[i * (nr + 1) + nr], F.rflux[NR + i * (nr + 1) + nr]));
+    if(F.transport) {
+        for(int side = 0; side < 2; ++side) {
+            const int i = side == 0 ? 0 : nz;
+            for(int j = 0; j < nr; ++j) {
+                const bool wallFace = i == 0 && F.faceSupply[j] < 0, supplyFace = i == 0 && F.faceSupply[j] >= 0;
+                if(supplyFace) continue;
+                const int f = i * nr + j;
+                const double sign = i == 0 ? 1 : -1, area = F.axialArea[f], f1 = F.avis[NA + f], f3 = F.avis[3 * NA + f];
+                energy = __dadd_rn(energy, __dmul_rn(__dmul_rn(sign, area), f3));
+                if(wallFace) {
+                    wallAxial = __dadd_rn(wallAxial, __dmul_rn(area, f1)); wallHeat = __dadd_rn(wallHeat, __dmul_rn(area, f3));
+                    if(i == 0) plateHeat = __dadd_rn(plateHeat, __dmul_rn(area, f3));
+                } else if(i == 0) inletMomentum = __dadd_rn(inletMomentum, __dmul_rn(area, f1));
+                else outletMomentum = __dadd_rn(outletMomentum, __dmul_rn(area, f1));
+            }
+        }
+        for(int i = 0; i < nz; ++i) {
+            const int f = i * (nr + 1) + nr;
+            const double area = F.rarea[f];
+            wallAxial = __dsub_rn(wallAxial, __dmul_rn(area, F.rvis[NR + f])); energy = __dsub_rn(energy, __dmul_rn(area, F.rvis[3 * NR + f]));
+            wallHeat = __dsub_rn(wallHeat, __dmul_rn(area, F.rvis[3 * NR + f]));
+        }
+    }
+    // Rates: mass, energy, inlet, outlet, inletMomentum, outletMomentum, wallAxial, bodyAxial, heat, wallHeat, correction, plateHeat.
+    out[0] = mass; out[1] = energy; out[2] = inlet; out[3] = outlet; out[4] = inletMomentum; out[5] = outletMomentum;
+    out[6] = wallAxial; out[7] = 0; out[8] = heat; out[9] = wallHeat; out[10] = 0; out[11] = plateHeat;
+}
 std::string statusText(int s) {
     std::string out;
     auto add = [&](int bit, const char* text) { if(s & bit) out += std::string(out.empty() ? "" : "; ") + text; };
@@ -1306,63 +1360,12 @@ struct Solver::Impl {
     double* wallBase{};
     double* igniterBase{};
     double* tableBase{};
-    // Budgets (Flow::rhs's boundary rates and Flow::accept's sums), on the host: the areas and ring supplies, the
-    // igniter's schedule and this attempt's power, the boundary face fluxes of the last stage, and each stage's rates.
-    std::vector<double> axialAreaH, radialAreaH;
-    std::vector<int> faceSupplyH;
+    // Budgets (Flow::rhs's boundary rates and Flow::accept's sums): the igniter's schedule and this attempt's power, and
+    // each stage's rates, summed on the device by ratesKernel and brought back in the report (G8).
     double igniterEnergy{}, igniterStart{}, igniterDuration{}, igniterPower{};
-    std::vector<double> hA0, hAn, hRw, hV0, hVn, hVw1, hVw3;
     Rates stageRates[2];
     Accounting acc;
     Traffic traffic, other;  // G8: inside step() and project(), and outside them
-    // The boundary faces' fluxes of the stage just computed: the axial rows i = 0 and nz (4 components each), the side
-    // wall's radial faces (axial momentum), and with transport the viscous ones (also the wall's energy).
-    void downloadBoundary() {
-        const std::size_t d = sizeof(double);
-        auto rows = [&](const double* src, std::vector<double>& to, int i) {
-            check(cudaMemcpy2DAsync(to.data(), nr * d, src + static_cast<std::size_t>(i) * nr, NA * d, nr * d, 4, cudaMemcpyDeviceToHost, main), "boundary");
-            ++traffic.deviceToHost; ++traffic.pageable;
-        };
-        auto wall = [&](const double* src, int k, std::vector<double>& to) {
-            check(cudaMemcpy2DAsync(to.data(), d, src + static_cast<std::size_t>(k) * NR + nr, (nr + 1) * d, d, nz, cudaMemcpyDeviceToHost, main), "boundary");
-            ++traffic.deviceToHost; ++traffic.pageable;
-        };
-        rows(F.aflux, hA0, 0); rows(F.aflux, hAn, nz); wall(F.rflux, 1, hRw);
-        if(F.transport) { rows(F.avis, hV0, 0); rows(F.avis, hVn, nz); wall(F.rvis, 1, hVw1); wall(F.rvis, 3, hVw3); }
-    }
-    // Flow::rhs's boundary rates (one level, no body force or heating), then transportFluxes', in the CPU's order.
-    Rates rates() {
-        traffic.hostLoops += F.transport ? 5 : 3;  // the plate row, the exit row, the side wall; with transport both rows' viscous, the wall's
-        Rates r{};
-        r.energy += igniterPower; r.heat += igniterPower;
-        for(int j = 0; j < nr; ++j) {
-            const double area = axialAreaH[j], f0 = hA0[j], f1 = hA0[nr + j], f3 = hA0[3 * nr + j];
-            if(faceSupplyH[j] < 0) { r.wallAxial += area * f1; continue; }
-            r.mass += area * f0; r.energy += area * f3; r.inlet += area * f0; r.inletMomentum += area * f1;
-        }
-        for(int j = 0; j < nr; ++j) {
-            const double area = axialAreaH[static_cast<std::size_t>(nz) * nr + j], f0 = hAn[j], f1 = hAn[nr + j], f3 = hAn[3 * nr + j];
-            r.mass -= area * f0; r.energy -= area * f3; r.outlet += area * f0; r.outletMomentum += area * f1;
-        }
-        for(int i = 0; i < nz; ++i) r.wallAxial -= radialAreaH[static_cast<std::size_t>(i) * (nr + 1) + nr] * hRw[i];
-        if(F.transport) {
-            for(int i : {0, nz}) for(int j = 0; j < nr; ++j) {
-                const bool wallFace = i == 0 && faceSupplyH[j] < 0, supplyFace = i == 0 && faceSupplyH[j] >= 0;
-                if(supplyFace) continue;
-                const std::vector<double>& v = i == 0 ? hV0 : hVn;
-                const double sign = i == 0 ? 1 : -1, area = axialAreaH[static_cast<std::size_t>(i) * nr + j], f1 = v[nr + j], f3 = v[3 * nr + j];
-                r.energy += sign * area * f3;
-                if(wallFace) { r.wallAxial += area * f1; r.wallHeat += area * f3; if(i == 0) r.plateHeat += area * f3; }
-                else if(i == 0) r.inletMomentum += area * f1;
-                else r.outletMomentum += area * f1;
-            }
-            for(int i = 0; i < nz; ++i) {
-                const double area = radialAreaH[static_cast<std::size_t>(i) * (nr + 1) + nr];
-                r.wallAxial -= area * hVw1[i]; r.energy -= area * hVw3[i]; r.wallHeat -= area * hVw3[i];
-            }
-        }
-        return r;
-    }
     // Flow::accept's budgets.
     void book(double dt) {
         const Rates& a = stageRates[0];
@@ -1395,7 +1398,8 @@ struct Solver::Impl {
     double *U[3]{}, *P[3]{}, *K[3]{};  // state, stage, next (K: rho k and rho omega, with turbulence)
     double *Kstart{}, *S{}, *Sstart{};  // Flow's turbulenceStart_, sources_ and sourcesStart_
     Fields F{};
-    int* hostStatus{};
+    unsigned long long* report{};      // the device's report block (kReportSlots slots)
+    unsigned long long* hostReport{};  // its pinned mirror
     cudaStream_t main{}, side{};
     cudaEvent_t slopesDone{}, injectorDone{};
     bool profiling{false};
@@ -1415,13 +1419,15 @@ struct Solver::Impl {
         auto& e = profile[name];
         e.first += ms; e.second += 1;
     }
-    // Waits for the stream and returns the status bits; the CPU's throws are thrown here.
-    int status() {
+    // Brings back the report's first `slots` slots in one copy, waits for the stream and returns the status bits; the
+    // CPU's throws are thrown here.
+    int status(int slots = 1) {
         check(cudaGetLastError(), "launch");
-        check(cudaMemcpyAsync(hostStatus, F.status, sizeof(int), cudaMemcpyDeviceToHost, main), "status");
+        check(cudaMemcpyAsync(hostReport, report, slots * sizeof(unsigned long long), cudaMemcpyDeviceToHost, main), "report");
         check(cudaStreamSynchronize(main), "sync");
         ++traffic.deviceToHost; ++traffic.synchronisations;
-        const int s = *hostStatus;
+        int s;
+        std::memcpy(&s, hostReport + kReportStatus, sizeof s);
         if(s & ~kInadmissible) throw std::runtime_error("device step: " + statusText(s));
         return s;
     }
@@ -1453,16 +1459,11 @@ struct Solver::Impl {
         refresh<NS, NT>(U[0], P[0], K[0]);
         if(F.transport) properties<NS, NT>();
         if(NT) { gradients<NS, NT>(); eddy<NS, NT>(S); }
-        const unsigned long long infinity = 0x7ff0000000000000ULL;
-        check(cudaMemcpyAsync(F.dtbits, &infinity, sizeof infinity, cudaMemcpyHostToDevice, main), "dt reset");
-        ++traffic.hostToDevice;
+        setBitsKernel<<<1, 1, 0, main>>>(F.dtbits, 0x7ff0000000000000ULL);  // +infinity, on the device (G8)
         timed("stable step", [&] { stableDtKernel<NS, NT><<<blocks(N), kBlock, 0, main>>>(F); });
-        unsigned long long bits = 0;
-        check(cudaMemcpyAsync(&bits, F.dtbits, sizeof bits, cudaMemcpyDeviceToHost, main), "dt");
-        ++traffic.deviceToHost; ++traffic.pageable;
-        if(status()) throw std::runtime_error("device step: the stable step's refresh met a non-admissible state");
+        if(status(kReportDt + 1)) throw std::runtime_error("device step: the stable step's refresh met a non-admissible state");
         double dt;
-        std::memcpy(&dt, &bits, sizeof dt);
+        std::memcpy(&dt, hostReport + kReportDt, sizeof dt);
         return dt;
     }
     // One right-hand side and stage update: refresh, slopes, the faces (the injector face on the side stream,
@@ -1498,9 +1499,9 @@ struct Solver::Impl {
         timed("update", [&] {
             updateKernel<NS, NT><<<blocks(N), kBlock, 0, main>>>(F, U[0], P[0], K[0], U[1], P[1], K[1], uout, pout, kout, dt, second, igniterPower);
         });
-        downloadBoundary();
-        const int code = status();
-        stageRates[second ? 1 : 0] = rates();
+        timed("rates", [&] { ratesKernel<<<1, 1, 0, main>>>(F, igniterPower, reinterpret_cast<double*>(report + kReportRates)); });
+        const int code = status(kReportSlots);
+        std::memcpy(&stageRates[second ? 1 : 0], hostReport + kReportRates, sizeof(Rates));
         return code;
     }
     double nextEvent(double t) const {
@@ -1723,16 +1724,21 @@ Solver::Solver(const Setup& s) : impl_(new Impl) {
         check(cudaMemcpy(ig, s.igniterCell.data(), N * sizeof(int), cudaMemcpyHostToDevice), "upload");
         F.igniterCell = ig;
     }
-    m.axialAreaH = s.axialArea; m.radialAreaH = s.radialArea; m.faceSupplyH = s.faceSupply;
-    for(auto* v : {&m.hA0, &m.hAn, &m.hV0, &m.hVn}) v->assign(4 * static_cast<std::size_t>(s.nr), 0.0);
-    for(auto* v : {&m.hRw, &m.hVw1, &m.hVw3}) v->assign(s.nz, 0.0);
     for(std::size_t q = 0; q < N; ++q) {
         m.acc.initialMass += s.state[q] * s.volume[q];
         m.acc.initialMomentum += s.state[N + q] * s.volume[q];
         m.acc.initialEnergy += s.state[3 * N + q] * s.volume[q];
     }
     m.acc.time = s.time;
-    check(cudaMallocHost(&m.hostStatus, sizeof(int)), "pinned");
+    // The report block (G8): the status, the stable step's bits and the table's counts move into it from their places
+    // in the main allocation (left unused there).
+    check(cudaMalloc(&m.report, kReportSlots * sizeof(unsigned long long)), "report");
+    check(cudaMemset(m.report, 0, kReportSlots * sizeof(unsigned long long)), "report");
+    m.bytes += kReportSlots * sizeof(unsigned long long);
+    F.status = reinterpret_cast<int*>(m.report + kReportStatus);
+    F.dtbits = m.report + kReportDt;
+    m.counts = m.report + kReportCounts;
+    check(cudaMallocHost(&m.hostReport, kReportSlots * sizeof(unsigned long long)), "pinned");
     check(cudaStreamCreateWithFlags(&m.main, cudaStreamNonBlocking), "stream");
     check(cudaStreamCreateWithFlags(&m.side, cudaStreamNonBlocking), "stream");
     check(cudaEventCreateWithFlags(&m.slopesDone, cudaEventDisableTiming), "event");
@@ -1748,7 +1754,8 @@ Solver::~Solver() {
     if(impl_->wallBase) cudaFree(impl_->wallBase);
     if(impl_->igniterBase) cudaFree(impl_->igniterBase);
     if(impl_->tableBase) cudaFree(impl_->tableBase);
-    cudaFreeHost(impl_->hostStatus);
+    cudaFree(impl_->report);
+    cudaFreeHost(impl_->hostReport);
     cudaStreamDestroy(impl_->main); cudaStreamDestroy(impl_->side);
     cudaEventDestroy(impl_->slopesDone); cudaEventDestroy(impl_->injectorDone);
     cudaEventDestroy(impl_->t0); cudaEventDestroy(impl_->t1);
@@ -1792,8 +1799,7 @@ void Solver::useEquilibriumTable(const TableData& t) {
         return static_cast<const double*>(p);
     };
     m.table.elements = upload(t.elements); m.table.f = upload(t.f); m.table.inertEnergy = upload(t.inertEnergy); m.table.values = upload(t.values);
-    m.counts = reinterpret_cast<unsigned long long*>(cursor);
-    int* ic = reinterpret_cast<int*>(m.counts + 3);
+    int* ic = reinterpret_cast<int*>(reinterpret_cast<unsigned long long*>(cursor) + 3);  // three unused slots (the counts are in the report)
     check(cudaMemcpy(ic, t.inert.data(), t.inert.size() * sizeof(int), cudaMemcpyHostToDevice), "table upload");
     m.table.inert = ic; m.outside = ic + t.inert.size();
     m.table.nf = static_cast<int>(t.f.size()); m.table.nInert = static_cast<int>(t.inert.size()); m.table.nT = t.nT; m.table.nRho = t.nRho;
@@ -1808,10 +1814,8 @@ ProjectionCounts Solver::project() {
     const int blocks = m.blocks(m.N);
     if(m.nt == 0) projectKernel<10, 0><<<blocks, kBlock, 0, m.main>>>(m.U[0], m.P[0], m.K[0], m.table, m.F, m.counts, m.outside);
     else projectKernel<10, 2><<<blocks, kBlock, 0, m.main>>>(m.U[0], m.P[0], m.K[0], m.table, m.F, m.counts, m.outside);
-    unsigned long long c[3];
-    check(cudaMemcpyAsync(c, m.counts, sizeof c, cudaMemcpyDeviceToHost, m.main), "counts");
-    ++m.traffic.deviceToHost; ++m.traffic.pageable;
-    m.status();
+    m.status(kReportCounts + 3);
+    const unsigned long long* c = m.hostReport + kReportCounts;
     return ProjectionCounts{c[0], c[1], c[2]};
 }
 std::vector<int> Solver::outsideCells() const {
