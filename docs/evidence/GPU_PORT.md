@@ -90,6 +90,16 @@ Written and committed on 29 November 2026 at about 22:17 CST.
 
 **The bound**: as G1 and G2. `tanh` (F1, F2) joins the library functions whose last ulp may differ; its result enters the sources and the diffusivities linearly, so a 1-ulp difference moves them by about 1e-16 relative, again additive. **PASS if D(n) ≤ 1e-13 × n and the time difference ≤ 1e-13 × n at n = 1, 10 and 100**, for both builds, with D(n) now also over rho k and rho omega (each scaled by its own largest value).
 
+## Check G4: wall functions on the device (pre-registered before their device code was written or run)
+
+Written and committed on 29 November 2026 at about 22:29 CST.
+
+**The case.** G3's case with `Turbulence::wallFunctions` on (Nichols and Nelson's law on the 600 K isothermal side wall, at the model's own kappa 0.3697 and B 3.752; the corrected derivative, not the printed one). 128x32, 100 free steps, both builds.
+
+**On the device for G4**: `Flow::wallSolve` per wall face (the layer's mixture-averaged properties at T_w, its mean cp, `wallLaw::solveIsothermal`'s bracketed Newton, the eddy ratio, the wall omega), its traction and heat flux in place of the resolved wall flux, and the prescription of the first cells' rho k and rho omega after each stage (`Flow::prescribeCell`, with its admissibility checks), those cells' turbulence equations off (no source, no transport derivative), their mu_t = rho k / omega, and the cell's own k and omega at the wall in the gradients. The wall cells and faces, and which face governs each cell, are built on the host as `prepareTransport` builds them (copied into gpu/device_flow.cpp).
+
+**The bound**: as G3. The law adds `exp`, `expm1`, `log1p`, `atan`, `atan2`, `cbrt` and `hypot`, each within an ulp or two in CUDA's library; the law's Newton stops at a step of 1e-13 u+, where its quadratic convergence leaves the root a few ulp from the exact one whichever iterate stops it. **PASS if D(n) ≤ 1e-13 × n and the time difference ≤ 1e-13 × n at n = 1, 10 and 100**, for both builds, over the bulk, the species, rho k and rho omega.
+
 ## Check G3: the result (measured, 29 November, about 22:25 CST, RAM-disk build)
 
 **PASS** (gpu_port/g3_2026-11-29.txt), 128x32, 100 free steps. D now runs over the bulk, the species, rho k and rho omega (each scaled by its own largest value); "identical" counts the cells equal in all 16 values (a lower bound).
