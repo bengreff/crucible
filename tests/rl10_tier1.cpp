@@ -629,7 +629,20 @@ int runCase(const Setup& s) {
     setup.judged = judged && full;
     setup.settled = settled;
     const std::vector<evaluation::Record> window(records.begin() + 1, records.end());
-    evaluated = evaluation::evaluate(records.front().totals, window, setup);
+    // The evaluation never stops the run it evaluates: an error is printed and the run goes on.
+    try {
+      evaluated = evaluation::evaluate(records.front().totals, window, setup);
+    } catch (const std::exception& e) {
+      std::printf("the evaluation (%s) FAILED: %s\n", name.c_str(), e.what());
+    }
+  };
+  auto writeEvaluation = [&] {
+    try {
+      evaluation::write(*evaluated, s.out + "_evaluation.tsv");
+      std::printf("  the evaluation written: %s_evaluation.tsv\n", s.out.c_str());
+    } catch (const std::exception& e) {
+      std::printf("  the evaluation NOT written: %s\n", e.what());
+    }
   };
 
   // Budgets (a) to (c) as A2's (SPRAY.md, Spray on AMR), over the gas's initial content.
@@ -1013,10 +1026,7 @@ int runCase(const Setup& s) {
         // The evaluation over the judged window, before the parcel rate doubles (EVALUATION.md, section 1).
         evaluateWindow(true, c.check == SettleCheck::Settled,
                        c.check == SettleCheck::Settled ? "the judged window to t_s" : "the window to the ceiling (unsettled)");
-        if (evaluated) {  // written now as well, so a run that stops in its continuation keeps it (the end writes it again)
-          evaluation::write(*evaluated, s.out + "_evaluation.tsv");
-          std::printf("  the evaluation over the judged window: written to %s_evaluation.tsv, printed at the end\n", s.out.c_str());
-        }
+        if (evaluated) writeEvaluation();  // now as well, so a run that stops in its continuation keeps it (printed at the end)
         dump("settled");
         if (s.end > static_cast<double>(k) * kSample + 1e-13) {
           spray.setParcelRate(2 * kParcelRate * s.rateFactor);
@@ -1076,12 +1086,11 @@ int runCase(const Setup& s) {
     if (!evaluated) evaluateWindow(false, false, "the run's last samples, not the judged window");
     if (evaluated) {
       std::printf("\nThe evaluation [%s]\n%s", label.c_str(), evaluation::report(*evaluated).c_str());
-      evaluation::write(*evaluated, s.out + "_evaluation.tsv");
-      std::printf("  written: %s_evaluation.tsv\n", s.out.c_str());
+      writeEvaluation();
     }
     // E3b (EVALUATION.md, section 7): on the base alone with no liquid, the evaluation over the last sample period is
     // ledger::ofChamber's on level 0 over the same period.
-    if (amr.levels() == 1 && records.size() >= 2) {
+    if (amr.levels() == 1 && records.size() >= 2) try {
       const evaluation::Record& a = records[records.size() - 2];
       const evaluation::Record& b = records.back();
       const bool dry = b.totals.outflowMass == a.totals.outflowMass && b.totals.injectedMass == a.totals.injectedMass;
@@ -1112,6 +1121,8 @@ int runCase(const Setup& s) {
                     "now, %.6e W over the period)\n", worst <= 1e-12 ? "PASS" : "FAIL", worst, amr.level(0).igniterPower(),
                     (b.totals.igniterEnergy - a.totals.igniterEnergy) / span);
       }
+    } catch (const std::exception& e) {
+      std::printf("FAIL E3b: %s\n", e.what());
     }
   }
   std::printf("\nend [%s]: %ld samples, the grid to %.3g s; face area to %.3g at worst; %ld non-finite values; %ld samples with p0 or c* "
