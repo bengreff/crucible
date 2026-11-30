@@ -23,16 +23,22 @@ Brief: SPEED_PLAN.md section 5, item 6: samples from BDF2's interpolant, k and o
 - The lead's word: part 2's code stays on this branch until built; part 3 rebases after runfail's port lands.
 - 22:52 to 23:00 (the lead's 22:58 message): I3 (Anderson) and I4 (the turbulence's own relaxation) registered (d39366b) and coded (8b94a9f), NOT built; the smoothers and I2 read line by line against LU-SGS and the checkpoint path (d6a25bd: point Jacobi is not diagonally dominant at pseudo CFL 3, derived); part2.sh read again and fixed before any launch (ae6b787), `bash -n` clean on all three scripts.
 
-## Next (in order, once backhouse is back)
-
-1. Copy this branch's tree to backhouse and run `part2.sh` (one run at a time, about 25 min guessed): I0, P, K2', I1, I2, R3, S-P, S-T. Record and send "ready" only for what passed.
-2. When runfail's port is on main: rebase `implicit-period-mean` onto it, run `part3.sh` (S2'(a), S2'(b), S1', P2').
-3. The timing run on a quiet machine (`timing.sh`).
-4. I3 (Anderson acceleration), if I1 and I2 leave the turbulence's contraction slow.
-5. Item 5 when the gas step is on the GPU.
-
 ## The all-clear (22:57) and part 2's runs
 
 - backhouse repaired and read-write from 22:58 (the lead); my tree only on the RAM disk `/dev/shm/n29_implicit` (nothing written to the Linux disk), inputs read from `/home/greff`. WSL's keepalive is off, so part2.sh runs in the foreground of an attached ssh session (Mac background task), not detached.
 - Before any part-2 run: rebased onto main 8b3a6cb; amended the references to main's own build (de17665: main's chemistry routes and transport floor move tier 1's series); part2.sh builds both trees (01bc2cc).
 - 22:59: part2.sh started (`/dev/shm/n29_implicit/p2/started` holds its shell's pid; done-file `p2/done`; figures `p2/judge.txt`).
+- 23:17: part2.sh finished (measured, IMPLICIT_TIER1.md *Part 2's results*): PASS I0, R3, I3 (Anderson, 0.667 of the inner iterations), S-P, S-T (red-black 0.986 of LU-SGS's); FAIL as registered P (the stall's diagnosis) and K2' (F2); no gain at the 20% bar I1 (0.829), I2 (0.964), I4 (1.000; 0.836 over-relaxed). Builds: part 2 1bdaadc2, main 8b3a6cb 6caa5e61, no warnings.
+- 23:19: rebased onto main a45dad7 (runfail's period means and energy flows, 4808504); the checkpoint is version 3 and now names main's unbumped layout change (9eafb11). R1, R2, R3 and K1 rerun on that build by `rchecks.sh` in an attached session (results below when in).
+
+## For the next owner (handed back at about 23:30 on 29 November; this worker is past its context budget)
+
+**State:** all of items 1 to 3 and part 2 are on this branch and checked as above; nothing of mine runs on backhouse once rchecks.sh has ended (its session is attached, so it ends with it). The RAM disk `/dev/shm/n29_implicit` holds tonight's run directories (p2/runs, r/runs) until WSL restarts; every judged figure is copied into IMPLICIT_TIER1.md.
+
+**Not yet done, in order:**
+1. **Part 3**, the passing samples' rates as period means of the interpolated integrals: criteria in IMPLICIT_TIER1.md *Part 3* (3fee7a8, amended 9f0c594, 48e3ea2); code eba334c on branch `implicit-period-mean` (cut from runfail's 1640586, before its port reached main); runs `docs/evidence/implicit_tier1/part3.sh` (rf = main, pm = main with eba334c rebased; S2'(a), S2'(b), S1', P2'). Rebase eba334c onto main (expect a small conflict in tests/rl10_tier1.cpp's fields lambda, where runfail's previousComposite now sits after `io.field(ends)`), build, run part3.sh, judge, merge. Not built.
+2. **Anderson on by default:** first its restart check (R2's kill and resume with `CRUCIBLE_T1_ANDERSON=4`; its history lives inside a step and restarts with each attempt, so it should be bit for bit; derived, not run), then I1 with I3 together (not run), then flip the default with check I0's comparison as the record.
+3. **K2's question, left open:** with rho k and rho omega in the time error (either norm) the turbulence's transport increments vary over a 40 μs step 100 to 400 times the bulk's, in ordinary cells (check P: cells (36 to 38, 10) from 5 to 8 ms), not a thin-cell floor. Whether that is the turbulence's real time scale or the Strang-split sources interacting with the transport increment is not settled. A probe: the same cells' rho omega over a few steps at 10, 20 and 40 μs caps, transport increment and half sources printed apart.
+4. **The timing run** on a quiet machine: `docs/evidence/implicit_tier1/timing.sh` (prepared, never launched).
+5. **Item 5** (a cheaper p0 sample): proposed with its check in IMPLICIT_TIER1.md, not built; worth it only once the gas step is on the GPU.
+6. **The device smoother:** red-black Gauss-Seidel matches LU-SGS's iterations on tier 1 (S-T); the GPU worker's wavefront-versus-red-black choice can start from it.
