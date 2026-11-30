@@ -190,6 +190,7 @@ Pulse::State Pulse::initialState(const Mesh& mesh,int subdivisions) const {
     out.cells.resize(cells);
     out.swirl.assign(cells,0.0);
     out.toroidal.assign(cells,0.0);
+    out.massFractions.assign(2*cells,0.0);
     // Directed energy per U^2: sum over cells of (rho_p P)^2 / (2 rho V), the cell taking the mixture's momentum.
     double perU2=0;
     std::vector<double> density(cells);
@@ -211,6 +212,9 @@ Pulse::State Pulse::initialState(const Mesh& mesh,int subdivisions) const {
         w.uz=rhoPulse*pz[q]*u/(density[q]*volume);
         w.ur=rhoPulse*pr[q]*u/(density[q]*volume);
         w.p=f*pulsePressure+(1-f)*backgroundPressure;
+        const double pulseShare=rhoPulse*inside[q]/(density[q]*volume);
+        out.massFractions[2*q]=pulseShare;
+        out.massFractions[2*q+1]=1-pulseShare;
         out.directedEnergy+=0.5*w.rho*volume*(w.uz*w.uz+w.ur*w.ur);
         out.thermalEnergy+=(w.p-backgroundPressure)*volume/(gas.gamma-1);
         out.axialMomentum+=w.rho*volume*w.uz;

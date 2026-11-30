@@ -403,6 +403,13 @@ void pulses() {
         const double momentum=std::fabs(s.axialMomentum)/(pulse.mass*s.expansionSpeed);
         check(momentum<=1e-10,"U5 axial momentum, of M U",momentum,1e-10);
         check(std::fabs(s.expansionSpeed/continuous-1)<=5e-2,"U5 U against sqrt(10 E_dir / (3 M))",std::fabs(s.expansionSpeed/continuous-1),5e-2);
+        double worstSum=0,tracerMass=0;
+        for(std::size_t q=0;q<mesh.cells.size();++q) {
+            worstSum=std::max(worstSum,std::fabs(s.massFractions[2*q]+s.massFractions[2*q+1]-1));
+            tracerMass+=s.massFractions[2*q]*s.cells[q].rho*mesh.cells[q].volume;
+        }
+        check(worstSum<=1e-15,"U5 tracer: the two mass fractions sum to 1 in every cell",worstSum,1e-15);
+        check(std::fabs(tracerMass/pulse.mass-1)<=1e-12,"U5 tracer: the pulse species' mass against M",std::fabs(tracerMass/pulse.mass-1),1e-12);
     }
 }
 } // namespace

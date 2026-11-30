@@ -93,6 +93,8 @@ struct Pulse {
     struct State {
         std::vector<Primitive> cells;
         std::vector<double> swirl, toroidal;
+        // The tracer (PULSE.md section 5, amended): cell-major mass fractions of "pulse" and "background".
+        std::vector<double> massFractions;
         double expansionSpeed{}, pulseMass{}, directedEnergy{}, thermalEnergy{}, axialMomentum{};
         double backgroundMass{}, backgroundEnergy{};
     };
