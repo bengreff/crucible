@@ -80,6 +80,8 @@ Every reported number carries its contributions by named source. The source clas
 
 The band rule is the validation protocol's (RL10A33A_PROTOCOL.md): the judged band is the central value plus and minus the sum of the absolute one-at-a-time deviations on each side. The quadrature sum is printed beside it, not judged.
 
+In code (`ledger::Band`, added 29 November after L1 to L3): a contribution is a source class, a name, and the two signed deviations of the quantity from its central value at the two ends of that source's bracket. Its share of the lower side is the largest fall among the two ends (zero if neither falls), and of the upper side the largest rise. So a bracket whose two ends both raise the quantity adds its larger rise once to the upper side and nothing to the lower. The band's lower edge is the central value less the sum of the lower shares, and its upper edge the central value plus the sum of the upper shares. The quadrature sums of the same shares are carried beside them. Each class's subtotal can be read on its own, which is what "uncertainty by source" means here.
+
 ## 6. Checks, pre-registered
 
 Written on 29 November 2026 before `core/ledger.*` and `tests/ledger_tests.cpp` exist.
@@ -88,6 +90,8 @@ Written on 29 November 2026 before `core/ledger.*` and `tests/ledger_tests.cpp` 
 - **L2, the conical source flow.** A cold source flow of uniform speed u through a spherical cap of half-angle alpha = 15 degrees, sampled by N elements equal in polar angle with dm proportional to the cap's ring area, zero pressure, and P_av set to the kinetic power. Analytic: lambda = (1 + cos alpha) / 2; eta = lambda^2; transverse fraction = 1 - <cos^2>; non-uniform fraction = <cos^2> - lambda^2, with <cos^2> = (1 - cos^3 alpha) / (3 (1 - cos alpha)). Pass: at N = 400 each of the three within 1e-5 of the analytic value, and the error falls at least 3.5 times from N = 100 to N = 200 (second order).
 - **L3, the ideal nozzle.** One element of a calorically perfect gas (gamma 1.4, R 287.05) expanded isentropically from rest at T0 = 3,000 K to exit Mach 3, with P_av = mdot cp T0, built through `Medium::perfectGas`. Analytic: thermal fraction = T_e / T0; eta = (1 - T_e / T0) (1 + 1 / (gamma M^2))^2; credit fraction = eta - (1 - T_e / T0). Pass: each within 1e-12, and the residual within 1e-12.
 - **L4, the chemical engine (a first measurement).** The C1 chamber, settled, with the elements taken from the exit column's cells and the power in from the supplies. Pass: mdot and F rebuilt from the elements agree with the booked period-mean outlet mass flow and exit-plane thrust within 1%, and the residual is within 1% of P_av. The 1% bars are guesses, stated in advance: the elements are cell values one half-cell upstream of the exit face. The lines' values are reported, not judged. The turbulent kinetic energy the exit carries is not an element quantity yet and falls in the residual.
+
+- **L5, the band rule** (written 29 November before `ledger::Band` exists). Central value 100 with four contributions: discretization (-2, +3); model "a" (+1, +4); model "b" (-5, -1); settling (-0.5, +0.5). Expected by the rule of section 5: lower edge 92.5, upper edge 107.5; quadrature shares sqrt(4 + 25 + 0.25) = 5.408326913 below and sqrt(9 + 16 + 0.25) = 5.024937811 above; the model class's subtotals 5 below and 4 above. Pass: each within 1e-12.
 
 ## 7. Results
 
