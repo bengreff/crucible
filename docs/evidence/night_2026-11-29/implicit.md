@@ -30,3 +30,9 @@ Brief: SPEED_PLAN.md section 5, item 6: samples from BDF2's interpolant, k and o
 3. The timing run on a quiet machine (`timing.sh`).
 4. I3 (Anderson acceleration), if I1 and I2 leave the turbulence's contraction slow.
 5. Item 5 when the gas step is on the GPU.
+
+## The all-clear (22:57) and part 2's runs
+
+- backhouse repaired and read-write from 22:58 (the lead); my tree only on the RAM disk `/dev/shm/n29_implicit` (nothing written to the Linux disk), inputs read from `/home/greff`. WSL's keepalive is off, so part2.sh runs in the foreground of an attached ssh session (Mac background task), not detached.
+- Before any part-2 run: rebased onto main 8b3a6cb; amended the references to main's own build (de17665: main's chemistry routes and transport floor move tier 1's series); part2.sh builds both trees (01bc2cc).
+- 22:59: part2.sh started (`/dev/shm/n29_implicit/p2/started` holds its shell's pid; done-file `p2/done`; figures `p2/judge.txt`).
