@@ -330,6 +330,13 @@ sub-step with the Zeno fix exactly):
   L 2e5 J/kg, c_l 1,700 J/(kg K), dT 80 K), plus the evaporation's own slope. So the step stops at a few thermal limits,
   well short of 32, and the implicit end state never runs.
 - Not landed. A gate of x >= 1 (7.4) is the one change that lets it run; it is registered next, on its own.
+- **Tier 1 on the old base agrees** (`implicit_part3_v2_tier1.txt`). The old base is `src2`'s source (main 08d6f32 plus the
+  Zeno fix), copied to the RAM disk.
+  - t1_B from 21.18 ms reproduces 2.2's 21.50 ms line exactly: 57,571 parcels, 0.0075153 kg, (b) 1.52e-13, 282 implicit steps.
+  - t1_Bv2 (the patch on that base) matches it bit for bit at all 32 rows to 21.50 ms.
+  - The probe on Bv2 counts **0 implicit end-state sub-steps** in 12 base steps from 21.18 ms. The counts are section 1's:
+    3.640 sub-steps and 9.28 rates() calls a parcel; the thermal limit sets 71.4% of sub-steps.
+
 
 ### 7.4 The implicit heating with the gate at x >= 1 (pre-registered: written and committed before it is built or run)
 
