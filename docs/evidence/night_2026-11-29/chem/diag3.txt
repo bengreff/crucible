@@ -1,0 +1,19 @@
+/dev/shm/n29_chem/src/tools/mechanisms/h2o2_highT.yaml, diagnosis: route R's variants on single states
+  burnt f_H 0.7 T 3400 rho 0.5 dt 1e-06: start Y_HO2 2.368623e-07 (dY_HO2/dt -1.858e-08, dT/dt -2.241e-01), reference 2.368623e-07 (T 3400.000000)
+    as built               ok, 1 accepted, 0 rejected: Y_HO2 2.368623e-07, T 3400.000044; worst Y_O2 over its unit 2.362e-01
+    no element projection  ok, 1 accepted, 0 rejected: Y_HO2 2.368623e-07, T 3399.999987; worst Y_O2 over its unit 2.759e-01
+    no energy projection   ok, 1 accepted, 0 rejected: Y_HO2 2.368623e-07, T 3399.999970; worst Y_O2 over its unit 2.362e-01
+    neither                ok, 1 accepted, 0 rejected: Y_HO2 2.368623e-07, T 3399.999970; worst Y_O2 over its unit 2.759e-01
+    first h 1e-12 s        sub-step cap, 214 accepted, 286 rejected: Y_HO2 2.368623e-07, T 3400.000000; worst Y_O over its unit 6.842e-05
+  fresh f_H 0.99 T 1300 rho 0.5 dt 1e-05: start Y_HO2 0.000000e+00 (dY_HO2/dt 1.079e-01, dT/dt -6.668e+01), reference 1.912864e-06 (T 1300.000496)
+    as built               ok, 105 accepted, 10 rejected: Y_HO2 1.909806e-06, T 1300.000497; worst Y_HO2 over its unit 1.050e+03
+    no element projection  ok, 105 accepted, 10 rejected: Y_HO2 1.909806e-06, T 1300.000497; worst Y_HO2 over its unit 1.050e+03
+    no energy projection   ok, 105 accepted, 10 rejected: Y_HO2 1.909806e-06, T 1300.000492; worst Y_HO2 over its unit 1.050e+03
+    neither                ok, 105 accepted, 10 rejected: Y_HO2 1.909805e-06, T 1300.000492; worst Y_HO2 over its unit 1.050e+03
+    first h 1e-12 s        ok, 112 accepted, 9 rejected: Y_HO2 1.909803e-06, T 1300.000497; worst Y_HO2 over its unit 1.051e+03
+  burnt f_H 0.3 T 2500 rho 3 dt 1e-05: start Y_HO2 4.986682e-09 (dY_HO2/dt -1.243e-09, dT/dt -2.201e-02), reference 4.986682e-09 (T 2500.000000)
+    as built               ok, 16 accepted, 16 rejected: Y_HO2 4.986688e-09, T 2499.999992; worst Y_OH over its unit 5.162e-01
+    no element projection  ok, 20 accepted, 29 rejected: Y_HO2 4.986664e-09, T 2499.999700; worst Y_OH over its unit 1.870e+00
+    no energy projection   ok, 12 accepted, 21 rejected: Y_HO2 4.986679e-09, T 2499.999929; worst Y_OH over its unit 3.509e-01
+    neither                ok, 9 accepted, 6 rejected: Y_HO2 4.986669e-09, T 2499.999943; worst Y_O over its unit 1.085e+00
+    first h 1e-12 s        ok, 119 accepted, 172 rejected: Y_HO2 4.986682e-09, T 2500.000000; worst Y_O over its unit 5.434e-02

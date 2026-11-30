@@ -1,0 +1,125 @@
+route R at rtol 1.0e-07, atol 1.0e-13 (--tighten 10; reported only)
+R0': RODAS3's observed local order on y' = -y^3
+  h 0.1000: |z_new - exact| 1.301562e-05, |K_4| 5.844746e-05
+  h 0.0500: |z_new - exact| 1.140310e-06, |K_4| 1.074999e-05
+  h 0.0250: |z_new - exact| 8.616021e-08, |K_4| 1.622791e-06
+  h 0.0125: |z_new - exact| 5.955082e-09, |K_4| 2.226433e-07
+  R0' z_new's local order, h 0.0500 to 0.0250 (3.7 to 4.3)                             3.726e+00 (limit 4.3e+00)  ok
+  R0' K_4's order, h 0.0500 to 0.0250 (2.7 to 3.3)                                     2.728e+00 (limit 3.3e+00)  ok
+  R0' z_new's local order, h 0.0250 to 0.0125 (3.7 to 4.3)                             3.855e+00 (limit 4.3e+00)  ok
+  R0' K_4's order, h 0.0250 to 0.0125 (2.7 to 3.3)                                     2.866e+00 (limit 3.3e+00)  ok
+/dev/shm/n29_chem/src/tools/mechanisms/h2o2_highT.yaml, R6: the duct
+  fallback level 0: 0 CVODES updates, 0.000 thread-s in CVODES; react() wall 0.010 s
+    route R (CHEM_INTEGRATOR.md): 32 updates, 1504 sub-steps, 0 rejected; 0 refused to CVODES
+  on: route R 32 (1504 sub-steps, 0 rejected), CVODES 0, skipped 32; off: CVODES 32, skipped 32
+  R6 the counts (1 = differ)                                                           0.000e+00 (limit 0.0e+00)  ok
+  R6 on against off: largest partial density gap / rho                                 5.600e-11 (limit 1.0e-04)  ok
+/dev/shm/n29_chem/src/tools/mechanisms/h2o2_highT.yaml, R1 to R3: sampled states
+  fresh (ignition delay): 336 samples, 308 integrated by route R, 28 refused, 0 reference failures; sub-steps accepted 4669, rejected 1473, attempts per update median 1, largest 387
+    refused by sub-step cap: 28
+  reported: working CVODES internal steps per update, median 3, largest 722
+  reported: route R's error over the bar's unit, median T 1.624e-10, Y 8.036e-08; worst at f_H 0.99 T0 1300.0 rho 5.000e-01 dt 1e-05 (dT -1.768e-07 K; Y_H2O ref 2.517e-06, start 0.000e+00, dY -5.263e-10; 366 attempts)
+  reported: working CVODES (1e-6, 1e-12) by the same measures: T 1.252e-03, Y 8.223e+01 (units of rtol T; rtol |Y| + atol); elements 5.551e-16, energy 1.424e-09
+  R1 fresh (ignition delay): largest |dT| / (rtol T_ref)                               1.478e-03 (limit 1.0e+02)  ok
+  R1 fresh (ignition delay): largest |dY_k| / (rtol |Y_k,ref| + atol)                  1.496e+02 (limit 1.0e+02)  FAIL
+  R2 fresh (ignition delay): largest element mass-fraction change                      1.110e-16 (limit 1.0e-14)  ok
+  R2 fresh (ignition delay): largest |u_end - u_0| / (c_v T_0)                         9.260e-14 (limit 1.0e-12)  ok
+  R3 fresh (ignition delay): refused share                                             8.333e-02 (limit 1.0e-02)  FAIL
+  burnt (equilibrium): 252 samples, 246 integrated by route R, 6 refused, 0 reference failures; sub-steps accepted 1414, rejected 991, attempts per update median 1, largest 463
+    refused by sub-step cap: 6
+  reported: working CVODES internal steps per update, median 3, largest 5
+  reported: route R's error over the bar's unit, median T 0.000e+00, Y 7.580e-08; worst at f_H 0.7 T0 3400.0 rho 5.000e-01 dt 1e-06 (dT 3.262e-04 K; Y_O2 ref 1.596e-05, start 1.596e-05, dY -2.219e-11; 343 attempts)
+  reported: working CVODES (1e-6, 1e-12) by the same measures: T 4.862e-07, Y 6.225e-05 (units of rtol T; rtol |Y| + atol); elements 2.220e-16, energy 2.080e-15
+  R1 burnt (equilibrium): largest |dT| / (rtol T_ref)                                  9.594e-02 (limit 1.0e+02)  ok
+  R1 burnt (equilibrium): largest |dY_k| / (rtol |Y_k,ref| + atol)                     1.308e+00 (limit 1.0e+02)  ok
+  R2 burnt (equilibrium): largest element mass-fraction change                         3.331e-16 (limit 1.0e-14)  ok
+  R2 burnt (equilibrium): largest |u_end - u_0| / (c_v T_0)                            8.288e-14 (limit 1.0e-12)  ok
+  R3 burnt (equilibrium): refused share                                                2.381e-02 (limit 1.0e-02)  FAIL
+  between (half fresh, half burnt): 168 samples, 125 integrated by route R, 43 refused, 0 reference failures; sub-steps accepted 8801, rejected 1142, attempts per update median 18, largest 389
+    refused by sub-step cap: 43
+  reported: working CVODES internal steps per update, median 33, largest 572
+  reported: route R's error over the bar's unit, median T 2.292e-05, Y 1.990e-02; worst at f_H 0.99 T0 1000.0 rho 3.000e+00 dt 1e-05 (dT 1.444e-06 K; Y_HO2 ref 1.086e-08, start 9.247e-30, dY 3.653e-11; 160 attempts)
+  reported: working CVODES (1e-6, 1e-12) by the same measures: T 6.970e-03, Y 1.050e+01 (units of rtol T; rtol |Y| + atol); elements 9.992e-16, energy 5.182e-09
+  R1 between (half fresh, half burnt): largest |dT| / (rtol T_ref)                     5.182e-03 (limit 1.0e+02)  ok
+  R1 between (half fresh, half burnt): largest |dY_k| / (rtol |Y_k,ref| + atol)        3.614e+01 (limit 1.0e+02)  ok
+  R2 between (half fresh, half burnt): largest element mass-fraction change            2.220e-16 (limit 1.0e-14)  ok
+  R2 between (half fresh, half burnt): largest |u_end - u_0| / (c_v T_0)               8.475e-14 (limit 1.0e-12)  ok
+  R3 between (half fresh, half burnt): refused share                                   2.560e-01 (limit 1.0e-02)  FAIL
+h2o2.yaml, R6: the duct
+  fallback level 0: 0 CVODES updates, 0.000 thread-s in CVODES; react() wall 0.006 s
+    route R (CHEM_INTEGRATOR.md): 32 updates, 1504 sub-steps, 0 rejected; 0 refused to CVODES
+  on: route R 32 (1504 sub-steps, 0 rejected), CVODES 0, skipped 32; off: CVODES 32, skipped 32
+  R6 the counts (1 = differ)                                                           0.000e+00 (limit 0.0e+00)  ok
+  R6 on against off: largest partial density gap / rho                                 5.596e-11 (limit 1.0e-04)  ok
+h2o2.yaml, R1 to R3: sampled states
+  fresh (ignition delay): 336 samples, 307 integrated by route R, 29 refused, 0 reference failures; sub-steps accepted 4264, rejected 1462, attempts per update median 1, largest 377
+    refused by sub-step cap: 29
+  reported: working CVODES internal steps per update, median 3, largest 613
+  reported: route R's error over the bar's unit, median T 1.624e-10, Y 6.094e-08; worst at f_H 0.99 T0 1300.0 rho 5.000e-01 dt 1e-05 (dT -1.676e-07 K; Y_H2O ref 2.075e-06, start 0.000e+00, dY -4.893e-10; 359 attempts)
+  reported: working CVODES (1e-6, 1e-12) by the same measures: T 5.909e-04, Y 8.224e+01 (units of rtol T; rtol |Y| + atol); elements 4.441e-16, energy 2.612e-09
+  R1 fresh (ignition delay): largest |dT| / (rtol T_ref)                               2.621e-03 (limit 1.0e+02)  ok
+  R1 fresh (ignition delay): largest |dY_k| / (rtol |Y_k,ref| + atol)                  1.591e+02 (limit 1.0e+02)  FAIL
+  R2 fresh (ignition delay): largest element mass-fraction change                      1.110e-16 (limit 1.0e-14)  ok
+  R2 fresh (ignition delay): largest |u_end - u_0| / (c_v T_0)                         9.867e-14 (limit 1.0e-12)  ok
+  R3 fresh (ignition delay): refused share                                             8.631e-02 (limit 1.0e-02)  FAIL
+  burnt (equilibrium): 252 samples, 243 integrated by route R, 9 refused, 0 reference failures; sub-steps accepted 740, rejected 637, attempts per update median 1, largest 418
+    refused by sub-step cap: 9
+  reported: working CVODES internal steps per update, median 3, largest 5
+  reported: route R's error over the bar's unit, median T 0.000e+00, Y 4.466e-08; worst at f_H 0.7 T0 3400.0 rho 5.000e-01 dt 1e-06 (dT 2.767e-04 K; Y_O2 ref 1.624e-05, start 1.624e-05, dY -1.842e-11; 281 attempts)
+  reported: working CVODES (1e-6, 1e-12) by the same measures: T 5.040e-07, Y 5.987e-05 (units of rtol T; rtol |Y| + atol); elements 2.220e-16, energy 2.013e-15
+  R1 burnt (equilibrium): largest |dT| / (rtol T_ref)                                  8.137e-02 (limit 1.0e+02)  ok
+  R1 burnt (equilibrium): largest |dY_k| / (rtol |Y_k,ref| + atol)                     1.068e+00 (limit 1.0e+02)  ok
+  R2 burnt (equilibrium): largest element mass-fraction change                         2.220e-16 (limit 1.0e-14)  ok
+  R2 burnt (equilibrium): largest |u_end - u_0| / (c_v T_0)                            9.215e-14 (limit 1.0e-12)  ok
+  R3 burnt (equilibrium): refused share                                                3.571e-02 (limit 1.0e-02)  FAIL
+  between (half fresh, half burnt): 168 samples, 125 integrated by route R, 43 refused, 0 reference failures; sub-steps accepted 8814, rejected 1132, attempts per update median 18, largest 401
+    refused by sub-step cap: 43
+  reported: working CVODES internal steps per update, median 33, largest 726
+  reported: route R's error over the bar's unit, median T 2.175e-05, Y 2.327e-02; worst at f_H 0.99 T0 1000.0 rho 3.000e+00 dt 1e-05 (dT 2.630e-06 K; Y_HO2 ref 1.080e-08, start 9.308e-30, dY 2.787e-11; 157 attempts)
+  reported: working CVODES (1e-6, 1e-12) by the same measures: T 7.650e-03, Y 1.103e+01 (units of rtol T; rtol |Y| + atol); elements 1.332e-15, energy 6.717e-09
+  R1 between (half fresh, half burnt): largest |dT| / (rtol T_ref)                     6.717e-03 (limit 1.0e+02)  ok
+  R1 between (half fresh, half burnt): largest |dY_k| / (rtol |Y_k,ref| + atol)        2.757e+01 (limit 1.0e+02)  ok
+  R2 between (half fresh, half burnt): largest element mass-fraction change            2.220e-16 (limit 1.0e-14)  ok
+  R2 between (half fresh, half burnt): largest |u_end - u_0| / (c_v T_0)               9.854e-14 (limit 1.0e-12)  ok
+  R3 between (half fresh, half burnt): refused share                                   2.560e-01 (limit 1.0e-02)  FAIL
+/dev/shm/n29_chem/src/tools/mechanisms/h2o2_highT.yaml, R4: the replay on dumped states
+  off the curve in s (below the blended start): 190 samples, 190 integrated by route R, 0 refused, 0 reference failures; sub-steps accepted 16858, rejected 466, attempts per update median 72, largest 376
+  reported: working CVODES internal steps per update, median 58, largest 138
+  reported: route R's error over the bar's unit, median T 1.726e-06, Y 1.133e-01; worst at dump reason off the curve in s (below the blended start) T0 286.5 rho 2.517e+00 dt 1e-06 (dT -1.539e-08 K; Y_HO2 ref 2.528e-04, start 2.539e-04, dY 1.561e-09; 242 attempts)
+  reported: working CVODES (1e-6, 1e-12) by the same measures: T 3.219e-03, Y 5.123e+01 (units of rtol T; rtol |Y| + atol); elements 1.665e-15, energy 1.107e-11
+  R1 off the curve in s (below the blended start): largest |dT| / (rtol T_ref)         2.651e-04 (limit 1.0e+02)  ok
+  R1 off the curve in s (below the blended start): largest |dY_k| / (rtol |Y_k,ref| + atol) 6.152e+00 (limit 1.0e+02)  ok
+  R2 off the curve in s (below the blended start): largest element mass-fraction change 2.220e-16 (limit 1.0e-14)  ok
+  R2 off the curve in s (below the blended start): largest |u_end - u_0| / (c_v T_0)   9.798e-14 (limit 1.0e-12)  ok
+  R3 off the curve in s (below the blended start): refused share                       0.000e+00 (limit 1.0e-02)  ok
+  dY above dY_max: 212 samples, 9 integrated by route R, 203 refused, 0 reference failures; sub-steps accepted 1997, rejected 69, attempts per update median 218, largest 391
+    refused by sub-step cap: 203
+  reported: working CVODES internal steps per update, median 270, largest 388
+  reported: route R's error over the bar's unit, median T 9.605e-06, Y 2.168e-01; worst at dump reason dY above dY_max T0 747.2 rho 1.100e+00 dt 4e-07 (dT 1.754e-09 K; Y_OH ref 3.415e-07, start 2.838e-05, dY 1.184e-12; 391 attempts)
+  reported: working CVODES (1e-6, 1e-12) by the same measures: T 5.809e-04, Y 7.423e+00 (units of rtol T; rtol |Y| + atol); elements 6.661e-16, energy 7.447e-13
+  R1 dY above dY_max: largest |dT| / (rtol T_ref)                                      4.028e-05 (limit 1.0e+02)  ok
+  R1 dY above dY_max: largest |dY_k| / (rtol |Y_k,ref| + atol)                         8.827e-01 (limit 1.0e+02)  ok
+  R2 dY above dY_max: largest element mass-fraction change                             1.110e-16 (limit 1.0e-14)  ok
+  R2 dY above dY_max: largest |u_end - u_0| / (c_v T_0)                                6.314e-15 (limit 1.0e-12)  ok
+  R3 dY above dY_max: refused share                                                    9.575e-01 (limit 1.0e-02)  FAIL
+  f_H above the axis (O present): 3801 samples, 2802 integrated by route R, 999 refused, 0 reference failures; sub-steps accepted 475145, rejected 41135, attempts per update median 153, largest 500
+    refused by sub-step cap: 999
+  reported: working CVODES internal steps per update, median 75, largest 365
+  reported: route R's error over the bar's unit, median T 5.004e-06, Y 1.003e-01; worst at dump reason f_H above the axis (O present) T0 2610.4 rho 2.233e-01 dt 1e-06 (dT 5.419e-03 K; Y_O ref 4.367e-05, start 4.515e-05, dY -4.760e-09; 463 attempts)
+  reported: working CVODES (1e-6, 1e-12) by the same measures: T 3.648e-01, Y 3.042e+01 (units of rtol T; rtol |Y| + atol); elements 1.221e-15, energy 1.149e-09
+  R1 f_H above the axis (O present): largest |dT| / (rtol T_ref)                       7.117e+00 (limit 1.0e+02)  ok
+  R1 f_H above the axis (O present): largest |dY_k| / (rtol |Y_k,ref| + atol)          1.066e+02 (limit 1.0e+02)  FAIL
+  R2 f_H above the axis (O present): largest element mass-fraction change              3.331e-16 (limit 1.0e-14)  ok
+  R2 f_H above the axis (O present): largest |u_end - u_0| / (c_v T_0)                 9.922e-14 (limit 1.0e-12)  ok
+  R3 f_H above the axis (O present): refused share                                     2.628e-01 (limit 1.0e-02)  FAIL
+  all dumped rows: 4203 samples, 3001 integrated by route R, 1202 refused, 0 reference failures; sub-steps accepted 494000, rejected 41670, attempts per update median 135, largest 500
+    refused by sub-step cap: 1202
+  reported: working CVODES internal steps per update, median 76, largest 388
+  reported: route R's error over the bar's unit, median T 4.281e-06, Y 1.010e-01; worst at dump reason f_H above the axis (O present) T0 2610.4 rho 2.233e-01 dt 1e-06 (dT 5.419e-03 K; Y_O ref 4.367e-05, start 4.515e-05, dY -4.760e-09; 463 attempts)
+  reported: working CVODES (1e-6, 1e-12) by the same measures: T 3.648e-01, Y 5.123e+01 (units of rtol T; rtol |Y| + atol); elements 1.665e-15, energy 1.149e-09
+  R1 all dumped rows: largest |dT| / (rtol T_ref)                                      7.117e+00 (limit 1.0e+02)  ok
+  R1 all dumped rows: largest |dY_k| / (rtol |Y_k,ref| + atol)                         1.066e+02 (limit 1.0e+02)  FAIL
+  R2 all dumped rows: largest element mass-fraction change                             3.331e-16 (limit 1.0e-14)  ok
+  R2 all dumped rows: largest |u_end - u_0| / (c_v T_0)                                9.922e-14 (limit 1.0e-12)  ok
+  R3 all dumped rows: refused share                                                    2.860e-01 (limit 1.0e-02)  FAIL
+13 failures

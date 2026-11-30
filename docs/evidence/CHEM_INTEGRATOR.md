@@ -148,3 +148,32 @@ What it says:
 The medians of R4 are over different rows (3,177 integrated in run 2, 3,727 in run 3), so they do not compare one to one. Worst R4 row: the rich class at 2,691 K, rho 0.21, dt 1e-6, Y_O 1.06e-4 off by 1.0e-7 after 443 attempts.
 
 **Not registered, reported only (23:48 CST):** whether RODAS3 can meet R1 by a tighter internal tolerance. The test's `--tighten 10` runs route R at rtol 1e-7, atol 1e-13 against the same bars, and the attempts and refusals are reported. It changes no default.
+
+### Run 4: `--tighten 10`, reported only (23:48 CST, f3210e9 built, test md5 2715dc4e; measured)
+
+Route R at rtol 1e-7, atol 1e-13, against the unchanged bars (rtol 1e-6, atol 1e-12):
+
+| | At the working tolerance (run 3) | Tightened 10 times (run 4) |
+|---|---|---|
+| R1 Y largest, fresh / between (h2o2_highT) | 1,050 / 620 | 150 / 36 |
+| R1 Y largest on H0's dump (median) | 958 (8.86) | 107 (0.10) |
+| R1 T largest on the dump | 61 | 7.1 |
+| H0's dumped rows refused by the cap | 476 (11.3%) | 1,202 (28.6%) |
+| Attempts per update on the dump, median | 110 | 135 |
+
+So the error falls about 9 to 17 times for 10 times the tolerance, and the cap refuses 2.5 times as many rows (derived from the rows above). An order-3 method cannot buy R1 within the cap.
+
+## 5. Where it stands (23:50 CST)
+
+- **Built and checked, off by default:** rodas3::integrate (adapters/chem_integrator.hpp), StiffIntegrator (adapters/chem_integrator.cpp), route R in ReactingFlow::react behind `CRUCIBLE_CHEM_STIFF=1` or setStiffRoute, tests/chem_integrator_tests.cpp. R5: the default path prints the same lines as main's (chemistry_skip 65 lines, chemistry_pair 109 lines; measured).
+- **Passes:** R0' (order 3 with an order-2 estimate, measured), R2 (elements within 4.4e-16, energy within 1.0e-13 c_v T on every sample and every dumped row), R6 (the route in a duct), R1 on equilibrium states (after A1) and on the dump's two in-band classes, R1's T bar everywhere.
+- **Fails, on record:** R0 (a bad problem), R1's Y bar on ignition and mixed states and on the rich class (worst 958 units, HO2 and O at 1e-6 to 1e-4; the CVODES route's own worst is 51), R3 (11.3% of H0's dumped rows and 2.4 to 22.6% of the samples refused by the 500-attempt cap).
+- **What the device needs and this is not yet:** our own rates, analytic Jacobian and NASA-7 energy as a rodas3 system (the CPU system is Cantera's, which allocates in its sparse Jacobian).
+- **A restart cannot turn route R on:** `CRUCIBLE_CHEM_STIFF` is a CRUCIBLE_* variable, so it is in a checkpoint's signature (the reason H0 could not set the routes either). H0 with route R needs a fresh run to t_L, a checkpoint written with the switch set, or a switch outside the signature, which is the lead's call.
+
+## 6. Next steps, in order
+
+1. **A scheme of higher stiff order:** RODAS4 (Hairer and Wanner, *Solving ODEs II*, section VI.4; 6 stages, order 4(3), stiffly accurate, stiff order conditions for index-1 problems), its coefficients typed from the published `rodas.f` source and not from memory, R0' at order 4, then R1 to R4 as registered. At rtol 1e-6 an order-4 method needs about (1e6)^(1/4) ≈ 32 steps per time scale where order 3 needs about 100 (derived, guessed constants).
+2. **Scale the linear system** (T against Y differ by 1e3 to 1e10): the element drift that A1 now projects is inferred to come from round-off in the unscaled LU. Measure the drift before projection first.
+3. **Our own rate and Jacobian system** for the device (route P's pattern: checked against Cantera's rates and ReactionSource::jacobian), so rodas3::integrate runs with no library at all.
+4. **H0 with route R**, once R1 and R3 pass on the dump, by a path the lead chooses (section 5's last bullet).
