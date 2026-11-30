@@ -1,0 +1,378 @@
+--- a/core/spray.cpp
++++ b/core/spray.cpp
+@@ -4,8 +4,11 @@
+ #include <algorithm>
+ #include <chrono>
+ #include <cmath>
++#include <cstdio>
++#include <cstdlib>
+ #include <fstream>
+ #include <limits>
++#include <mutex>
+ #include <numbers>
+ #include <sstream>
+ #include <stdexcept>
+@@ -34,6 +37,107 @@
+ // Abramzon and Sirignano's film correction F(B) = (1 + B)^0.7 ln(1 + B) / B.
+ double filmCorrection(double b) { return std::pow(1 + b, 0.7) * logRatio(b); }
+ }  // namespace
++
++// SPRAYPROBE (print-only probe, 29 November 2026; docs/evidence/SPRAY_SPEED.md): with SPRAYPROBE set (outside the
++// CRUCIBLE_* environment, so a checkpoint's signature holds), one line per base step: sub-steps by binding limit,
++// state, diameter and position, rates() calls and their wall by caller and inside, and the spray's phases. Changes
++// no value the spray computes.
++namespace probe {
++using Clock = std::chrono::steady_clock;
++const bool on = std::getenv("SPRAYPROBE") != nullptr;
++inline Clock::time_point now() { return on ? Clock::now() : Clock::time_point{}; }
++inline double since(Clock::time_point a) { return on ? std::chrono::duration<double>(Clock::now() - a).count() : 0; }
++inline double between(Clock::time_point a, Clock::time_point b) { return std::chrono::duration<double>(b - a).count(); }
++enum Bind { End, Drag, Mass, Thermal, Cell, Eddy, Retaken, Unmatched, nBind };
++constexpr int nHist = 10, nDia = 7, nZ = 5, nState = 3, nSite = 4, nInner = 4;
++struct Thread {
++  long sub[nState][nBind]{};  // sub-steps by stage 1's state (condensing, below saturation, boiling) and binding limit
++  long retakes{};
++  long hist[nHist]{};  // parcels by their sub-steps: 1, 2, 3-4, 5-8, ..., 257 and more
++  long diaSub[nDia]{}, diaParcels[nDia]{}, zSub[nZ]{}, zParcels[nZ]{};
++  long calls[nSite]{};  // rates() by caller: applyLoads, stage 1, stage 2 (retakes included), exchangeDt
++  double time[nSite]{};
++  double inner[nInner]{};  // inside rates(): Medium::transport, the two Medium::properties, the film integrals, the B_T solves
++  double move{};           // moveParcel, whole
++};
++std::mutex mutex;
++std::vector<Thread*> threads;
++Thread& local() {
++  thread_local Thread* t = nullptr;
++  if (!t) {
++    t = new Thread;
++    std::lock_guard<std::mutex> g(mutex);
++    threads.push_back(t);
++  }
++  return *t;
++}
++thread_local int site = 0;
++// Serial: afterStep's snapshot and locate, the moved list, gatherGas, applyLoads, the parcel loop, the merge, Flow::exchange,
++// release; and exchangeDt (the driver's call, outside the spray's own wall).
++double phase[8]{};
++double exchangeDt{};
++long moved{};
++std::vector<double> startD, startZ;
++Clock::time_point last{};
++int diaBin(double d) {
++  const double um = d * 1e6;
++  return um < 0.3 ? 0 : um < 1 ? 1 : um < 3 ? 2 : um < 10 ? 3 : um < 30 ? 4 : um < 100 ? 5 : 6;
++}
++int zBin(double z) {
++  const double mm = z * 1e3;
++  return mm < 2 ? 0 : mm < 7 ? 1 : mm < 20 ? 2 : mm < 50 ? 3 : 4;
++}
++int histBin(long n) {
++  int b = 0;
++  for (long top = 1; n > top && b < nHist - 1; top *= 2) ++b;
++  return b;
++}
++void report(double t, double dt, std::size_t parcels) {
++  Thread s;
++  for (auto* p : threads) {
++    for (int a = 0; a < nState; ++a)
++      for (int b = 0; b < nBind; ++b) s.sub[a][b] += p->sub[a][b];
++    s.retakes += p->retakes;
++    for (int b = 0; b < nHist; ++b) s.hist[b] += p->hist[b];
++    for (int b = 0; b < nDia; ++b) s.diaSub[b] += p->diaSub[b], s.diaParcels[b] += p->diaParcels[b];
++    for (int b = 0; b < nZ; ++b) s.zSub[b] += p->zSub[b], s.zParcels[b] += p->zParcels[b];
++    for (int b = 0; b < nSite; ++b) s.calls[b] += p->calls[b], s.time[b] += p->time[b];
++    for (int b = 0; b < nInner; ++b) s.inner[b] += p->inner[b];
++    s.move += p->move;
++    *p = Thread{};
++  }
++  const auto t1 = Clock::now();
++  const double cycle = last == Clock::time_point{} ? 0 : between(last, t1);
++  last = t1;
++  std::printf("SPRAYPROBE t %.9e dt %.4e cycle %.6f parcels %zu moved %ld retakes %ld", t, dt, cycle, parcels, moved, s.retakes);
++  for (int a = 0; a < nState; ++a) {
++    std::printf(" state%d", a);
++    for (int b = 0; b < nBind; ++b) std::printf(" %ld", s.sub[a][b]);
++  }
++  std::printf(" hist");
++  for (long v : s.hist) std::printf(" %ld", v);
++  std::printf(" diasub");
++  for (long v : s.diaSub) std::printf(" %ld", v);
++  std::printf(" diapar");
++  for (long v : s.diaParcels) std::printf(" %ld", v);
++  std::printf(" zsub");
++  for (long v : s.zSub) std::printf(" %ld", v);
++  std::printf(" zpar");
++  for (long v : s.zParcels) std::printf(" %ld", v);
++  std::printf(" calls");
++  for (long v : s.calls) std::printf(" %ld", v);
++  std::printf(" ctime");
++  for (double v : s.time) std::printf(" %.6f", v);
++  std::printf(" inner");
++  for (double v : s.inner) std::printf(" %.6f", v);
++  std::printf(" move %.6f phase", s.move);
++  for (double& v : phase) std::printf(" %.6f", v), v = 0;
++  std::printf(" exdt %.6f\n", exchangeDt);
++  std::fflush(stdout);
++  exchangeDt = 0;
++  moved = 0;
++}
++}  // namespace probe
+ 
+ // ---------------------------------------------------------------------------------------------------
+ // Liquid oxygen
+@@ -446,6 +550,8 @@
+   const auto& medium = flow_.medium();
+   const auto ns = medium.size();
+   if (gas.p > tableTop) throw std::runtime_error("Spray: gas above oxygen's critical pressure.");
++  probe::Thread* pt = probe::on ? &probe::local() : nullptr;
++  const auto probeStart = probe::now();
+   Rates out;
+   const auto liquid = liquid_.at(parcel.t);
+   const double tSat = liquid_.saturationTemperature(gas.p);
+@@ -479,9 +585,15 @@
+   const double tr = ts + (gas.t - ts) / 3;
+   for (std::size_t k = 0; k < ns; ++k) yr[k] = ys[k] + (gas.y[k] - ys[k]) / 3;
+   thread_local std::vector<double> scratch;
++  const auto probeA = probe::now();
+   const auto transport = medium.transport(tr, gas.p, yr, diffusion, scratch);
++  const auto probeB = probe::now();
+   const auto film = medium.properties(tr, yr);
+   const auto vapour = medium.properties(tr, unit_.data());
++  if (pt) {
++    pt->inner[0] += probe::between(probeA, probeB);
++    pt->inner[1] += probe::since(probeB);
++  }
+   const double cpg = film.cv + film.r, cpf = vapour.cv + vapour.r;
+   const double rhoFilm = gas.p / (film.r * tr);
+   // The 1/3 rule's properties set the convective groups and the drag; the film integrals replace its
+@@ -503,7 +615,9 @@
+     // Held at saturation: all the heat that arrives evaporates liquid.
+     bt = gas.t > ts ? cpf * (gas.t - ts) / liquid_.at(ts).latent : 0;
+     if (integrated) {
++      const auto probeF = probe::now();
+       const auto c = filmConductances(gas, ts, std::numeric_limits<double>::infinity(), std::log1p(bt), cpf, yr, nullptr);
++      if (pt) pt->inner[2] += probe::since(probeF);
+       lambda = c[0];
+       rhoD = c[1];
+     }
+@@ -560,7 +674,9 @@
+       }
+       return b;
+     };
++    const auto probeS = probe::now();
+     bt = solve(bm);
++    if (pt) pt->inner[3] += probe::since(probeS);
+     if (integrated) {
+       // The film's path takes B_T and its shape from the last pass, from the constant-phi shape. A fixed
+       // number of passes keeps the rates a smooth function of the drop and the gas.
+@@ -574,10 +690,16 @@
+         shape[n + i] = split + (1 - split) * gaussNode_[i];
+       }
+       for (int pass = 0; pass < filmPasses; ++pass) {
++        const auto probeF = probe::now();
+         const auto c = filmConductances(gas, ts, aM, std::log1p(bt), cpf, yr, shape.data());
++        const auto probeG = probe::now();
+         lambda = c[0];
+         rhoD = c[1];
+         bt = solve(bt);
++        if (pt) {
++          pt->inner[2] += probe::between(probeF, probeG);
++          pt->inner[3] += probe::since(probeG);
++        }
+       }
+     }
+     out.nusselt = 2 + (nu0 - 2) / filmCorrection(bt);
+@@ -597,6 +719,10 @@
+   // Drag: the momentum relaxation time tau = rho_l d^2 / (18 mu g(Re, B)), C_D = (24 / Re) g.
+   out.tau = liquid.density * sq(parcel.d) / (18 * mu * dragFactor(out.reynolds, bt));
+   out.dragCoefficient = 24 * dragFactor(out.reynolds, bt) / std::max(out.reynolds, 1e-300);
++  if (pt) {
++    ++pt->calls[probe::site];
++    pt->time[probe::site] += probe::since(probeStart);
++  }
+   return out;
+ }
+ 
+@@ -655,6 +781,7 @@
+     for (std::size_t n = begin; n < end; ++n) {
+       const auto i = moved_[n];
+       const auto& p = parcels_[i];
++      probe::site = 0;
+       const auto r = rates(p, seenBy(p), work_[static_cast<std::size_t>(worker)]);
+       slots_[i].drag = p.count * p.dropMass(liquid_.at(p.t).density) / r.tau;
+       slots_[i].conductance = p.count * r.conductance;
+@@ -761,6 +888,7 @@
+       if (m < minMass) { vaporise(); return; }
+     }
+     // Stage 1 and the sub-step's length.
++    probe::site = 1;
+     const auto r1 = rates(p, gas, work);
+     if (r1.clamped) ++slot.clamped;
+     if (newEddy) {
+@@ -776,6 +904,15 @@
+     if (speed > 0) step = std::min(step, 0.5 * cellSize_[static_cast<std::size_t>(cell)] / speed);
+     if (p.eddyTime > 0) step = std::min(step, p.eddyTime);  // the sub-step ends with the interaction
+     if (step >= remaining) step = remaining;
++    int probeBind = probe::Unmatched, probeRetaken = 0;
++    if (probe::on) {  // which limit set the step (the first that equals it, in the order above)
++      if (step == remaining) probeBind = probe::End;
++      else if (step == 0.25 * r1.tau) probeBind = probe::Drag;
++      else if (r1.mass > 0 && step == 0.25 * m / r1.mass) probeBind = probe::Mass;
++      else if (!r1.boiling && r1.stiffness > 0 && step == 0.25 * m * l1.cp / r1.stiffness) probeBind = probe::Thermal;
++      else if (speed > 0 && step == 0.5 * cellSize_[static_cast<std::size_t>(cell)] / speed) probeBind = probe::Cell;
++      else if (p.eddyTime > 0 && step == p.eddyTime) probeBind = probe::Eddy;
++    }
+     // Mass and enthalpy: Heun on s = m^(2/3) and h.
+     const double s0 = std::cbrt(m) * std::cbrt(m);
+     const double fs1 = -2.0 / 3 * r1.mass / std::cbrt(m);
+@@ -800,6 +937,7 @@
+       q.t = held ? p.t : h1 >= hSat ? tSat : liquid_.temperature(h1);
+       const double mq = s1 * std::sqrt(s1);
+       q.d = std::cbrt(6 * mq / (pi * liquid_.at(q.t).density));
++      probe::site = 2;
+       const auto r2 = rates(q, gas, work);
+       // Stage 2's own limits. The predictor can land where the exchange is far stiffer than at stage 1
+       // (a drop heated to just short of saturation, where the surface's vapour fraction climbs steeply
+@@ -811,6 +949,7 @@
+       if (!r2.boiling && r2.stiffness > 0) limit = std::min(limit, 0.25 * mq * liquid_.at(q.t).cp / r2.stiffness);
+       if (step > 2 * limit && retake < 30) {
+         step = limit;
++        ++probeRetaken;
+         continue;
+       }
+       const double fs2 = -2.0 / 3 * r2.mass / std::cbrt(mq);
+@@ -829,6 +968,21 @@
+       }
+       break;
+     }
++    if (probe::on) {
++      auto& pt = probe::local();
++      if (probeRetaken) probeBind = probe::Retaken;
++      pt.retakes += probeRetaken;
++      ++pt.sub[r1.clamped ? 0 : r1.boiling ? 2 : 1][probeBind];
++      // A parcel with very many sub-steps in one move: its state and limits (the stall past 21.19 ms).
++      if (slot.substeps == 1000 || slot.substeps == 10000 || slot.substeps % 100000 == 0)
++        std::printf("SPRAYSTALL parcel %zu substeps %ld bind %d retaken %d step %.6e remaining %.6e d %.6e T %.9f Tsat %.9f "
++                    "Tgas %.3f p %.1f yO2 %.6e m %.6e h %.9e hSat %.9e mdot %.6e heat %.6e stiffness %.6e conductance %.6e "
++                    "boiling %d clamped %d spalding %.6e transfer %.6e tau %.6e mass %.6e thermal %.6e eddy %.6e h1 %.9e t1 %.9f\n",
++                    index, slot.substeps, probeBind, probeRetaken, step, remaining, p.d, p.t, tSat, gas.t, gas.p, gas.y[oxygen_], m, h,
++                    hSat, r1.mass, r1.heat, r1.stiffness, r1.conductance, int(r1.boiling), int(r1.clamped), r1.spalding, r1.transfer,
++                    r1.tau, r1.mass > 0 ? 0.25 * m / r1.mass : -1.0, r1.stiffness > 0 ? 0.25 * m * l1.cp / r1.stiffness : -1.0, p.eddyTime,
++                    h1, t1);
++    }
+     remaining = step == remaining ? 0 : remaining - step;
+     // Velocity: exact relaxation toward the seen gas over the step at stage 1's drag; position exact.
+     // Frame: x radial in the parcel's start plane, y azimuthal, z axial; the seen gas has (u_r, u_t, u_z),
+@@ -1056,12 +1210,45 @@
+     work_.resize(static_cast<std::size_t>(flow_.threads()));
+     for (auto& w : work_) w.resize(4 * ns + 8);
+   }
++  auto probeT = probe::now();
+   gatherGas();
++  probe::phase[2] += probe::since(probeT);
+   slots_.resize(parcels_.size());
++  probeT = probe::now();
+   if (settings_.implicitCoupling && settings_.twoWay) applyLoads(dt);
++  probe::phase[3] += probe::since(probeT);
++  if (probe::on) {
++    probe::startD.resize(parcels_.size());
++    probe::startZ.resize(parcels_.size());
++    probe::moved += static_cast<long>(moved_.size());
++  }
++  probeT = probe::now();
+   flow_.pool().blocks(moved_.size(), 16, [&](std::size_t begin, std::size_t end, int worker) {
+-    for (std::size_t n = begin; n < end; ++n) moveParcel(moved_[n], dt, worker);
++    for (std::size_t n = begin; n < end; ++n) {
++      if (probe::on) {
++        probe::startD[moved_[n]] = parcels_[moved_[n]].d;
++        probe::startZ[moved_[n]] = parcels_[moved_[n]].z;
++        const auto a = probe::Clock::now();
++        moveParcel(moved_[n], dt, worker);
++        probe::local().move += probe::since(a);
++      } else {
++        moveParcel(moved_[n], dt, worker);
++      }
++    }
+   });
++  probe::phase[4] += probe::since(probeT);
++  probeT = probe::now();
++  if (probe::on) {
++    auto& pt = probe::local();
++    for (const auto i : moved_) {
++      const long n = slots_[i].substeps;
++      ++pt.hist[probe::histBin(n)];
++      pt.diaSub[probe::diaBin(probe::startD[i])] += n;
++      ++pt.diaParcels[probe::diaBin(probe::startD[i])];
++      pt.zSub[probe::zBin(probe::startZ[i])] += n;
++      ++pt.zParcels[probe::zBin(probe::startZ[i])];
++    }
++  }
+   for (auto& a : amounts_) std::fill(a.begin(), a.end(), 0.0);
+   std::vector<char> deposited(levels_.size(), 0);
+   std::vector<Parcel> kept;
+@@ -1112,9 +1299,12 @@
+     }
+   }
+   parcels_.swap(kept);
++  probe::phase[5] += probe::since(probeT);
++  probeT = probe::now();
+   if (settings_.twoWay)
+     for (std::size_t l = 0; l < levels_.size(); ++l)
+       if (!amr_ || deposited[l]) levels_[l]->exchange(amounts_[l]);
++  probe::phase[6] += probe::since(probeT);
+ }
+ 
+ void Spray::advance(double dt) {
+@@ -1140,6 +1330,7 @@
+   if (!(dt > 0)) return;
+   Timer timer{wall_};
+   const int top = amr_->top();
++  auto probeT = probe::now();
+   if (level == 0) {
+     snapshot_ = {parcels_, ledger_, pending_, injectorRandom_, nextId_};
+     snapshotStep_ = amr_->steps();
+@@ -1154,6 +1345,8 @@
+       if (p.cell < 0) throw std::runtime_error("Spray on AMR: a parcel is outside the domain.");
+     }
+   }
++  probe::phase[0] += probe::since(probeT);
++  probeT = probe::now();
+   if (level > top || calls_.size() != static_cast<std::size_t>(top) + 1)
+     throw std::logic_error("Spray on AMR: a level stepped outside its base step.");
+   const int width = 1 << (top - level);
+@@ -1165,12 +1358,16 @@
+     if (p.phase != end - width) throw std::logic_error("Spray on AMR: a parcel to move is not at the step's start phase.");
+     moved_.push_back(i);
+   }
++  probe::phase[1] += probe::since(probeT);
+   if (!moved_.empty()) move(dt, end);
+   if (level == 0) {
++    probeT = probe::now();
+     const double t1 = flow_.time();
+     const auto before = parcels_.size();
+     release(t1 - dt, t1);
+     for (std::size_t i = before; i < parcels_.size(); ++i) parcels_[i].phase = 1 << top;
++    probe::phase[7] += probe::since(probeT);
++    if (probe::on && top == 0) probe::report(t1, dt, parcels_.size());
+   }
+   if (level == top && end == 1 << top) ledger_.wallThrust = (ledger_.wallImpulse - baseImpulse_) / baseDt_;
+ }
+@@ -1195,6 +1392,10 @@
+ 
+ double Spray::exchangeDt(double fraction) const {
+   if (parcels_.empty()) return std::numeric_limits<double>::infinity();
++  struct ProbeSpan {
++    probe::Clock::time_point a{probe::now()};
++    ~ProbeSpan() { probe::exchangeDt += probe::since(a); }
++  } probeSpan;
+   const auto& medium = flow_.medium();
+   const auto ns = medium.size();
+   const std::size_t n = parcels_.size(), threads = static_cast<std::size_t>(flow_.threads());
+@@ -1225,6 +1426,7 @@
+       gas.uz += p.eddyZ;
+       gas.ur += p.eddyR;
+       gas.ut = p.eddyT;
++      probe::site = 3;
+       const auto r = rates(p, gas, w);
+       conductance[i] = p.count * r.conductance;
+       vapour[i] = p.count * r.mass;
