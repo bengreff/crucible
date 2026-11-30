@@ -320,6 +320,30 @@ sub-step with the Zeno fix exactly):
 - **Void, not pass,** if no run differs between the two methods (the branch did not run). Reported: the sub-steps by each
   method per gas, and the runs that differ.
 
+### 7.3 F7 on the implicit heating: VOID, so FAILS as registered (measured 23:11, `implicit_F7_v2.txt`)
+
+- All 10 runs are bit for bit the old sub-steps. The drops of 0.15 to 0.3 um vaporise within the first base step and the
+  0.5 and 1 um drops within 2 and 7, the same step in both methods. The sub-steps are the same too: 1,745 and 1,978.
+- **Why** (derived from the code, consistent with these counts): the gate asks for x >= 8, a step of at least 32 thermal
+  limits. Once the thermal limit is lifted, the next limit is the mass limit, a quarter of m / mdot. At the wet bulb the
+  two stand in the ratio stiffness / (c_l mdot), which is L / (c_l dT) from the conductance alone (about 1.5 at
+  L 2e5 J/kg, c_l 1,700 J/(kg K), dT 80 K), plus the evaporation's own slope. So the step stops at a few thermal limits,
+  well short of 32, and the implicit end state never runs.
+- Not landed. A gate of x >= 1 (7.4) is the one change that lets it run; it is registered next, on its own.
+
+### 7.4 The implicit heating with the gate at x >= 1 (pre-registered: written and committed before it is built or run)
+
+- **The change:** 7's design with one number changed. The implicit end state is taken from x = lambda step >= 1
+  (a step of at least 4 thermal limits), not 8; the gap condition (0.05 K (1 + x)) is unchanged. At x = 1 the old way
+  takes 4 sub-steps (8 rates() calls) against the solve's typical 1 to 6 calls (guessed).
+- **Checks** (bands unchanged):
+  - F7 must now be non-void and pass its bands.
+  - F6, F3, F4 and F5 pass; the other spray check lines are as 7 states.
+  - On the old base (main 08d6f32 plus the Zeno fix, which still reads i10s's version-1 checkpoint): tier 1 from
+    21.18 ms to 21.50 ms against t1_B (2.2's run), with 3.1's bands. At each of the 32 rows the liquid mass within 2%,
+    and mdot, F_vac, p0 and c* within 0.5%. No throw, and budget (b) under 1e-11.
+  - Reported: the probe's counts over 12 base steps from 21.18 ms.
+
 ## 8. Threading the parcel loop: already parallel (read from the code; shares measured in section 1)
 
 - The parcel loop (`Spray::move`, every `moveParcel`), `applyLoads`' rates() and `exchangeDt`'s rates() all run on the

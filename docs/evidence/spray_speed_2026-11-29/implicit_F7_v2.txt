@@ -1,0 +1,34 @@
+Sun Nov 29 23:11:10 CST 2026
+ 23:11:10 up 17 min,  1 user,  load average: 4.40, 4.57, 3.02
+ae44a3921cd8bafed6aa6e7594b0dbdb  core/spray.cpp
+ccd719107bd6a90e201b638700d78213  core/spray.hpp
+d2c7dcd880895a679b4d0776c6f1289e  tests/spray_tests.cpp
+E2 built 23:11:17, warnings 0
+spray tests E2 exit 1 23:11:50
+F7. The implicit end state at the wet bulb (stiff, near equilibrium)
+  F3's O2/H2 at 183.9 K, d 0.15 um, wet bulb 100.486318 K: vaporised in step 0 and 0 (20: not), mass difference 0.000e+00, T difference 0.000e+00 K, identical
+  F3's O2/H2 at 183.9 K, d 0.20 um, wet bulb 100.486318 K: vaporised in step 0 and 0 (20: not), mass difference 0.000e+00, T difference 0.000e+00 K, identical
+  F3's O2/H2 at 183.9 K, d 0.30 um, wet bulb 100.486318 K: vaporised in step 0 and 0 (20: not), mass difference 0.000e+00, T difference 0.000e+00 K, identical
+  F3's O2/H2 at 183.9 K, d 0.50 um, wet bulb 100.486318 K: vaporised in step 1 and 1 (20: not), mass difference 0.000e+00, T difference 0.000e+00 K, identical
+  F3's O2/H2 at 183.9 K, d 1.00 um, wet bulb 100.486318 K: vaporised in step 6 and 6 (20: not), mass difference 0.000e+00, T difference 0.000e+00 K, identical
+  F3's O2/H2 at 183.9 K: sub-steps over its 5 drops, at the thermal limit 1745, implicit 1745
+  F5's O2/H2 at 172.4 K, d 0.15 um, wet bulb 103.433766 K: vaporised in step 0 and 0 (20: not), mass difference 0.000e+00, T difference 0.000e+00 K, identical
+  F5's O2/H2 at 172.4 K, d 0.20 um, wet bulb 103.433766 K: vaporised in step 0 and 0 (20: not), mass difference 0.000e+00, T difference 0.000e+00 K, identical
+  F5's O2/H2 at 172.4 K, d 0.30 um, wet bulb 103.433766 K: vaporised in step 0 and 0 (20: not), mass difference 0.000e+00, T difference 0.000e+00 K, identical
+  F5's O2/H2 at 172.4 K, d 0.50 um, wet bulb 103.433766 K: vaporised in step 1 and 1 (20: not), mass difference 0.000e+00, T difference 0.000e+00 K, identical
+  F5's O2/H2 at 172.4 K, d 1.00 um, wet bulb 103.433766 K: vaporised in step 7 and 7 (20: not), mass difference 0.000e+00, T difference 0.000e+00 K, identical
+  F5's O2/H2 at 172.4 K: sub-steps over its 5 drops, at the thermal limit 1978, implicit 1978
+  10 runs: 0 threw, 0 vaporised more than one step apart, 0 differ from the old sub-steps
+  (F7) VOID: no run differs, so the implicit end state did not run
+  (F7) no throw; vaporised in the same or an adjacent step; not void (runs apart) 0.000e+00 (limit 0e+00)  FAIL
+  (F7) liquid mass against the sub-steps, relative to the initial                0.000e+00 (limit 1e-02)  PASS
+  (b) |h_medium - h_NIST| on the engine's zero [J/kg]                            1.245e+03 (limit 1e+03)  FAIL
+  (b) KH-RT: liquid mass through every child and RT event                        1.044e-12 (limit 1e-13)  FAIL
+  (F7) no throw; vaporised in the same or an adjacent step; not void (runs apart) 0.000e+00 (limit 0e+00)  FAIL
+FAIL: 3 failure(s)
+E1 against E2, check lines: 1 removed, 5 added
+69a6da2e74cfb8a299ef8bcf4445b8b0  core/spray.cpp
+08a22706af840bedf51637372af1a13c  core/spray.hpp
+Bv2 built 23:12:10, warnings 0
+ecc9b916d7500013dcb283a0959d26cb  /home/greff/crucible_n29_spray/bin/t1_B
+5678f5360e3767f74cc8e808e86cf8b3  /dev/shm/n29_spray/bin/t1_Bv2
