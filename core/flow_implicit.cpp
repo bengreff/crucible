@@ -482,7 +482,7 @@ double Flow::implicitStep(double dt,const ImplicitControl& control) {
                 if(transported) {
                     if(control.turbulenceTimeError==TurbulenceTimeError::Cell)
                         turbulenceError=std::sqrt(turbulenceSum/(2.0*static_cast<double>(transported)));
-                    else for(int k=0;k<2;++k) {
+                    else for(std::size_t k=0;k<2;++k) {
                         const double d=std::sqrt(rms2[k]/total);
                         turbulenceError=std::max(turbulenceError,turbulenceScale[k]>0?d/turbulenceScale[k]:d);
                     }

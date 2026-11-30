@@ -1590,8 +1590,8 @@ int main(int argc, char** argv) {
                     setup.implicit.pseudoCflMax > 0 ? strf("up to %.3g", setup.implicit.pseudoCflMax).c_str() : "off",
                     setup.implicit.predictorOrder,
                     setup.implicit.smoother == Flow::Smoother::LuSgs      ? "LU-SGS"
-                    : setup.implicit.smoother == Flow::Smoother::RedBlack ? strf("red-black, %d sweeps", setup.implicit.smootherSweeps).c_str()
-                                                                         : strf("Jacobi, %d sweeps", setup.implicit.smootherSweeps).c_str());
+                    : setup.implicit.smoother == Flow::Smoother::RedBlack ? strf("red-black, %.0f sweeps", setup.implicit.smootherSweeps).c_str()
+                                                                         : strf("Jacobi, %.0f sweeps", setup.implicit.smootherSweeps).c_str());
       }
     } else {
       setup.end = setup.lead + 85e-3;
