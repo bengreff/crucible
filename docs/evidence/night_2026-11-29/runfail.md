@@ -154,3 +154,13 @@ way), R1 (`runs/r1`, `done` reads exit 0), the other checks (`log/ct.done`).
    column's rho k, for the shared ledger (docs/LEDGER.md, section 7, "Next (L4c)"), with a core test.
 3. The moving-window settle judge the lead also listed is already built (tier1_run_definition.md, "Built on 24
    October"; R4 (d) to (g) in tier 1's selftest, 0 failed on the fixed build).
+
+## Commits (after the rebase onto main at 694e1ea, 22:30 CST)
+
+The text above and the tests' headers name the pre-registration commits by their SHAs before the rebase. The same
+commits on the rebased line:
+- 84a69e9 is now eecf1af (the i10s diagnosis; F4's text survives as `runfail/f4_spray_tests.patch`, since the spray
+  worker's own fix and check landed in `tests/spray_tests.cpp` first and that file is theirs);
+- 2e49f4e is now 62ad399 (the explicit failure's mechanism, check 5 and R1 registered);
+- 224f083 is the fix; 9596945 is R1 and the other checks.
+If main moves again before the fast-forward these change once more; the commit subjects identify them.
