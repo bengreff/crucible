@@ -9,6 +9,7 @@
 
 #include "adapters/reacting_flow.hpp"
 #include "core/equilibrium_table.hpp"
+#include "core/evaluation.hpp"
 #include "core/ledger.hpp"
 #include "tests/c1_eqtt.hpp"
 
@@ -103,6 +104,37 @@ int main(int argc, char** argv) {
     check("vacuum thrust at the exit, elements against booked", std::fabs(l.thrust / mean.outletMomentumFlux - 1));
     check("total energy flow, elements less booked outlet, over the available", std::fabs(efflux - mean.outletEnergyFlow) / available);
     check("residual over the available power, with the turbulent line", std::fabs(l.residual / available));
+  }
+  // E3 (docs/evidence/EVALUATION.md, registered before this was written): with no liquid, the evaluation over the
+  // last millisecond, one record at the run's end, is ofChamber's: every line within 1e-12 of the available power,
+  // and the mass flow, the thrust and eta within 1e-12 relative.
+  {
+    evaluation::Record r;
+    r.totals = evaluation::gasTotals(now);
+    auto every = [](std::size_t) { return true; };
+    r.rings = evaluation::exitRings(flow, every, every, true);
+    r.thrust = mean.deviceThrust;
+    r.cstar = std::nan("");
+    evaluation::Setup setup;
+    setup.medium = &flow.medium();
+    setup.supplies = evaluation::gasSupplies(flow);
+    setup.chamberFlow = setup.inletFlow = mean.supplyMassFlow;
+    setup.label = "C1, E3";
+    const evaluation::Result e = evaluation::evaluate(evaluation::gasTotals(before), {r}, setup);
+    const ledger::Ledger a = e.ledger, b = ledger::evaluate(ledger::ofChamber(flow, mean, storage, true));
+    const double lines[] = {a.availablePower - b.availablePower, a.jetPower - b.jetPower, a.unmixed - b.unmixed, a.bound - b.bound,
+                            a.thermal - b.thermal, a.turbulent - b.turbulent, a.liquid - b.liquid, a.transverse - b.transverse,
+                            a.nonUniform - b.nonUniform, a.wallHeat - b.wallHeat, a.storage - b.storage,
+                            a.pressureCredit - b.pressureCredit, a.residual - b.residual};
+    double worst = 0;
+    for (double v : lines) worst = std::fmax(worst, std::fabs(v) / std::fabs(b.availablePower));
+    worst = std::fmax(worst, std::fabs(a.massFlow / b.massFlow - 1));
+    worst = std::fmax(worst, std::fabs(a.thrust / b.thrust - 1));
+    worst = std::fmax(worst, std::fabs(a.efficiency / b.efficiency - 1));
+    std::fputs(evaluation::report(e).c_str(), stdout);
+    const bool ok = worst <= 1e-12;  // NaN fails
+    std::printf("%s E3 %-64s %.4e (bar 1.0e-12)\n", ok ? "PASS" : "FAIL", "the evaluation against ofChamber, worst line or ratio", worst);
+    if (!ok) ++failures;
   }
   std::printf("%d failed\n", failures);
   return failures ? 1 : 0;
