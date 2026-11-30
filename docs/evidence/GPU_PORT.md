@@ -70,6 +70,16 @@ Written and committed on 29 November 2026 at about 22:08 CST.
 
 **The comparison and the bound**: as G1 (D(n), the time difference, n = 1, 10, 100, 100 free steps, both builds). Besides G1's sources, `log` now enters every cell's properties (CUDA's within 1 ulp, glibc's correctly rounded in nearly all cases): a 1-ulp change in a property moves a diffusive flux by about 1e-16 relative, again additive over the steps. **PASS if D(n) ≤ 1e-13 × n and the time difference ≤ 1e-13 × n at n = 1, 10 and 100**, for both builds.
 
+## Check G2c: the transport floor on a cold state (pre-registered before the device floor was built or run)
+
+Written and committed on 29 November 2026 at about 22:35 CST, after main's cc91307 changed `Medium::transport` to hold the fits' polynomials below `TransportFits::floor` (Cantera's lowest phase temperature, recorded by `thermo::transportFits`).
+
+**The case.** G2's case, with the first quarter of the columns (i < nz / 4) refilled at t = 0 with the supply's premixed H2/O2 at 150 K and the isentropic state's local pressure and velocity, so that those cells' transport properties are evaluated below the floor (the driver prints the floor and the coldest cell). 128x32, 100 free steps, both builds. G2 itself is rerun unchanged on the same build.
+
+**On the device**: `log(max(T, floor))` in `Medium::transport`'s polynomials, as main's.
+
+**The bound**: as G2. **PASS if D(n) ≤ 1e-13 × n and the time difference ≤ 1e-13 × n at n = 1, 10 and 100** for both builds, on G2 and on G2c.
+
 ## Check G3: SST-2003 on the device (pre-registered before its device code was written or run)
 
 Written and committed on 29 November 2026 at about 22:17 CST.
