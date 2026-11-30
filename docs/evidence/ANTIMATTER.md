@@ -242,3 +242,50 @@ The bands are computed in the order z_a = 0, L/4, L/2, 3L/4; a row whose band is
 **M1, a consistency of the case's physics (not of the prediction).** On each row's decay-off run, the fraction leaving backward (by the back face, plus by the side behind z = 0) within 4 standard errors of the loss-cone fraction, the standard error sqrt(q (1 - q) / N_pairs) / 2 with q twice the fraction (one member of each antithetic pair goes backward). A failure means the pions do not follow the adiabatic mirror, and is reported as such.
 
 **Expected, derived roughly before the run (not a bar).** With decay off, a pion that leaves forward carries about 0.97 of its |p| axially (section 7), and one that passes the mirror leaves backward almost fully axial in the weak field behind the coils, so eta_n is about 0.97 (1 - f) - 0.98 f with f the loss-cone fraction. If B_max is about 13.2 T: f is about 0.35 at z_a = 0, giving eta_n about 0.29 with decay off and, less section 7's decay effect (0.04), about 0.25 with decay on. At z_a = L/4, f is about 0.22 and eta_n about 0.50 with decay on. These are guesses from the guiding-centre picture, written down so the run can disagree with them.
+
+## 12. Results of section 11: the mirror rows (measured on backhouse, 23:13 to 23:21 CST)
+
+Built from 3b85628 with 0 warnings (gcc 13 Release, RAM disk /dev/shm/n29_compare), run as `crucible_beamed_core mirror checks 0 0.25 0.5 0.75`, one thread, ssh attached throughout; output in antimatter/mirror_2026-11-29.txt. All values measured unless labelled. The paper still not opened.
+
+**The field.** The fitted coils' on-axis field peaks at 13.216 T at z = -0.634 m, behind the declared peak (11.994 T at z = 0); it is 11.75 T at the first loop (z = -1.2 m), 10.01 T at -1.5 m, 2.81 T at -3.0 m, 0.645 T at the back face (-5.0 m) and 0.152 T at -8.0 m. So the mirror behind z = 0 has a ratio of 13.216 / 11.994 = 1.102 (derived), set by the fit's free region.
+
+| Check | Measured | Bar | |
+|---|---|---|---|
+| T1 table against the direct sum, worst of 2,000 points, of B0 | 4.4e-4 | 1e-3 | PASS |
+| T2 eta_n, tabulated minus direct, z_a = L/2, the same 4,000 draws | -0.00000 (0.64975 in both) | 0.003 | PASS |
+| M1 z_a = 0: left backward, decay off, against the loss cone | 0.3479 against 0.3480 (0.0 SE) | 4 SE | PASS |
+| M1 z_a = L/4 | 0.2188 against 0.2176 (0.7 SE) | 4 SE | PASS |
+| M1 z_a = L/2 | 0.1320 against 0.1305 (1.0 SE) | 4 SE | PASS |
+| M1 z_a = 3L/4 | 0.0624 against 0.0603 (1.8 SE) | 4 SE | PASS |
+
+**The mirror rows** (fitted coils, back face at -5.0 m, all faces open, decay on, 40,000 pi+ at beta 0.81; +- one standard error as section 7), beside section 7's back-open rows (idealized field, back face at z = 0):
+
+| z_a | Section 7, back open | Mirror row eta_n | Band (LEDGER.md rule) | Left backward | Loss cone (decay off M1) |
+|---|---|---|---|---|---|
+| 0 (central mirror entry) | 0.197 +- 0.004 | **0.2648 +- 0.0043** | **[0.1721, 0.3555]** | 0.3487 | 0.3480 |
+| L/4 = 0.95 m | 0.511 +- 0.003 | **0.4959 +- 0.0037** | [0.4569, 0.5693] | 0.2188 | 0.2176 |
+| L/2 = 1.90 m | 0.659 +- 0.003 | **0.6483 +- 0.0031** | [0.6191, 0.7088] | 0.1322 | 0.1305 |
+| 3L/4 = 2.85 m | 0.769 +- 0.002 | **0.7613 +- 0.0022** | [0.7416, 0.8083] | 0.0628 | 0.0603 |
+
+The bands' entries (deviations of eta_n; the same draws in every run):
+
+| Source | z_a = 0 | L/4 | L/2 | 3L/4 |
+|---|---|---|---|---|
+| step (Omega dt 0.025, 0.1) | +0.00003, 0.00000 | -0.00003, -0.00013 | 0.00000, -0.00011 | +0.00002, -0.00016 |
+| pion count (2 SE) | -+0.00858 | -+0.00743 | -+0.00610 | -+0.00446 |
+| decay off | +0.02601 | +0.03947 | +0.04131 | +0.03594 |
+| back face -3.0, -8.0 m | +0.00774, +0.00639 | +0.00472, +0.00347 | +0.00267, +0.00166 | +0.00132, +0.00069 |
+| length 3.7, 3.9 m (z_a the same fraction of L) | +0.00495, -0.00556 | +0.00294, -0.00284 | +0.00124, -0.00189 | +0.00039, -0.00019 |
+| radius 1.4, 1.6 m (loops at R + 0.1) | -0.00765, +0.00296 | -0.00335, +0.00165 | -0.00202, +0.00051 | -0.00059, -0.00014 |
+| peak field 11.5, 12.5 T | -0.00058, -0.00050 | +0.00006, +0.00166 | -0.00181, -0.00041 | -0.00114, +0.00138 |
+| speed spread (synthetic) | +0.00360 | -0.00062 | -0.00304 | -0.00788 |
+| coils' start -0.6, -1.8 m | -0.07033, +0.03688 | -0.02463, +0.01552 | -0.01421, +0.00868 | -0.00530, +0.00345 |
+
+**What the numbers say, physically.**
+- At z_a = 0 the coils' own field behind the annihilation point turns part of the backward half around. In section 7 every backward pion left (0.50 by the back); here 0.349 leave, which is the loss cone of the 1.102 mirror to 0.0 standard errors (M1). The reflected pions leave forward and nearly axial, so eta_n rises from 0.197 to 0.265 (+0.068). The rough guess written before the run was 0.25.
+- Downstream (z_a = L/4 to 3L/4) a mirror was already there in section 7 (the idealized field's 12 T at z = 0). The coils' higher peak shrinks the loss cone a little (0.25 to 0.218 at L/4), but the pions that pass it now run on into the weak field behind the coils and leave nearly fully axial, so each counts more against the thrust than in section 7, where it was booked at z = 0 inside 12 T with part of its momentum still perpendicular. The two effects nearly cancel: eta_n is 0.015, 0.011 and 0.008 lower than section 7's rows.
+- The field's length, radius and strength move eta_n by less than 0.008 at every row. What moves it is the field behind the annihilation point: starting the coils at -0.6 m instead of -1.2 m lowers the mirror (back fraction 0.389) and eta_n by 0.070 at z_a = 0; starting them at -1.8 m raises it by 0.037. The brief does not give this, so it is a design input of the case, and it dominates the central mirror entry's band.
+- Both ends of the back face's bracket raise eta_n. At -3.0 m the backward escapes are booked in 2.8 T, still partly perpendicular. At -8.0 m more of the backward pions decay before they leave; the neutrino's share of their backward momentum is not charged efflux, so eta_n (charged only) rises while the thrust ratio (neutrinos in F) falls, 0.2614 to 0.2569 at z_a = 0 (measured; the mechanism is a reading of those two lines, not traced).
+- Decay costs 0.026 to 0.041 of eta_n, as in section 7 (0.040 at its central entry).
+
+These rows are registered and blind, like section 7's: nothing in them was chosen or changed after a value was seen, and the paper was not opened before they were committed.

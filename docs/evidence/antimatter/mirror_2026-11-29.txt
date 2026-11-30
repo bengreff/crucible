@@ -1,0 +1,127 @@
+Sun Nov 29 23:13:34 CST 2026
+Section 11, mirror rows: fitted coils (48 loops, R + 0.1 m, from z_c to L + 0.2 m), tabulated at 0.01 m;
+control volume -5.0 m <= z <= L, r <= R, all faces open; pi+ beta 0.81 isotropic at z_a, decay on
+On-axis B_z [T]:  z -8.00: 0.1520  z -5.00: 0.6446  z -3.00: 2.8093  z -1.50: 10.0121  z -1.20: 11.7524  z -0.50: 13.1434  z 0.00: 11.9944  z 1.90: 5.9995  z 3.80: 0.0191
+On-axis maximum 13.2160 T at z = -0.634 m
+PASS T1 table against the direct sum, worst of 2,000, of B0     4.403e-04 (bar 1.0e-03)
+T2 z_a = 0.50 L, tabulated, 4,000        eta_n 0.64975 +- 0.00962  thrust ratio 0.63564  eta 0.47914  axial fraction 0.69854  left by back 0.1308 exit 0.8692 side 0.0000 (behind z = 0: 0.0000)
+T2 z_a = 0.50 L, direct sum, 4,000       eta_n 0.64975 +- 0.00962  thrust ratio 0.63564  eta 0.47914  axial fraction 0.69854  left by back 0.1308 exit 0.8692 side 0.0000 (behind z = 0: 0.0000)
+PASS T2 eta_n, tabulated minus direct on the same draws             -0.00000 (bar 0.003)
+M z_a = 0.00 L                           eta_n 0.26476 +- 0.00429  thrust ratio 0.26137  eta 0.09526  axial fraction 0.29063  left by back 0.3487 exit 0.6513 side 0.0000 (behind z = 0: 0.0000)
+  loss-cone fraction 0.3480 (B(z_a) / B_max over [z_min, z_a], B_max 13.2160 T)
+  Omega dt 0.025                         eta_n 0.26479 +- 0.00429  thrust ratio 0.26140  eta 0.09528  axial fraction 0.29065  left by back 0.3486 exit 0.6514 side 0.0000 (behind z = 0: 0.0000)
+  Omega dt 0.1                           eta_n 0.26476 +- 0.00429  thrust ratio 0.26138  eta 0.09526  axial fraction 0.29063  left by back 0.3487 exit 0.6513 side 0.0000 (behind z = 0: 0.0000)
+  decay off                              eta_n 0.29077 +- 0.00466  thrust ratio 0.29077  eta 0.11009  axial fraction 0.29077  left by back 0.3479 exit 0.6521 side 0.0000 (behind z = 0: 0.0000)
+  back face -3.0 m                       eta_n 0.27250 +- 0.00423  thrust ratio 0.27778  eta 0.10642  axial fraction 0.29647  left by back 0.3487 exit 0.6513 side 0.0000 (behind z = 0: 0.0000)
+  back face -8.0 m                       eta_n 0.27115 +- 0.00425  thrust ratio 0.25688  eta 0.09280  axial fraction 0.30075  left by back 0.3487 exit 0.6513 side 0.0000 (behind z = 0: 0.0000)
+  length 3.7 m                           eta_n 0.26971 +- 0.00428  thrust ratio 0.26587  eta 0.09836  axial fraction 0.29585  left by back 0.3462 exit 0.6538 side 0.0000 (behind z = 0: 0.0000)
+  length 3.9 m                           eta_n 0.25920 +- 0.00430  thrust ratio 0.25626  eta 0.09177  axial fraction 0.28476  left by back 0.3517 exit 0.6483 side 0.0000 (behind z = 0: 0.0000)
+  radius 1.4 m (loops 1.5 m)             eta_n 0.25711 +- 0.00431  thrust ratio 0.25365  eta 0.08990  axial fraction 0.28213  left by back 0.3528 exit 0.6472 side 0.0000 (behind z = 0: 0.0000)
+  radius 1.6 m (loops 1.7 m)             eta_n 0.26771 +- 0.00428  thrust ratio 0.26419  eta 0.09726  axial fraction 0.29400  left by back 0.3476 exit 0.6524 side 0.0000 (behind z = 0: 0.0000)
+  peak field 11.5 T                      eta_n 0.26417 +- 0.00429  thrust ratio 0.26070  eta 0.09479  axial fraction 0.29021  left by back 0.3487 exit 0.6513 side 0.0000 (behind z = 0: 0.0000)
+  peak field 12.5 T                      eta_n 0.26425 +- 0.00429  thrust ratio 0.26102  eta 0.09501  axial fraction 0.29043  left by back 0.3486 exit 0.6514 side 0.0000 (behind z = 0: 0.0000)
+  speed spread                           eta_n 0.26836 +- 0.00461  thrust ratio 0.26235  eta 0.10005  axial fraction 0.29193  left by back 0.3468 exit 0.6532 side 0.0000 (behind z = 0: 0.0000)
+  coils from -0.6 m                      eta_n 0.19443 +- 0.00440  thrust ratio 0.19053  eta 0.05152  axial fraction 0.21306  left by back 0.3885 exit 0.6115 side 0.0000 (behind z = 0: 0.0000)
+  coils from -1.8 m                      eta_n 0.30164 +- 0.00422  thrust ratio 0.29818  eta 0.12264  axial fraction 0.33169  left by back 0.3281 exit 0.6719 side 0.0000 (behind z = 0: 0.0000)
+  Band of eta_n at z_a = 0.00 L (LEDGER.md section 5):
+    step (Omega dt 0.025, 0.1)           +0.00003 +0.00000
+    pion count (2 standard errors)       -0.00858 +0.00858
+    decay off                            +0.02601 +0.00000
+    back face -3.0, -8.0 m               +0.00774 +0.00639
+    length 3.7, 3.9 m                    +0.00495 -0.00556
+    radius 1.4, 1.6 m                    -0.00765 +0.00296
+    peak field 11.5, 12.5 T              -0.00058 -0.00050
+    synthetic speed spread (sd 0.08)     +0.00360 +0.00000
+    coils' start -0.6, -1.8 m            -0.07033 +0.03688
+  eta_n 0.2648, band [0.1721, 0.3555] (quadrature 0.0715 below, 0.0471 above)
+PASS M1 z_a = 0.00 L, decay off: left backward 0.3479 against the loss cone 0.3480 (0.0 standard errors of 0.0016; bar 4)
+
+M z_a = 0.25 L                           eta_n 0.49589 +- 0.00372  thrust ratio 0.48560  eta 0.30096  axial fraction 0.54162  left by back 0.2188 exit 0.7812 side 0.0000 (behind z = 0: 0.0000)
+  loss-cone fraction 0.2176 (B(z_a) / B_max over [z_min, z_a], B_max 13.2160 T)
+  Omega dt 0.025                         eta_n 0.49586 +- 0.00372  thrust ratio 0.48556  eta 0.30091  axial fraction 0.54159  left by back 0.2188 exit 0.7812 side 0.0000 (behind z = 0: 0.0000)
+  Omega dt 0.1                           eta_n 0.49576 +- 0.00372  thrust ratio 0.48550  eta 0.30084  axial fraction 0.54149  left by back 0.2188 exit 0.7812 side 0.0000 (behind z = 0: 0.0000)
+  decay off                              eta_n 0.53536 +- 0.00403  thrust ratio 0.53536  eta 0.34557  axial fraction 0.53536  left by back 0.2188 exit 0.7812 side 0.0000 (behind z = 0: 0.0000)
+  back face -3.0 m                       eta_n 0.50061 +- 0.00367  thrust ratio 0.49552  eta 0.31134  axial fraction 0.54418  left by back 0.2188 exit 0.7812 side 0.0000 (behind z = 0: 0.0000)
+  back face -8.0 m                       eta_n 0.49936 +- 0.00369  thrust ratio 0.48247  eta 0.29825  axial fraction 0.54850  left by back 0.2188 exit 0.7812 side 0.0000 (behind z = 0: 0.0000)
+  length 3.7 m                           eta_n 0.49883 +- 0.00371  thrust ratio 0.48829  eta 0.30377  axial fraction 0.54419  left by back 0.2175 exit 0.7824 side 0.0000 (behind z = 0: 0.0000)
+  length 3.9 m                           eta_n 0.49305 +- 0.00372  thrust ratio 0.48301  eta 0.29826  axial fraction 0.53916  left by back 0.2201 exit 0.7799 side 0.0000 (behind z = 0: 0.0000)
+  radius 1.4 m (loops 1.5 m)             eta_n 0.49254 +- 0.00373  thrust ratio 0.48229  eta 0.29728  axial fraction 0.53787  left by back 0.2206 exit 0.7794 side 0.0000 (behind z = 0: 0.0000)
+  radius 1.6 m (loops 1.7 m)             eta_n 0.49754 +- 0.00371  thrust ratio 0.48727  eta 0.30282  axial fraction 0.54346  left by back 0.2180 exit 0.7820 side 0.0000 (behind z = 0: 0.0000)
+  peak field 11.5 T                      eta_n 0.49595 +- 0.00371  thrust ratio 0.48564  eta 0.30101  axial fraction 0.54165  left by back 0.2187 exit 0.7813 side 0.0000 (behind z = 0: 0.0000)
+  peak field 12.5 T                      eta_n 0.49755 +- 0.00371  thrust ratio 0.48712  eta 0.30263  axial fraction 0.54349  left by back 0.2185 exit 0.7815 side 0.0000 (behind z = 0: 0.0000)
+  speed spread                           eta_n 0.49527 +- 0.00407  thrust ratio 0.48125  eta 0.30438  axial fraction 0.53669  left by back 0.2181 exit 0.7819 side 0.0000 (behind z = 0: 0.0000)
+  coils from -0.6 m                      eta_n 0.47126 +- 0.00380  thrust ratio 0.46104  eta 0.27407  axial fraction 0.51418  left by back 0.2328 exit 0.7672 side 0.0000 (behind z = 0: 0.0000)
+  coils from -1.8 m                      eta_n 0.51141 +- 0.00365  thrust ratio 0.50102  eta 0.31830  axial fraction 0.55905  left by back 0.2100 exit 0.7900 side 0.0000 (behind z = 0: 0.0000)
+  Band of eta_n at z_a = 0.25 L (LEDGER.md section 5):
+    step (Omega dt 0.025, 0.1)           -0.00003 -0.00013
+    pion count (2 standard errors)       -0.00743 +0.00743
+    decay off                            +0.03947 +0.00000
+    back face -3.0, -8.0 m               +0.00472 +0.00347
+    length 3.7, 3.9 m                    +0.00294 -0.00284
+    radius 1.4, 1.6 m                    -0.00335 +0.00165
+    peak field 11.5, 12.5 T              +0.00006 +0.00166
+    synthetic speed spread (sd 0.08)     -0.00062 +0.00000
+    coils' start -0.6, -1.8 m            -0.02463 +0.01552
+  eta_n 0.4959, band [0.4569, 0.5693] (quadrature 0.0261 below, 0.0435 above)
+PASS M1 z_a = 0.25 L, decay off: left backward 0.2188 against the loss cone 0.2176 (0.7 standard errors of 0.0018; bar 4)
+
+M z_a = 0.50 L                           eta_n 0.64827 +- 0.00305  thrust ratio 0.63280  eta 0.47572  axial fraction 0.69764  left by back 0.1322 exit 0.8678 side 0.0000 (behind z = 0: 0.0000)
+  loss-cone fraction 0.1305 (B(z_a) / B_max over [z_min, z_a], B_max 13.2160 T)
+  Omega dt 0.025                         eta_n 0.64827 +- 0.00305  thrust ratio 0.63279  eta 0.47571  axial fraction 0.69763  left by back 0.1322 exit 0.8678 side 0.0000 (behind z = 0: 0.0000)
+  Omega dt 0.1                           eta_n 0.64816 +- 0.00305  thrust ratio 0.63272  eta 0.47562  axial fraction 0.69752  left by back 0.1322 exit 0.8678 side 0.0000 (behind z = 0: 0.0000)
+  decay off                              eta_n 0.68958 +- 0.00327  thrust ratio 0.68958  eta 0.54027  axial fraction 0.68958  left by back 0.1320 exit 0.8680 side 0.0000 (behind z = 0: 0.0000)
+  back face -3.0 m                       eta_n 0.65093 +- 0.00301  thrust ratio 0.63874  eta 0.48298  axial fraction 0.69860  left by back 0.1322 exit 0.8678 side 0.0000 (behind z = 0: 0.0000)
+  back face -8.0 m                       eta_n 0.64993 +- 0.00303  thrust ratio 0.63081  eta 0.47359  axial fraction 0.70145  left by back 0.1322 exit 0.8678 side 0.0000 (behind z = 0: 0.0000)
+  length 3.7 m                           eta_n 0.64951 +- 0.00305  thrust ratio 0.63413  eta 0.47728  axial fraction 0.69810  left by back 0.1317 exit 0.8683 side 0.0000 (behind z = 0: 0.0000)
+  length 3.9 m                           eta_n 0.64638 +- 0.00305  thrust ratio 0.63094  eta 0.47351  axial fraction 0.69662  left by back 0.1329 exit 0.8671 side 0.0000 (behind z = 0: 0.0000)
+  radius 1.4 m (loops 1.5 m)             eta_n 0.64625 +- 0.00306  thrust ratio 0.63078  eta 0.47312  axial fraction 0.69544  left by back 0.1333 exit 0.8668 side 0.0000 (behind z = 0: 0.0000)
+  radius 1.6 m (loops 1.7 m)             eta_n 0.64878 +- 0.00304  thrust ratio 0.63331  eta 0.47639  axial fraction 0.69823  left by back 0.1319 exit 0.8681 side 0.0000 (behind z = 0: 0.0000)
+  peak field 11.5 T                      eta_n 0.64646 +- 0.00305  thrust ratio 0.63108  eta 0.47353  axial fraction 0.69648  left by back 0.1324 exit 0.8676 side 0.0000 (behind z = 0: 0.0000)
+  peak field 12.5 T                      eta_n 0.64786 +- 0.00305  thrust ratio 0.63251  eta 0.47536  axial fraction 0.69760  left by back 0.1323 exit 0.8677 side 0.0000 (behind z = 0: 0.0000)
+  speed spread                           eta_n 0.64523 +- 0.00342  thrust ratio 0.62524  eta 0.47486  axial fraction 0.69036  left by back 0.1306 exit 0.8693 side 0.0000 (behind z = 0: 0.0000)
+  coils from -0.6 m                      eta_n 0.63405 +- 0.00313  thrust ratio 0.61871  eta 0.45767  axial fraction 0.68214  left by back 0.1402 exit 0.8598 side 0.0000 (behind z = 0: 0.0000)
+  coils from -1.8 m                      eta_n 0.65695 +- 0.00300  thrust ratio 0.64152  eta 0.48702  axial fraction 0.70708  left by back 0.1272 exit 0.8728 side 0.0000 (behind z = 0: 0.0000)
+  Band of eta_n at z_a = 0.50 L (LEDGER.md section 5):
+    step (Omega dt 0.025, 0.1)           -0.00000 -0.00011
+    pion count (2 standard errors)       -0.00610 +0.00610
+    decay off                            +0.04131 +0.00000
+    back face -3.0, -8.0 m               +0.00267 +0.00166
+    length 3.7, 3.9 m                    +0.00124 -0.00189
+    radius 1.4, 1.6 m                    -0.00202 +0.00051
+    peak field 11.5, 12.5 T              -0.00181 -0.00041
+    synthetic speed spread (sd 0.08)     -0.00304 +0.00000
+    coils' start -0.6, -1.8 m            -0.01421 +0.00868
+  eta_n 0.6483, band [0.6191, 0.7088] (quadrature 0.0161 below, 0.0428 above)
+PASS M1 z_a = 0.50 L, decay off: left backward 0.1320 against the loss cone 0.1305 (1.0 standard errors of 0.0016; bar 4)
+
+M z_a = 0.75 L                           eta_n 0.76133 +- 0.00223  thrust ratio 0.74576  eta 0.62393  axial fraction 0.80048  left by back 0.0628 exit 0.9371 side 0.0002 (behind z = 0: 0.0000)
+  loss-cone fraction 0.0603 (B(z_a) / B_max over [z_min, z_a], B_max 13.2160 T)
+  Omega dt 0.025                         eta_n 0.76136 +- 0.00223  thrust ratio 0.74579  eta 0.62397  axial fraction 0.80051  left by back 0.0628 exit 0.9371 side 0.0002 (behind z = 0: 0.0000)
+  Omega dt 0.1                           eta_n 0.76117 +- 0.00223  thrust ratio 0.74562  eta 0.62373  axial fraction 0.80030  left by back 0.0628 exit 0.9370 side 0.0002 (behind z = 0: 0.0000)
+  decay off                              eta_n 0.79728 +- 0.00234  thrust ratio 0.79728  eta 0.69129  axial fraction 0.79728  left by back 0.0624 exit 0.9376 side 0.0000 (behind z = 0: 0.0000)
+  back face -3.0 m                       eta_n 0.76266 +- 0.00221  thrust ratio 0.74851  eta 0.62763  axial fraction 0.80101  left by back 0.0628 exit 0.9371 side 0.0002 (behind z = 0: 0.0000)
+  back face -8.0 m                       eta_n 0.76202 +- 0.00222  thrust ratio 0.74478  eta 0.62272  axial fraction 0.80216  left by back 0.0628 exit 0.9371 side 0.0002 (behind z = 0: 0.0000)
+  length 3.7 m                           eta_n 0.76172 +- 0.00223  thrust ratio 0.74618  eta 0.62441  axial fraction 0.80009  left by back 0.0626 exit 0.9372 side 0.0002 (behind z = 0: 0.0000)
+  length 3.9 m                           eta_n 0.76114 +- 0.00223  thrust ratio 0.74544  eta 0.62360  axial fraction 0.80100  left by back 0.0628 exit 0.9370 side 0.0001 (behind z = 0: 0.0000)
+  radius 1.4 m (loops 1.5 m)             eta_n 0.76074 +- 0.00224  thrust ratio 0.74518  eta 0.62312  axial fraction 0.79984  left by back 0.0633 exit 0.9363 side 0.0004 (behind z = 0: 0.0000)
+  radius 1.6 m (loops 1.7 m)             eta_n 0.76119 +- 0.00223  thrust ratio 0.74561  eta 0.62373  axial fraction 0.80038  left by back 0.0627 exit 0.9371 side 0.0002 (behind z = 0: 0.0000)
+  peak field 11.5 T                      eta_n 0.76019 +- 0.00223  thrust ratio 0.74463  eta 0.62237  axial fraction 0.79943  left by back 0.0629 exit 0.9368 side 0.0003 (behind z = 0: 0.0000)
+  peak field 12.5 T                      eta_n 0.76271 +- 0.00223  thrust ratio 0.74710  eta 0.62578  axial fraction 0.80180  left by back 0.0624 exit 0.9374 side 0.0001 (behind z = 0: 0.0000)
+  speed spread                           eta_n 0.75346 +- 0.00270  thrust ratio 0.73101  eta 0.61142  axial fraction 0.78971  left by back 0.0629 exit 0.9368 side 0.0003 (behind z = 0: 0.0000)
+  coils from -0.6 m                      eta_n 0.75604 +- 0.00228  thrust ratio 0.74041  eta 0.61648  axial fraction 0.79488  left by back 0.0660 exit 0.9337 side 0.0003 (behind z = 0: 0.0000)
+  coils from -1.8 m                      eta_n 0.76478 +- 0.00220  thrust ratio 0.74923  eta 0.62878  axial fraction 0.80424  left by back 0.0607 exit 0.9389 side 0.0003 (behind z = 0: 0.0000)
+  Band of eta_n at z_a = 0.75 L (LEDGER.md section 5):
+    step (Omega dt 0.025, 0.1)           +0.00002 -0.00016
+    pion count (2 standard errors)       -0.00446 +0.00446
+    decay off                            +0.03594 +0.00000
+    back face -3.0, -8.0 m               +0.00132 +0.00069
+    length 3.7, 3.9 m                    +0.00039 -0.00019
+    radius 1.4, 1.6 m                    -0.00059 -0.00014
+    peak field 11.5, 12.5 T              -0.00114 +0.00138
+    synthetic speed spread (sd 0.08)     -0.00788 +0.00000
+    coils' start -0.6, -1.8 m            -0.00530 +0.00345
+  eta_n 0.7613, band [0.7416, 0.8083] (quadrature 0.0106 below, 0.0364 above)
+PASS M1 z_a = 0.75 L, decay off: left backward 0.0624 against the loss cone 0.0603 (1.8 standard errors of 0.0012; bar 4)
+
+exit 0
+Sun Nov 29 23:20:54 CST 2026
