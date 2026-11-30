@@ -233,6 +233,17 @@ so below the floor the two now disagree. That matters only for films that reach 
   below 60 K, inferred). The failures stay the known ones (S0(b), KH-RT's mass, the AMR spray's dt). F3, F4 and F5 pass.
 - Tier 1's selftest: 0 failed.
 
+### 6.1 Results: PASS as registered (measured 22:59 to 23:04 CST, backhouse's RAM disk after the repair; `floor_checks_part1.txt`)
+
+E0 is the branch tip (the Zeno fix, the floor in filmTransport, F4, S1(c) from 50 K), built with 0 warnings. D0 is E0 with the
+Zeno fix's spray.cpp (md5 69a6da2e), so without the floor.
+- **S1(c) from 50 K:** D0 FAIL (2.9e-1), E0 PASS (6.9e-16), as predicted.
+- **No other check line changes.** The spray tests on D0 and E0 differ in S1(c) alone. Against the Zeno fix's 22:10 lines,
+  E0 differs only in S1(c)'s value (new draws) and the added F4 lines. spray_transfer and spray_amr print the same lines as
+  at 22:18.
+- F3, F4 and F5 pass. The only failures are the three known (S0(b), KH-RT's mass, the AMR spray's dt). Tier 1's selftest:
+  0 checks failed.
+
 ## 7. The cheaper sub-step, second design: an implicit end state (pre-registered: written and committed before it is built or run)
 
 Section 3's exponential form failed (3.2): it trusted stage 1's stiffness as the slope of the heating, and that estimate

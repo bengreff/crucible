@@ -1,0 +1,55 @@
+Sun Nov 29 22:59:08 CST 2026
+ 22:59:08 up 5 min,  1 user,  load average: 4.08, 1.27, 0.45
+c10997daa8a1e950b2ece29d18cec5ac  core/spray.cpp
+015323d6f176004b6a29d18811f4d4b3  tests/spray_tests.cpp
+69a6da2e74cfb8a299ef8bcf4445b8b0  /dev/shm/n29_spray/files/spray_D0.cpp
+E0 built 22:59:33, warnings 0
+51df339fb91209b396a475cf633a439a  build/crucible_rl10_tier1
+a30fd8fd29f9acb597e8b0c85f9ac877  build/crucible_spray_tests
+spray tests E0 exit 1 22:59:55
+  (b) |h_medium - h_NIST| on the engine's zero [J/kg]                            1.245e+03 (limit 1e+03)  FAIL
+  (c) the film's lean transport against Medium::transport (lambda, D_O2, R)      6.884e-16 (limit 1e-13)  PASS
+  (b) KH-RT: liquid mass through every child and RT event                        1.044e-12 (limit 1e-13)  FAIL
+  (F3) no throw; every drop vaporised or at least its start and above the floor (bad runs) 0.000e+00 (limit 0e+00)  PASS
+  (F3) the liquid energy budget, worst over the sweep                            7.014e-16 (limit 1e-12)  PASS
+  (F4) every advance returns within 30 s of wall (runs completed)                1.230e+02 (limit 1e+02)  PASS
+  (F4) no throw; every drop vaporised or at least its start and above the floor (bad runs) 0.000e+00 (limit 0e+00)  PASS
+  (F4) the liquid energy budget, worst over the sweep                            6.859e-16 (limit 1e-12)  PASS
+  (F4) the most sub-steps in a run                                               1.250e+02 (limit 1e+03)  PASS
+  (F5) no throw; at most 10,000 sub-steps; every drop vaporised or at least its start (bad runs) 0.000e+00 (limit 0e+00)  PASS
+  (F5) the liquid energy budget, worst over the sweep                            7.756e-16 (limit 1e-12)  PASS
+FAIL: 2 failure(s)
+B (22:10) against E0, check lines: 1 removed, 5 added
+10c10
+<   (c) the film's lean transport against Medium::transport (lambda, D_O2, R)      6.962e-16 (limit 1e-13)  PASS
+---
+>   (c) the film's lean transport against Medium::transport (lambda, D_O2, R)      6.884e-16 (limit 1e-13)  PASS
+49a50,53
+>   (F4) every advance returns within 30 s of wall (runs completed)                1.230e+02 (limit 1e+02)  PASS
+>   (F4) no throw; every drop vaporised or at least its start and above the floor (bad runs) 0.000e+00 (limit 0e+00)  PASS
+>   (F4) the liquid energy budget, worst over the sweep                            6.859e-16 (limit 1e-12)  PASS
+>   (F4) the most sub-steps in a run                                               1.250e+02 (limit 1e+03)  PASS
+crucible_spray_transfer_tests (E0) exit 0 22:59:55
+crucible_spray_amr_tests (E0) exit 1 23:04:03
+  every step's dt within the limit and the end time equal (largest relative difference)  1.087e-12 (limit 1e-12)  FAIL
+FAIL (1 failed)
+transfer B against E0 differing: 0
+amr B against E0 differing: 0
+selftest E0 exit 0 23:04:04: 0 check(s) failed
+spray tests D0 (no floor) exit 1 23:04:28
+  (b) |h_medium - h_NIST| on the engine's zero [J/kg]                            1.245e+03 (limit 1e+03)  FAIL
+  (c) the film's lean transport against Medium::transport (lambda, D_O2, R)      2.945e-01 (limit 1e-13)  FAIL
+  (b) KH-RT: liquid mass through every child and RT event                        1.044e-12 (limit 1e-13)  FAIL
+FAIL: 3 failure(s)
+D0 against E0, check lines differing: 2
+10c10
+<   (c) the film's lean transport against Medium::transport (lambda, D_O2, R)      2.945e-01 (limit 1e-13)  FAIL
+---
+>   (c) the film's lean transport against Medium::transport (lambda, D_O2, R)      6.884e-16 (limit 1e-13)  PASS
+56c56
+< FAIL: 3 failure(s)
+---
+> FAIL: 2 failure(s)
+Sun Nov 29 23:04:28 CST 2026
+
+[exited with code 0]
