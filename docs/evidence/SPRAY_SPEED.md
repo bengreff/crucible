@@ -134,6 +134,38 @@ single drops at rest, one-way, breakup and dispersion off, each over 20 `advance
   machine). The load-independent counts are: sub-steps a parcel, rates() calls a parcel and the most sub-steps of one parcel
   in one move, from the probe on both builds over the same 12 base steps from 21.18 ms.
 
+- **runfail's check F4 on the fix: PASS** (22:28, RAM disk; `runfail_F4_on_zeno_fix.log`). It is runfail's independent check
+  of the same stall (`night_2026-11-29/runfail/f4_spray_tests.patch`), now in `tests/spray_tests.cpp` as F4: the stalled
+  cell's gas and the drop's slip (Re 11.07), 41 start temperatures by 3 steps, 123 runs. All return and none is bad; the most
+  sub-steps in a run is 125 (limit 1,000); the energy budget is 6.9e-16. No other check line changes. runfail's own fix
+  retakes at half the step, not a quarter. The quarter is kept here, and both checks pass on it.
+
+### 3.2 Result: FAILS as registered (measured 22:24 CST on the RAM disk; not landed)
+
+The change (`spray_speed_2026-11-29/exponential_v1.patch`, on top of the Zeno fix) was built with 0 warnings and its spray
+tests were run once (`exp_spray_tests_C.log`). It fails its own check and two checks that passed before. So it is not on
+main, and the run-level checks were stopped before they ran.
+- **F4 FAILS** on every band:
+  - 4 of 36 drops vaporise more than one base step apart;
+  - the largest mass difference is 0.57 of the initial mass, against 1e-2;
+  - the largest T difference is 58.5 K, against 0.5 K;
+  - the worst energy budget is 1.0, against 1e-12.
+  - Sub-steps: 12.5 times fewer in F3's cold gas, but 1.4 times *more* in the hot H2 gases (retakes).
+  - 17 of the 36 runs are identical bit for bit, as designed.
+- **S1(a) fails, which passes without the change.** The 100 um drop at its wet bulb in H2 at 1,200 K should stay at
+  115.1556 K. It drifts to saturation (119.6212 K at the end), so d^2 departs from the d^2 law by 2.1e-3 (limit 1e-10),
+  and the vaporisation time check fails. The N2 case is unchanged (108.5532 K throughout).
+- Every budget check of S3 and S8(c) still passes, at changed values. F3 and F5 pass (most sub-steps 2 and 3).
+  KH-RT's known failure moves from 1.044e-12 to 1.043e-12.
+- **Reading** (inferred from the code and these results, not traced):
+  - The exponential form takes stage 1's `stiffness` as the true slope of the heating against h. That `stiffness` counts
+    the conductance and the evaporation's slope through Y_s alone; Sh*, B_T and the film integrals also move with T.
+  - At large x the corrector is a Newton step with that slope. If the true slope is more than twice it, the error grows
+    each sub-step: the wet-bulb drop drifts to saturation, and an overshoot below the table creates energy (the budget of 1.0).
+  - The old explicit Heun tolerated the estimate being up to 8 times low, because it never went past x = 0.25.
+- **What would fix it** (a new design, to be pre-registered on its own): a slope measured along the step (from the two
+  stages), or an implicit end state solved by a bracketed secant on h - h0 - step f(h). Either needs F4's bands as stated.
+
 ## 4. The walls, before and after: prepared, not run tonight
 
 Ben (29 November, through the lead): no benchmarking tonight, because the machines are busy (backhouse ran at load 28 to 49

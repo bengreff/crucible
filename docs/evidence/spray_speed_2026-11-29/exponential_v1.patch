@@ -1,0 +1,190 @@
+--- a/core/spray.cpp
++++ b/core/spray.cpp
+@@ -771,7 +771,11 @@
+     const auto l1 = liquid_.at(p.t);
+     double step = std::min(remaining, 0.25 * r1.tau);
+     if (r1.mass > 0) step = std::min(step, 0.25 * m / r1.mass);
+-    if (!r1.boiling && r1.stiffness > 0) step = std::min(step, 0.25 * m * l1.cp / r1.stiffness);
++    // The thermal limit, a quarter of the drop's thermal time m c_l / stiffness. With exponentialHeating it no longer
++    // bounds the step: a sub-step beyond it takes the exponential form below (SPRAY_SPEED.md section 3).
++    const double thermal = !r1.boiling && r1.stiffness > 0 ? 0.25 * m * l1.cp / r1.stiffness
++                                                           : std::numeric_limits<double>::infinity();
++    if (!settings_.exponentialHeating) step = std::min(step, thermal);
+     const double speed = std::sqrt(sq(p.uz) + sq(p.ur) + sq(p.ut));
+     if (speed > 0) step = std::min(step, 0.5 * cellSize_[static_cast<std::size_t>(cell)] / speed);
+     if (p.eddyTime > 0) step = std::min(step, p.eddyTime);  // the sub-step ends with the interaction
+@@ -787,8 +791,15 @@
+     // zero to within the rounding of a contracted multiply-add).
+     const bool held = r1.boiling && r1.heat > 0;
+     for (int retake = 0;; ++retake) {
++      // Beyond the thermal limit (only with exponentialHeating) the drop's temperature relaxes within the step at
++      // stage 1's rate lambda = stiffness / (m c_l), x = lambda step: h takes the exponential form of Heun (ETD2RK,
++      // Cox and Matthews 2002), and s weights its two stages as the integral of a rate linear in T along that
++      // relaxation. Both are Heun's own as x goes to 0; within the limit the arithmetic is Heun's exactly.
++      const bool stiff = step > thermal;
++      const double x = stiff ? step * r1.stiffness / (m * l1.cp) : 0;
++      const double fade = stiff ? std::exp(-x) : 1, phi1 = stiff ? -std::expm1(-x) / x : 1;
+       s1 = s0 + step * fs1;
+-      h1 = h + step * fh1;
++      h1 = stiff ? h + step * phi1 * fh1 : h + step * fh1;
+       m1 = m;
+       t1 = p.t;
+       if (s1 * std::sqrt(s1) < minMass || !(s1 > 0)) {
+@@ -797,6 +808,7 @@
+       }
+       Parcel q = p;
+       if (!r1.boiling && h1 > hSat) h1 = hSat;
++      const double ha = h1;  // the predictor's enthalpy
+       q.t = held ? p.t : h1 >= hSat ? tSat : liquid_.temperature(h1);
+       const double mq = s1 * std::sqrt(s1);
+       q.d = std::cbrt(6 * mq / (pi * liquid_.at(q.t).density));
+@@ -808,19 +820,33 @@
+       // factor 2 leaves every smooth sub-step as it was. Never below a quarter of the step retaken: the
+       // limit is taken at the predictor that overshot, which can sit so close to saturation that a step at
+       // it does not move the drop, and the next sub-step would overshoot to the same place (a Zeno stall,
+-      // SPRAY_SPEED.md section 2).
++      // SPRAY_SPEED.md section 2). Beyond the thermal limit stage 1's rate already takes the relaxation, so only a
++      // stage 2 more than twice as stiff as stage 1 counts its thermal limit (within it, that is the old test exactly).
+       double limit = step;
+       if (r2.mass > 0) limit = std::min(limit, 0.25 * mq / r2.mass);
+-      if (!r2.boiling && r2.stiffness > 0) limit = std::min(limit, 0.25 * mq * liquid_.at(q.t).cp / r2.stiffness);
++      if (!r2.boiling && r2.stiffness > 0) {
++        const double thermal2 = 0.25 * mq * liquid_.at(q.t).cp / r2.stiffness;
++        if (!stiff || thermal2 < 0.5 * thermal) limit = std::min(limit, thermal2);
++      }
+       if (step > 2 * limit && retake < 30) {
+         step = std::max(limit, 0.25 * step);
+         continue;
+       }
+       const double fs2 = -2.0 / 3 * r2.mass / std::cbrt(mq);
+       const double fh2 = (r2.heat - r2.mass * liquid_.at(r2.surface).latent) / mq;
+-      s1 = s0 + 0.5 * step * (fs1 + fs2);
++      if (stiff) {
++        const double w2 = (1 - phi1) / (1 - fade);  // stage 2's weight, 1/2 as x goes to 0 and 1 as x grows
++        s1 = s0 + step * ((1 - w2) * fs1 + w2 * fs2);
++      } else {
++        s1 = s0 + 0.5 * step * (fs1 + fs2);
++      }
+       if (!(s1 > 0)) throw std::runtime_error("Spray: a parcel's sub-step took its mass below zero.");
+-      h1 = held ? h : h + 0.5 * step * (fh1 + fh2);
++      if (held)
++        h1 = h;
++      else if (stiff)  // ETD2RK's corrector: phi2 = (1 - phi1) / x, the nonlinear rest N = f + lambda h
++        h1 = ha + step * (1 - phi1) / x * (fh2 - fh1 + x / step * (ha - h));
++      else
++        h1 = h + 0.5 * step * (fh1 + fh2);
+       m1 = r1.mass == 0 && r2.mass == 0 ? m : s1 * std::sqrt(s1);
+       if (held) {
+         t1 = p.t;
+--- a/core/spray.hpp
++++ b/core/spray.hpp
+@@ -95,6 +95,10 @@
+     // Turbulent dispersion (SPRAY.md, Turbulent dispersion), when the flow carries SST's k and omega.
+     bool dispersion{true};
+     bool implicitCoupling{true};
++    // The drop's heating beyond a quarter of its thermal time m c_l / stiffness: in one sub-step of the exponential
++    // form of Heun (true), or by sub-steps at that limit (false, the 5 November sub-step, kept for comparisons;
++    // SPRAY_SPEED.md section 3).
++    bool exponentialHeating{true};
+     // false: one-way, the drop model alone in a fixed gas (tests): the exchange is booked in the ledger
+     // but not given to the gas, and the seen gas takes no implicit loads.
+     bool twoWay{true};
+--- a/tests/spray_tests.cpp
++++ b/tests/spray_tests.cpp
+@@ -783,6 +783,88 @@
+   check(thrown == 0 && worstBudget <= 1e-12, "(F5) the liquid energy budget, worst over the sweep", worstBudget, 1e-12);
+ }
+ 
++// F4 (SPRAY_SPEED.md 3.1, stated before it was built): the exponential heating (Settings::exponentialHeating) against
++// the 5 November sub-steps at the thermal limit, single drops at rest, one-way, over 20 base steps of 1.26 us (the probe
++// case's). Pass: nothing throws; each drop vaporises in the same base step by both, or in adjacent ones; while both hold
++// it, the liquid mass within 1e-2 of the initial mass and T within 0.5 K at every step's end; the liquid energy budget
++// at most 1e-12 in every run.
++void exponential(thermo::ReactionSource& source) {
++  std::printf("F4. The exponential heating against the sub-steps at the thermal limit\n");
++  struct GasCase {
++    const char* name;
++    const char* fill;
++    double p, t;
++  };
++  const GasCase gases[] = {{"F3's O2/H2 at 183.9 K", "O2:0.27,H2:0.73", 579378.25, 183.932},
++                           {"H2 at 1,000 K", "H2:1", 660e3, 1000},
++                           {"H2 at 2,500 K", "H2:1", 660e3, 2500}};
++  const double sizes[] = {0.2e-6, 0.5e-6, 1e-6, 2e-6, 5e-6, 20e-6}, temps[] = {90, 100};
++  constexpr double dt = 1.26e-6;
++  constexpr int steps = 20;
++  double worstM = 0, worstT = 0, worstBudget = 0;
++  long thrown = 0, apart = 0, identical = 0, runs = 0;
++  for (const auto& g : gases) {
++    Flow flow(chamber(source, 4, 2, 0.004, 0.002, g.fill, g.p, g.t));
++    const auto liquid = liquidFor(flow.medium());
++    std::array<long, 2> gasSubsteps{};
++    for (const double d0 : sizes)
++      for (const double t0 : temps) {
++        std::array<std::vector<double>, 2> mass, temp;
++        std::array<int, 2> gone{steps, steps};
++        bool ok = true;
++        for (int method = 0; method < 2; ++method) {
++          Spray::Settings settings;
++          settings.twoWay = false;
++          settings.breakup.on = false;
++          settings.dispersion = false;
++          settings.exponentialHeating = method == 1;
++          Parcel p;
++          p.z = 0.0015;
++          p.r = 0.0005;
++          p.d = d0;
++          p.count = 1;
++          p.t = t0;
++          try {
++            Spray spray(flow, liquid, settings);
++            spray.add(p);
++            const double m0 = spray.liquidMass();
++            for (int k = 0; k < steps; ++k) {
++              spray.advance(dt);
++              const bool alive = !spray.parcels().empty();
++              mass[method].push_back(alive ? spray.liquidMass() / m0 : 0);
++              temp[method].push_back(alive ? spray.parcels()[0].t : 0);
++              if (!alive && gone[method] == steps) gone[method] = k;
++              const double budget = std::abs(spray.balanceErrors()[1]);
++              worstBudget = std::isfinite(budget) ? std::max(worstBudget, budget) : std::numeric_limits<double>::infinity();
++            }
++            gasSubsteps[static_cast<std::size_t>(method)] += spray.ledger().substeps;
++          } catch (const std::exception& e) {
++            ok = false;
++            if (thrown++ == 0) std::printf("  %s, d %.1f um, T %.0f K, method %d threw: %s\n", g.name, d0 * 1e6, t0, method, e.what());
++          }
++        }
++        ++runs;
++        if (!ok) continue;
++        if (std::abs(gone[0] - gone[1]) > 1) ++apart;
++        identical += mass[0] == mass[1] && temp[0] == temp[1];
++        for (int k = 0; k < steps; ++k)
++          if (k < gone[0] && k < gone[1]) {
++            worstM = std::max(worstM, std::abs(mass[1][static_cast<std::size_t>(k)] - mass[0][static_cast<std::size_t>(k)]));
++            worstT = std::max(worstT, std::abs(temp[1][static_cast<std::size_t>(k)] - temp[0][static_cast<std::size_t>(k)]));
++          }
++      }
++    std::printf("  %s: sub-steps over its 12 drops, at the thermal limit %ld, exponential %ld (%.2f times fewer)\n", g.name,
++                gasSubsteps[0], gasSubsteps[1], gasSubsteps[1] > 0 ? static_cast<double>(gasSubsteps[0]) / gasSubsteps[1] : 0.0);
++  }
++  std::printf("  %ld runs: %ld threw, %ld vaporised more than one step apart, %ld identical bit for bit; largest mass difference "
++              "%.3e of the initial, largest T difference %.4f K\n", runs, thrown, apart, identical, worstM, worstT);
++  check(thrown == 0 && apart == 0, "(F4) no throw; vaporised in the same or an adjacent step (runs apart)",
++        static_cast<double>(thrown + apart), 0);
++  check(thrown == 0 && worstM <= 1e-2, "(F4) liquid mass against the sub-steps, relative to the initial", worstM, 1e-2);
++  check(thrown == 0 && worstT <= 0.5, "(F4) drop T against the sub-steps [K]", worstT, 0.5);
++  check(thrown == 0 && worstBudget <= 1e-12, "(F4) the liquid energy budget, worst over both methods", worstBudget, 1e-12);
++}
++
+ // ---------------------------------------------------------------------------------------------------
+ // S8
+ 
+@@ -964,6 +1046,7 @@
+     flash(source);
+     stage2(source);
+     zeno(source);
++    exponential(source);
+   } catch (const std::exception& e) {
+     std::printf("error: %s\n", e.what());
+     return 2;

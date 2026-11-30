@@ -1,7 +1,8 @@
 // Verification of the liquid oxygen spray (core/spray.hpp) on the criteria of docs/evidence/SPRAY.md,
 // stated before the code: S0 (properties), S1 (the drop model's algebra and integrator), S3 (budgets
-// with parcels), S4 (threads), S5 (breakup) and S8 (turbulent dispersion); F2 (the flashed mass) and F3 (Heun's stage 2
-// just short of saturation, docs/evidence/SPEED_PLAN.md 7.6) and F5 (the retake's Zeno stall, SPRAY_SPEED.md 2.1). S2's reference is tools/drop_film_1d.cpp.
+// with parcels), S4 (threads), S5 (breakup) and S8 (turbulent dispersion); F2 (the flashed mass), F3 (Heun's stage 2
+// just short of saturation, docs/evidence/SPEED_PLAN.md 7.6), F4 (a sub-step retaken toward saturation, the i10s
+// stall, docs/evidence/night_2026-11-29/runfail.md; runfail's check) and F5 (the retake's Zeno stall, SPRAY_SPEED.md 2.1). S2's reference is tools/drop_film_1d.cpp.
 // With the argument "cost" it measures S6 instead: the S3 run with and without the spray; with "lafon",
 // the model's side of S2(c) (outer step dt, default 2 us).
 // Usage: crucible_spray_tests [cost [threads] | lafon [dt]]
@@ -12,10 +13,12 @@
 #include <cstdio>
 #include <cstring>
 #include <fstream>
+#include <future>
 #include <limits>
 #include <numbers>
 #include <sstream>
 #include <string>
+#include <utility>
 #include <vector>
 
 #include "adapters/reacting_flow.hpp"
@@ -730,6 +733,93 @@ void stage2(thermo::ReactionSource& source) {
   check(thrown == 0 && worstBudget <= 1e-12, "(F3) the liquid energy budget, worst over the sweep", worstBudget, 1e-12);
 }
 
+// F4 (docs/evidence/night_2026-11-29/runfail.md, stated before the fix was built): the drop tier 1's i10s stalled
+// on at 21.18 ms, read from the stalled process. A condensing drop (the gas holds more O2 than its surface) small
+// enough that its sub-step is stage 1's thermal quarter, in gas hot enough that this predictor lands within a few K
+// short of saturation. Stage 2's limit there is far under the step, the sub-step is retaken at it, the drop warms a
+// little, the next predictor lands nearer saturation and the next limit is smaller still: the limit runs to zero
+// while the time left stays over the thermal quarter (in the stalled process 8e-22 s a sub-step, derived). The gas
+// is the stalled cell's (its mass fractions, p and T as read), at rest; the drop has the stalled one's diameter and
+// its slip against the seen gas, so its Reynolds number is the run's (11.07). One-way coupling; breakup and
+// dispersion off. A sweep of 41 start temperatures, the stalled drop's and down from it by 0.25 K to 10 K below,
+// each advanced once over 2, 4 and 10 us (123 runs). Pass, on every run: the advance returns within 30 s of wall
+// (a stalled advance cannot be stopped, so the program reports the failure and exits there); nothing throws; the
+// drop vaporised, or its T is finite, at least its start and above the table's floor; the liquid energy budget is
+// at most 1e-12; and the run takes at most 1,000 sub-steps.
+void stall(thermo::ReactionSource& source) {
+  std::printf("F4. A sub-step retaken toward saturation (the i10s stall)\n");
+  Definition def = chamber(source, 4, 2, 0.004, 0.002, "H2:1", 735936.27856336627, 172.3581759174744);
+  const std::pair<const char*, double> probed[] = {
+      {"H2", 0.12676216209683611},   {"H", 1.5820024702337773e-09},  {"O", 1.1344039744147132e-08},
+      {"O2", 0.87302164658427439},   {"OH", 2.4257095288768011e-08}, {"H2O", 0.00018313440310625616},
+      {"HO2", 6.33634857537049e-06}, {"H2O2", 2.6683384070280952e-05}};
+  std::fill(def.composition.begin(), def.composition.end(), 0.0);
+  double sum = 0;
+  for (const auto& [name, y] : probed)
+    for (std::size_t k = 0; k < def.species.size(); ++k)
+      if (def.species[k].name == name) def.composition[k] = y, sum += y;
+  for (double& y : def.composition) y /= sum;
+  Flow flow(def);
+  const auto liquid = liquidFor(flow.medium());
+  Spray::Settings settings;
+  settings.twoWay = false;
+  settings.breakup.on = false;
+  settings.dispersion = false;
+  const double tStalled = 96.281096999481491;
+  double worstBudget = 0, leastWarming = std::numeric_limits<double>::infinity(), warmest = 0;
+  long mostSubsteps = 0, thrown = 0, bad = 0, vaporised = 0, runs = 0;
+  for (double dt : {2e-6, 4e-6, 10e-6})
+    for (int j = 0; j <= 40; ++j) {
+      const double t0 = tStalled - 0.25 * j;
+      Parcel p;
+      p.z = 0.0015;
+      p.r = 0.0005;
+      p.uz = 91.355170628582499 - 94.518634617512816;  // the stalled drop's slip against the gas it saw
+      p.ur = 19.914695098105774 - 30.292868729450671;
+      p.ut = -1.4300519215130256 - -1.4568328461902238;
+      p.d = 1.5093421620034806e-06;
+      p.count = 1;
+      p.t = t0;
+      ++runs;
+      try {
+        Spray spray(flow, liquid, settings);
+        spray.add(p);
+        auto done = std::async(std::launch::async, [&] { spray.advance(dt); });
+        if (done.wait_for(std::chrono::seconds(30)) != std::future_status::ready) {
+          std::printf("  start T %.6f K (%.2f K below the stalled drop's), dt %.0f us: the advance has not returned in 30 s\n",
+                      t0, tStalled - t0, dt * 1e6);
+          check(false, "(F4) every advance returns within 30 s of wall (runs completed before the stall)",
+                static_cast<double>(runs - 1), 123);
+          std::printf("FAIL: %d failure(s); the program exits here, since the stalled advance cannot be stopped\n", failures);
+          std::fflush(stdout);
+          std::_Exit(1);
+        }
+        done.get();
+        const double budget = std::abs(spray.balanceErrors()[1]);
+        worstBudget = std::isfinite(budget) ? std::max(worstBudget, budget) : std::numeric_limits<double>::infinity();
+        mostSubsteps = std::max(mostSubsteps, spray.ledger().substeps);
+        if (spray.parcels().empty()) {
+          ++vaporised;
+          continue;
+        }
+        const double t = spray.parcels()[0].t;
+        leastWarming = std::isfinite(t) ? std::min(leastWarming, t - t0) : -std::numeric_limits<double>::infinity();
+        warmest = std::max(warmest, t);
+        if (!(t >= t0 && t > liquid.minTemperature())) ++bad;
+      } catch (const std::exception& e) {
+        if (thrown++ == 0) std::printf("  start T %.6f K, dt %.0f us threw: %s\n", t0, dt * 1e6, e.what());
+      }
+    }
+  std::printf("  %ld runs: %ld threw, %ld vaporised; least warming %.6f K, warmest end T %.6f K (saturation %.6f K); "
+              "most sub-steps in a run %ld\n", runs, thrown, vaporised, leastWarming, warmest,
+              liquid.saturationTemperature(735936.27856336627), mostSubsteps);
+  check(true, "(F4) every advance returns within 30 s of wall (runs completed)", static_cast<double>(runs), 123);
+  check(thrown == 0 && bad == 0, "(F4) no throw; every drop vaporised or at least its start and above the floor (bad runs)",
+        static_cast<double>(bad + thrown), 0);
+  check(thrown == 0 && worstBudget <= 1e-12, "(F4) the liquid energy budget, worst over the sweep", worstBudget, 1e-12);
+  check(mostSubsteps <= 1000, "(F4) the most sub-steps in a run", static_cast<double>(mostSubsteps), 1000);
+}
+
 // F5 (SPRAY_SPEED.md 2.1, stated before it was built): the drop i10s stalled on past 21.19 ms, a condensing drop whose
 // first try lands its predictor just short of saturation, where the 5 November retake took a step at which the drop does
 // not move, again and again. One advance for each dt over a sweep (at rest, as F3). Pass: nothing throws; each advance
@@ -963,6 +1053,7 @@ int main(int argc, char** argv) {
     dispersion(source);
     flash(source);
     stage2(source);
+    stall(source);
     zeno(source);
   } catch (const std::exception& e) {
     std::printf("error: %s\n", e.what());

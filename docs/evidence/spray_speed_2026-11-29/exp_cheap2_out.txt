@@ -1,0 +1,103 @@
+Sun Nov 29 22:23:27 CST 2026
+ 22:23:27 up  4:22,  1 user,  load average: 3.10, 4.98, 12.58
+warnings in C's build: 0
+717930877c59aa6b6e39f59c114e9895  core/spray.cpp
+eea92cdc54b76cb83d3ede59d4688c14  core/spray.hpp
+804ee597968ace6e93b8924307761cf8  tests/spray_tests.cpp
+fb2d7b70f0e87a514380ff6ab9424694  /dev/shm/n29_spray/bin/t1_C
+built 22:23:53
+spray tests C exit 1 22:24:14
+F4. The exponential heating against the sub-steps at the thermal limit
+  F3's O2/H2 at 183.9 K: sub-steps over its 12 drops, at the thermal limit 3178, exponential 255 (12.46 times fewer)
+  H2 at 1,000 K: sub-steps over its 12 drops, at the thermal limit 270, exponential 372 (0.73 times fewer)
+  H2 at 2,500 K: sub-steps over its 12 drops, at the thermal limit 267, exponential 373 (0.72 times fewer)
+  36 runs: 0 threw, 4 vaporised more than one step apart, 17 identical bit for bit; largest mass difference 5.727e-01 of the initial, largest T difference 58.5333 K
+  (F4) no throw; vaporised in the same or an adjacent step (runs apart)          4.000e+00 (limit 0e+00)  FAIL
+  (F4) liquid mass against the sub-steps, relative to the initial                5.727e-01 (limit 1e-02)  FAIL
+  (F4) drop T against the sub-steps [K]                                          5.853e+01 (limit 5e-01)  FAIL
+F3. Heun's stage 2 just short of saturation
+  81 runs, dt 0.10 to 1.70 us: 0 threw, 0 vaporised; coldest end T 95.175885 K (start 93.894757, floor 54.361); most sub-steps in a run 2
+  (F3) no throw; every drop vaporised or at least its start and above the floor (bad runs) 0.000e+00 (limit 0e+00)  PASS
+  (F3) the liquid energy budget, worst over the sweep                            1.001e-15 (limit 1e-12)  PASS
+F5. The retake's Zeno stall
+  gas Y_O2 0.873012
+  96 runs, dt 0.10 to 2.00 us: 0 threw, 0 vaporised; end T 97.405794 to 107.518778 K (start 96.281097, floor 54.361); most sub-steps in a run 3
+  (F5) no throw; at most 10,000 sub-steps; every drop vaporised or at least its start (bad runs) 0.000e+00 (limit 0e+00)  PASS
+  (b) |h_medium - h_NIST| on the engine's zero [J/kg]                            1.245e+03 (limit 1e+03)  FAIL
+  (a) d^2 against d0^2 - K t at 1,000 times (relative to d0^2)                   2.131e-03 (limit 1e-10)  FAIL
+  (a) alive at (1 - 1e-10) and vaporised by (1 + 1e-10) of (d0^2 - d_min^2)/K    1.000e+00 (limit 1e-10)  FAIL
+  (b) KH-RT: liquid mass through every child and RT event                        1.043e-12 (limit 1e-13)  FAIL
+  (F4) no throw; vaporised in the same or an adjacent step (runs apart)          4.000e+00 (limit 0e+00)  FAIL
+  (F4) liquid mass against the sub-steps, relative to the initial                5.727e-01 (limit 1e-02)  FAIL
+  (F4) drop T against the sub-steps [K]                                          5.853e+01 (limit 5e-01)  FAIL
+  (F4) the liquid energy budget, worst over both methods                         1.000e+00 (limit 1e-12)  FAIL
+B against C, spray test check lines differing: 25
+4,6c4
+<   (a) d^2 against d0^2 - K t at 1,000 times (relative to d0^2)                   1.224e-13 (limit 1e-10)  PASS
+<   (a) alive at (1 - 1e-10) and vaporised by (1 + 1e-10) of (d0^2 - d_min^2)/K    0.000e+00 (limit 1e-10)  PASS
+<   (a) d^2 against d0^2 - K t at 1,000 times (relative to d0^2)                   1.908e-13 (limit 1e-10)  PASS
+---
+>   (a) d^2 against d0^2 - K t at 1,000 times (relative to d0^2)                   1.218e-13 (limit 1e-10)  PASS
+7a6,7
+>   (a) d^2 against d0^2 - K t at 1,000 times (relative to d0^2)                   2.131e-03 (limit 1e-10)  FAIL
+>   (a) alive at (1 - 1e-10) and vaporised by (1 + 1e-10) of (d0^2 - d_min^2)/K    1.000e+00 (limit 1e-10)  FAIL
+12c12
+<   (b) KH alone: liquid mass through every child (relative)                       2.744e-15 (limit 1e-13)  PASS
+---
+>   (b) KH alone: liquid mass through every child (relative)                       3.276e-15 (limit 1e-13)  PASS
+15c15
+<   (b) KH-RT: liquid mass through every child and RT event                        1.044e-12 (limit 1e-13)  FAIL
+---
+>   (b) KH-RT: liquid mass through every child and RT event                        1.043e-12 (limit 1e-13)  FAIL
+17,25c17,25
+<   (a) gas mass balance with the exchange                                         7.949e-16 (limit 1e-11)  PASS
+<   (a) gas energy balance with the exchange                                       3.329e-16 (limit 1e-11)  PASS
+<   (a) gas axial momentum balance with the exchange                               7.546e-20 (limit 1e-11)  PASS
+<   (a) liquid mass ledger                                                         3.931e-13 (limit 1e-11)  PASS
+<   (a) liquid energy ledger                                                       2.534e-13 (limit 1e-11)  PASS
+<   (a) liquid axial momentum ledger                                               2.537e-13 (limit 1e-11)  PASS
+<   (b) whole system mass                                                          7.763e-14 (limit 1e-11)  PASS
+<   (b) whole system energy                                                        2.753e-14 (limit 1e-11)  PASS
+<   (b) whole system axial momentum                                                5.371e-17 (limit 1e-11)  PASS
+---
+>   (a) gas mass balance with the exchange                                         9.643e-16 (limit 1e-11)  PASS
+>   (a) gas energy balance with the exchange                                       2.060e-16 (limit 1e-11)  PASS
+>   (a) gas axial momentum balance with the exchange                               2.571e-18 (limit 1e-11)  PASS
+>   (a) liquid mass ledger                                                         3.879e-13 (limit 1e-11)  PASS
+>   (a) liquid energy ledger                                                       2.551e-13 (limit 1e-11)  PASS
+>   (a) liquid axial momentum ledger                                               2.559e-13 (limit 1e-11)  PASS
+>   (b) whole system mass                                                          7.694e-14 (limit 1e-11)  PASS
+>   (b) whole system energy                                                        2.711e-14 (limit 1e-11)  PASS
+>   (b) whole system axial momentum                                                5.152e-17 (limit 1e-11)  PASS
+36,44c36,44
+<   (c) gas mass balance with the exchange                                         5.685e-16 (limit 1e-11)  PASS
+<   (c) gas energy balance with the exchange                                       1.129e-16 (limit 1e-11)  PASS
+<   (c) gas axial momentum balance with the exchange                               6.367e-19 (limit 1e-11)  PASS
+<   (c) liquid mass ledger                                                         1.927e-13 (limit 1e-11)  PASS
+<   (c) liquid energy ledger                                                       1.578e-13 (limit 1e-11)  PASS
+<   (c) liquid axial momentum ledger                                               1.575e-13 (limit 1e-11)  PASS
+<   (c) whole system mass                                                          1.775e-14 (limit 1e-11)  PASS
+<   (c) whole system energy                                                        5.720e-15 (limit 1e-11)  PASS
+<   (c) whole system axial momentum                                                2.538e-17 (limit 1e-11)  PASS
+---
+>   (c) gas mass balance with the exchange                                         4.349e-16 (limit 1e-11)  PASS
+>   (c) gas energy balance with the exchange                                       1.016e-16 (limit 1e-11)  PASS
+>   (c) gas axial momentum balance with the exchange                               6.064e-20 (limit 1e-11)  PASS
+>   (c) liquid mass ledger                                                         1.912e-13 (limit 1e-11)  PASS
+>   (c) liquid energy ledger                                                       1.579e-13 (limit 1e-11)  PASS
+>   (c) liquid axial momentum ledger                                               1.576e-13 (limit 1e-11)  PASS
+>   (c) whole system mass                                                          1.685e-14 (limit 1e-11)  PASS
+>   (c) whole system energy                                                        5.944e-15 (limit 1e-11)  PASS
+>   (c) whole system axial momentum                                                2.603e-17 (limit 1e-11)  PASS
+49c49
+<   (F3) the liquid energy budget, worst over the sweep                            7.014e-16 (limit 1e-12)  PASS
+---
+>   (F3) the liquid energy budget, worst over the sweep                            1.001e-15 (limit 1e-12)  PASS
+52c52,56
+< FAIL: 2 failure(s)
+---
+>   (F4) no throw; vaporised in the same or an adjacent step (runs apart)          4.000e+00 (limit 0e+00)  FAIL
+>   (F4) liquid mass against the sub-steps, relative to the initial                5.727e-01 (limit 1e-02)  FAIL
+>   (F4) drop T against the sub-steps [K]                                          5.853e+01 (limit 5e-01)  FAIL
+>   (F4) the liquid energy budget, worst over both methods                         1.000e+00 (limit 1e-12)  FAIL
+> FAIL: 8 failure(s)
