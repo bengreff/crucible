@@ -177,3 +177,11 @@ So the error falls about 9 to 17 times for 10 times the tolerance, and the cap r
 2. **Scale the linear system** (T against Y differ by 1e3 to 1e10): the element drift that A1 now projects is inferred to come from round-off in the unscaled LU. Measure the drift before projection first.
 3. **Our own rate and Jacobian system** for the device (route P's pattern: checked against Cantera's rates and ReactionSource::jacobian), so rodas3::integrate runs with no library at all.
 4. **H0 with route R**, once R1 and R3 pass on the dump, by a path the lead chooses (section 5's last bullet).
+
+### Amendment A2, stated before it is built or run (23:54 CST): RODAS4 beside RODAS3
+
+- **The scheme:** Hairer and Wanner's RODAS (*Solving ODEs II*, section VI.4; their rodas.f, coefficient set 1), 6 stages, order 4 with an embedded order-3 estimate, stiffly accurate, γ = 1/4, one LU and 6 rate evaluations per step. The coefficients are copied from Boost 1.83's `boost/numeric/odeint/stepper/rosenbrock4.hpp` (`default_rosenbrock_coefficients`, read-only on backhouse, file md5 e6ae7f5c), whose step is the same K form as section 2: (I/(hγ) - J) K_i = f(z + Σ a_ij K_j) + Σ (c_ij / h) K_j, stage 6 at z + Σ a_5j K_j + K_5, z_new = that + K_6, the estimate K_6. rodas.f itself (unige.ch) refused the fetch (HTTP 403).
+- **Step control** as RODAS3's with the exponent 1/4. Projections, cap (500 attempts), refusals and tolerances unchanged.
+- **The switch:** rodas3::Control::scheme (3 or 4; 3 stays the default); `CRUCIBLE_CHEM_STIFF=4` turns route R on with RODAS4, `=1` with RODAS3 as before; the test's `--scheme 4`.
+- **R0' at order 4:** z_new's observed local order 4.7 to 5.3 and K_6's 3.7 to 4.3 on y' = -y³, at the last two halvings of h = 0.1 to 0.0125 (a step of h 0.0125 may reach round-off: then the halvings 0.2 to 0.025 are used and said).
+- **R1 to R4, R6 with RODAS4:** the bars as registered. R5 needs no rerun if the default path's code is untouched (it is: the switch reads the environment only in ReactingFlow's constructor, as before).
