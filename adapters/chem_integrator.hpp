@@ -49,6 +49,8 @@ struct Control {
   int maxAttempts = 500;             // attempted sub-steps per update (guessed bound)
   double hMin = 1e-30;
   bool projectEnergy = true;
+  bool projectElements = true;  // off only for diagnosis
+  double firstStep = 0;          // > 0: the first h (at most dt), in place of the estimate; for diagnosis
 };
 
 struct Result {
@@ -192,7 +194,7 @@ Result integrate(System& sys, std::size_t n, double* z, double dt, const Control
     const double s = scale(i, z[i], z[i]);
     d0 += (z[i] / s) * (z[i] / s), d1 += (w.f0[i] / s) * (w.f0[i] / s);
   }
-  double h = d1 > 0 ? std::fmin(dt, 0.01 * std::sqrt(d0 / d1)) : dt;
+  double h = c.firstStep > 0 ? std::fmin(dt, c.firstStep) : d1 > 0 ? std::fmin(dt, 0.01 * std::sqrt(d0 / d1)) : dt;
   double t = 0;
   bool rejectedLast = false;
   int attempts = 0;
@@ -219,7 +221,7 @@ Result integrate(System& sys, std::size_t n, double* z, double dt, const Control
     }
     // Accepted: project the elements, then T onto the held energy.
     for (std::size_t i = 0; i < n; ++i) z[i] = w.zn[i];
-    if (elements.ne) {
+    if (elements.ne && c.projectElements) {
       elementFractions(elements, z + 1, w.r);
       for (std::size_t m = 0; m < elements.ne; ++m) w.r[m] = w.z0e[m] - w.r[m];
       luSolve(elements.lu, elements.piv, elements.ne, w.r);
@@ -266,6 +268,7 @@ class StiffIntegrator {
   // Advance z = [T, Y] at fixed rho over dt. On a refusal z is unchanged and the result names why.
   rodas3::Result advance(double rho, double* z, double dt);
   const rodas3::Control& control() const { return control_; }
+  rodas3::Control& control() { return control_; }
   const rodas3::Elements& elements() const { return elements_; }
 
  private:

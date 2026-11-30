@@ -339,10 +339,56 @@ void duct(const std::string& name) {
   check(gap <= kMultiple * (kRtol + kAtol), "R6 on against off: largest partial density gap / rho", gap, kMultiple * (kRtol + kAtol));
 }
 
+// Diagnosis (not a registered check): route R's variants on single states, against the reference.
+void diagnose(const std::string& name) {
+  std::printf("%s, diagnosis: route R's variants on single states\n", name.c_str());
+  thermo::ReactionSource source(name);
+  const Medium medium = source.medium();
+  const std::size_t ns = source.nSpecies(), h2 = index(medium, "H2"), o2 = index(medium, "O2"), ho2 = index(medium, "HO2");
+  struct Case { const char* kind; double fH, T, rho, dt; };
+  for (const Case& c : {Case{"burnt", 0.7, 3400, 0.5, 1e-6}, Case{"fresh", 0.99, 1300, 0.5, 1e-5}, Case{"burnt", 0.3, 2500, 3.0, 1e-5}}) {
+    std::vector<double> z(ns + 1, 0.0);
+    z[0] = c.T, z[1 + h2] = c.fH, z[1 + o2] = 1 - c.fH;
+    if (std::string(c.kind) == "burnt") {
+      source.equilibrateTV(c.rho, z.data());
+      z[0] = c.T;
+    }
+    std::vector<double> f(ns + 1);
+    source.rates(c.rho, z.data(), f.data());
+    thermo::ReactionStep ref(source, 1e-10, 1e-20);
+    auto zr = z;
+    ref.advance(c.rho, zr.data(), c.dt);
+    std::printf("  %s f_H %.4g T %.0f rho %.3g dt %.0e: start Y_HO2 %.6e (dY_HO2/dt %.3e, dT/dt %.3e), reference %.6e (T %.6f)\n", c.kind,
+                c.fH, c.T, c.rho, c.dt, z[1 + ho2], f[1 + ho2], f[0], zr[1 + ho2], zr[0]);
+    struct Variant { const char* what; bool energy, elements; double first; };
+    for (const Variant& v : {Variant{"as built", true, true, 0}, Variant{"no element projection", true, false, 0},
+                             Variant{"no energy projection", false, true, 0}, Variant{"neither", false, false, 0},
+                             Variant{"first h 1e-12 s", true, true, 1e-12}}) {
+      thermo::StiffIntegrator s(source, kRtol, kAtol);
+      s.control().projectEnergy = v.energy, s.control().projectElements = v.elements, s.control().firstStep = v.first;
+      auto zs = z;
+      const auto res = s.advance(c.rho, zs.data(), c.dt);
+      double worst = 0;
+      std::size_t wk = 0;
+      for (std::size_t k = 0; k < ns; ++k) {
+        const double e = std::abs(zs[k + 1] - zr[k + 1]) / (kRtol * std::abs(zr[k + 1]) + kAtol);
+        if (e > worst) worst = e, wk = k;
+      }
+      std::printf("    %-22s %s, %d accepted, %d rejected: Y_HO2 %.6e, T %.6f; worst Y_%s over its unit %.3e\n", v.what,
+                  res.ok() ? "ok" : r3::refusalName(static_cast<std::size_t>(res.refusal)), res.accepted, res.rejected, zs[1 + ho2], zs[0],
+                  source.speciesName(wk).c_str(), worst);
+    }
+  }
+}
+
 }  // namespace
 
 int main(int argc, char** argv) {
   try {
+    if (argc > 1 && std::string(argv[1]) == "--diagnose") {
+      diagnose(CRUCIBLE_SOURCE_DIR "/tools/mechanisms/h2o2_highT.yaml");
+      return 0;
+    }
     coefficients();
     const std::string tier1 = CRUCIBLE_SOURCE_DIR "/tools/mechanisms/h2o2_highT.yaml";
     for (const std::string name : {tier1, std::string("h2o2.yaml")}) {
