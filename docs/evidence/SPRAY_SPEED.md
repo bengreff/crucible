@@ -133,3 +133,34 @@ single drops at rest, one-way, breakup and dispersion off, each over 20 `advance
 - **The gain**, reported, not judged. Walls are not measured tonight (Ben: the machines are busy, so timings wait for a quiet
   machine). The load-independent counts are: sub-steps a parcel, rates() calls a parcel and the most sub-steps of one parcel
   in one move, from the probe on both builds over the same 12 base steps from 21.18 ms.
+
+## 4. The walls, before and after: prepared, not run tonight
+
+Ben (29 November, through the lead): no benchmarking tonight, because the machines are busy (backhouse ran at load 28 to 49
+on 28 threads). So walls wait for a quiet machine. `spray_speed_2026-11-29/timing.sh` runs the probe builds before (A) and
+after (the exponential heating) over the same 12 base steps from 21.18 ms, at 1, 2 and 4 threads, one at a time, and the
+probe's own overhead against the plain build. Tonight's gain is stated in load-independent counts instead (section 3).
+
+## 5. The parcel-count study (pre-registered; prepared, not launched)
+
+**Question.** How far can the parcel rate (kParcelRate, 5e5 per s per injector) come down? Fewer parcels cost
+proportionally less in the spray, but add sampling noise to the exchange. Ben's bar (29 November): when the hour and the
+resolution conflict, resolution gives. So the answer is a rate together with its stated sampling error.
+
+**Runs** (`spray_speed_2026-11-29/parcel_study.sh`, one binary, i10s's settings: base mesh, implicit step, development,
+2 threads each, from 0 to 25 ms; CRUCIBLE_T1_RATE_FACTOR and CRUCIBLE_T1_SEED are in the signature, so each starts at 0):
+- rate factor 1 with seeds 1, 2 and 3;
+- factor 0.5 with seeds 1 and 2;
+- factor 0.25 with seeds 1 and 2.
+
+**Quantities.** The means over [22, 25] ms of mdot, F_vac, p0, c* and the liquid mass, from the 10 us series.
+
+**Criteria** (stated before any run; `parcel_study_judge.py`):
+- (a) **No bias.** For each lower factor r and each quantity, |mean_r - mean_1| <= 3 sqrt(s_1^2 / n_1 + s_r^2 / n_r).
+  Here s is the seed-to-seed standard deviation of the window mean at that rate and n is its number of seeds.
+- (b) **The sampling error stated.** s_r for every quantity, and its ratio to s_1 against the Monte Carlo expectation
+  r^-1/2 (derived).
+- (c) **The reading.** The lowest factor that passes (a) on every quantity is the candidate. It is reported with its s_r,
+  and its saving is the ratio of parcel counts in the window (the series' parcel column).
+- **Declared weakness.** With two or three seeds, s is itself uncertain by up to about a factor of 2 (guessed), so (a) can
+  only catch a bias of a few standard errors. A firmer answer needs more seeds.

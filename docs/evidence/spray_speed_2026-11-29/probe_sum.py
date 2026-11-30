@@ -79,3 +79,6 @@ print(f"wall over the steps: spray {spray:.3f} s ({spray / n:.3f} s a step), mov
 if n > 1:
     print(f"cycles 2..{n}: {cycle:.3f} s ({cycle / (n - 1):.3f} s a base step); the spray's share {100 * cyc_spray / cycle:.1f}% "
           f"(exchangeDt included; the run's own share line leaves it out)")
+if "stiff" in tot:
+    print(f"sub-steps beyond the old thermal limit (the exponential form): {tot['stiff'][0]:.0f} "
+          f"({100 * tot['stiff'][0] / allsub:.1f}%)")
