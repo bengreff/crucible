@@ -420,3 +420,65 @@ same change on the old base, the one that reads i10s's checkpoint.
 - Next, in order: the hot-window rerun on main from a new version-2 checkpoint, repeating 7.5's tier 1 check; the
   timing (`timing.sh`) on a quiet machine; the parcel-count study (`parcel_study.sh`, criteria in 5); then the two calls a
   parcel outside the sub-steps (applyLoads and exchangeDt, now 39% of the calls). Threading needs no change (8).
+
+## 10. The two rates() calls a parcel outside the sub-steps (worker spray2, 29 November 23:40 CST; read from the code)
+
+At 5.16 rates() calls a parcel a base step (7.5, measured), applyLoads and exchangeDt take one each, 39% of the calls.
+
+### 10.1 What they recompute, and why none of it is bit for bit a value moveParcel has
+
+`rates()` reads only the parcel's t, d, u_z, u_r, u_t and the gas's T, p, rho, u_z, u_r, u_t (with the parcel's eddy added)
+and mass fractions. A value can be reused bit for bit only where all of these are the same.
+- **applyLoads** (each move, after gatherGas): `rates(p, seenBy(p))` at the parcel's start state and the gathered gas (T from
+  the gather's own temperature solve, p = rho R T, the state's velocity) with the eddy as it stood. It keeps N m / tau, N G
+  and T_s (the film properties, B_M, the B_T solves, the film integrals and the conductance all go into these). Then it
+  changes the cached gas of every loaded cell: T, p (scaled by T), u_z and u_r become the backward-Euler end state.
+- **moveParcel's first sub-step, stage 1:** `rates(p, seenBy(p))` at the same start state of the parcel, but at the
+  **loaded** gas. Every cell holding a moving parcel is loaded (tau is finite, so N m / tau > 0, and G > 0), so its T, p, u_z
+  and u_r differ from applyLoads' gas (they could match only if T_s = T and v = u exactly). Before stage 1, moveParcel also
+  draws a new eddy where the last interaction ended (gas u_z, u_r, u_t change), and flashes a drop above the loaded
+  pressure's saturation (t and d change). So applyLoads' Spalding numbers, film properties and transfer rates are at a
+  different gas from every rates() call in moveParcel. The reverse reuse is the same comparison.
+- **exchangeDt** (the driver's, between base steps, before the next flow step): rates at the parcel's **end** state (after
+  the last corrector, breakup and walls) and the level's gas **after Flow::exchange** took the spray's sources, with the
+  flow's own temperature (`Flow::temperature`, not the gather's solve) and no implicit load. moveParcel never evaluates the
+  end state: Heun's stage 1 is at a sub-step's start, stage 2 at the predictor, the implicit end state's iterates at the
+  predictor's mass and the start's velocity. The gas differs too: every moved parcel deposits into its cell. The next
+  applyLoads takes the same parcel state but the gas after the next flow step, so it cannot share exchangeDt's call either.
+- Shared inputs exist only on the liquid's side (`liquid_.at(p.t)`, a table lookup). The cost inside rates() (the film
+  integrals 34%, the B_T solves 31%, Medium::transport 14%; section 1, measured) is all at the gas.
+- **So the pure reuse (every check line keeps its digits) does not exist.** It is not forced. The design below changes the
+  arithmetic on purpose, so it carries accuracy criteria and stays a patch until they are run.
+
+### 10.2 The design: exchangeDt from the step's own rates (pre-registered: written and committed before it is built or run)
+
+What exchangeDt is: a cap on the next base step, a quarter of each occupied cell's smallest relaxation time toward its
+drops (m c_v / sum N G, m / sum N mdot). It enters no balance; a different value changes only steps it cuts.
+
+**The change** (`core/spray.*`; `Spray::Settings::reuseExchangeRates`, default true; false keeps exchangeDt bit for bit;
+`exchangeDt(fraction, fresh)` with fresh true also gives today's value):
+- moveParcel keeps, for a parcel alive at the move's end, the per-drop G and mdot of its **last sub-step's stage 1** (that
+  sub-step's start state, at the loaded gas of its cell). For the 70% of parcels with one sub-step (section 1) that is
+  the parcel's start state. A parcel whose d or count breakup changed in that sub-step keeps none.
+- move() carries the pair with the kept parcels (on AMR the unmoved parcels keep theirs). Children, released parcels, and
+  every parcel after a redo or a checkpoint read have none (redo and readCheckpoint clear the pairs).
+- exchangeDt: a parcel with a pair uses N times it; one without calls rates() as now. Locating, the per-cell sums in parcel
+  order, the gas mass and c_v are unchanged.
+- Expected effect (derived, not measured): exchangeDt's one call a parcel falls to the parcels with no pair, so in 7.5's
+  hot window about 5.16 to about 4.2 calls a parcel; the lag is one sub-step of the parcel's state and one exchange of
+  the gas, which makes the bound smaller for a shrinking drop and larger for a drop whose rates rise.
+
+**Checks:**
+- **E1** (new, spray_tests, on the two-way run that takes the bound without applying it, `runSpray`): at every step the
+  reused bound against `exchangeDt(0.25, true)` taken just before it. Pass: their ratio within [0.9, 1.1] at every step
+  (band guessed: a 10% error moves the fraction from 0.25 to at most 0.275 of the relaxation time, far under the
+  explicit exchange's stability limit). Reported: the worst ratio each way and the share of steps where reuse is smaller.
+- Every other spray check (spray_tests, spray_transfer, spray_amr) keeps its verdict; the three known failures stay. Lines
+  that change value are listed. Only those that print the bound (B1, B1 (c), spray_amr's bound ratios) or follow from a
+  run that applies it (spray_amr's bounded run) may change; any other line moving means the patch changed more than
+  exchangeDt, and it fails.
+- Tier 1's selftest: 0 failed.
+- Reported, not a criterion: the probe's rates() calls a parcel a base step, before and after.
+- **Not landable tonight in any case:** landing also needs 7.5's tier 1 run-level check (3.1's bands) on main from a
+  version-2 checkpoint past t_L, which is section 9's first item. The hot-window checkpoints on disk are version 1, which
+  main no longer reads (f21dbb6); they are not to be converted.
