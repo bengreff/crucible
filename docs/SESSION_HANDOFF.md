@@ -2,11 +2,11 @@
 
 23 October 2026 · branch `main` (one line). The spray worker (step 5) on `main`; inquiry2 works in `.claude/worktrees/inquiry2` (RL10 contour, AMR, table generalisation, and transport cost in `core/medium.*`, `core/transport.cpp`, `core/flow.*`, `contour.*`: not touched from here). The 6 October state is in this file's git history (`git show 15d6777:docs/SESSION_HANDOFF.md`).
 
-## Stopped at (30 November, about 00:50 CST; the night of 29 November: thirteen workers, the chemical engine's speed and the first pieces of the other three regimes)
+## Stopped at (30 November, about 00:50 CST; the night of 29 November: sixteen workers, the chemical engine's speed and the first pieces of the other three regimes)
 
 **Ben's instructions that night, in order:** use the week's remaining usage on CRUCIBLE until a park at 01:00; code first, heavy runs later; minimal load on the Mac and on backhouse; no benchmarking (the machines were busy, so timings are unreliable); **the bar is one full engine simulation and its evaluation in well under an hour on one desktop with one consumer GPU**; when the hour and the resolution conflict, resolution gives and its error goes in the band; the regimes past chemical share assumptions and methods, starting with a shared ledger. The lead's running notes are `docs/evidence/night_2026-11-29/lead.md`; each worker's notes and hand-over are beside it.
 
-**Nothing is running on backhouse or the Mac. No heavy run was launched.** All work is on `main` and pushed. **Integration of main as a whole** (`docs/evidence/INTEGRATION_2026-11-29.md`): three passes up to 6c8ae92 built the whole tree (default 0 warnings, GPU 2) with no new failure left unexplained; the final pass on the last tip (6f0c894) was still running when this was first written, and its verdict is appended below when it arrives.
+**Nothing is running on backhouse or the Mac. No heavy run was launched.** All work is on `main` and pushed. **Integration of main as a whole** (`docs/evidence/INTEGRATION_2026-11-29.md`, five passes; the final one a full rebuild of both configurations on the last code tip 6f0c894, measured on backhouse's RAM disk at 00:15 to 00:22 CST): **the whole tree builds** (default 0 warnings; with `CRUCIBLE_GPU` 2 unreachable-loop warnings). The fast ctest set passes 13 of 21. The 8 failures are 4 long-standing tests with their old digits (amr, amr_subcycling, transport's two order checks, spray's S0(b) and KH-RT mass) and 4 registered that night by their owners (ledger L6a, energetic P4 and P7a, chemistry_pair P2''(a), evaluation E2's two bars). **New failures: 0. No integration break in any pass.** Outside ctest, the MHD checks B, D, D2(b), I, I2 and K and route R's recorded failures fail as registered. Not covered by any pass: the 3 slow ctests, `crucible_ledger_c1` on the tip, a tier 1 restart at checkpoint version 4, and a build on the Mac.
 
 ### What is on main, by area (each with its evidence file; every check was registered before its code)
 1. **The two failures that blocked window H are fixed.**
@@ -35,11 +35,12 @@
 
 ### Next, in order
 1. The explicit reference rerun to 20 ms on main, then a version-4 checkpoint past t_L, then windows L and H and the spray's tier 1 check (`night_2026-11-29/runfail.md`, `spray.md`).
-2. A first full tier-1 run through the evaluation step, with one coarser-mesh member for the band (`night_2026-11-29/evaluate.md` has the commands).
-3. `gpu/bench.sh` and the other prepared timing scripts on a quiet machine; then the device step's per-step floor (the supply face's solve), the red-black smoother on the device, AMR on the device (`night_2026-11-29/gpu.md`).
-4. Route R's step control and its own rates and Jacobian, so the hot window's fallback can leave the CPU (`night_2026-11-29/chem.md`).
-5. The implicit prototype's criteria and the chamber study's implicit mode rerun with Anderson as the default; the stall with k and omega (`night_2026-11-29/implicit.md`).
-6. Regimes: an antimatter case that matches the paper's source; the MHD scheme's first-order interior and a case inside the model's range; the field carried in `Flow`'s own state (`night_2026-11-29/antimatter.md`, `compare.md`, `mhd.md`).
+2. The checks no integration pass covered: the 3 slow ctests, `crucible_ledger_c1` on the tip, a tier 1 restart at checkpoint version 4, a build on the Mac.
+3. A first full tier-1 run through the evaluation step, with one coarser-mesh member for the band (`night_2026-11-29/evaluate.md` has the commands).
+4. `gpu/bench.sh` and the other prepared timing scripts on a quiet machine; then the device step's per-step floor (the supply face's solve), the red-black smoother on the device, AMR on the device (`night_2026-11-29/gpu.md`).
+5. Route R's step control and its own rates and Jacobian, so the hot window's fallback can leave the CPU (`night_2026-11-29/chem.md`).
+6. The implicit prototype's criteria and the chamber study's implicit mode rerun with Anderson as the default; the stall with k and omega (`night_2026-11-29/implicit.md`).
+7. Regimes: an antimatter case that matches the paper's source; the MHD scheme's first-order interior and a case inside the model's range; the field carried in `Flow`'s own state (`night_2026-11-29/antimatter.md`, `compare.md`, `mhd.md`).
 
 ## 25 November 2026, 10:55 CST: i10s STOPPED and HELD (Ben: "stop all tasks being run by you on the backhouse computer")
 
