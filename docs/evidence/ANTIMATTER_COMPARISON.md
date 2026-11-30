@@ -2,7 +2,7 @@
 
 Written 29 November 2026 from about 23:30 CST by worker "compare", after the paper was opened for the first time at about 23:23. The paper: R. L. Keane and W.-M. Zhang, "Beamed Core Antimatter Propulsion: Engine Design and Optimization", arXiv:1205.2281v2 (16 May 2012; the comments say to be published in J. British Interplanetary Society). Our predictions: docs/evidence/ANTIMATTER.md sections 5, 7, 11 and 12.
 
-**Verdict.** The row that matches the paper's geometry is section 7's z_a = 3L/4 with the back open, predicted eta_n = 0.769 +- 0.002. The paper reports f_n of about 0.855 at those conditions (its headline is 0.85). Our prediction is 0.086 lower (10% of the published value). The published value lies outside every band we registered for this position, and above every value we registered there. It is a miss. Part of it has candidate causes in differences between the two calculations (the source, decay, and how the thrust is tallied), which the paper does not state fully; none of them is measured here, so the miss is unexplained as it stands.
+**Verdict.** The row that matches the paper's geometry is section 7's z_a = 3L/4 with the back open, predicted eta_n = 0.769 +- 0.002. The paper reports f_n of about 0.855 at those conditions (its headline is 0.85). Our prediction is 0.086 lower (10% of the published value). The published value lies outside every band we registered for this position, and above every value we registered there. It is a miss. Part of it has candidate causes in differences between the two calculations (the source, decay, and how the thrust is tallied), which the paper does not state fully. Runs made after the reading, and labelled not blind (section 7), size them: the one difference the paper states, its source moving toward the exhaust, is worth +0.031, about a third of the miss. The remaining 0.054 is the size of either of two differences in how the thrust is tallied (decay losses +0.038; backward escapes counted as zero +0.043), but the paper does not describe its tally, so that part stays unexplained.
 
 ## 1. Order of events (the commits prove the prediction preceded the reading)
 
@@ -86,7 +86,7 @@ Each item says which way it moves our number and how large it could be, labelled
 5. **pi-.** In an axisymmetric field a pi- follows the mirror image of a pi+'s orbit and has the same efficiency (guessed in section 7, not run). Not a candidate.
 6. **The paper's own scatter.** Neighbouring points at the same nominal conditions differ by 0.03 to 0.09 (section 2), more than their bars. If the 75%, 12.5 T point is high by that much, the gap narrows; this cannot be judged from the paper.
 
-Items 1 to 3 each could be several hundredths and all point the same way (the paper's number higher than ours). Together they could plausibly cover the 0.086, but that is a guess: none has been run, and items 2 and 3 depend on how the paper tallied, which it does not state. **The miss is therefore reported as unexplained**, with these as the candidates to test.
+Items 1 to 3 each could be several hundredths and all point the same way (the paper's number higher than ours). Together they could plausibly cover the 0.086, but that is a guess: none has been run, and items 2 and 3 depend on how the paper tallied, which it does not state. **The miss is therefore reported as unexplained**, with these as the candidates to test. (Written before section 7's not-blind runs, which then measured items 1 to 3.)
 
 ## 6. What the comparison does and does not show
 
