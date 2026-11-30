@@ -52,6 +52,11 @@ struct MhdDefinition {
     // Test only (MHD.md, check D2): central axial slopes at interior columns without the limiter. Not a supported scheme.
     bool unlimitedAxialSlopes{false};
     EmfAverage emf{EmfAverage::Mean};
+    // Dual energy (MHD.md section 20): rho s, s = p / rho^gamma, carried beside E; where E's thermal part is at most
+    // dualThreshold of E the pressure comes from it, and after each step E is reset from it there with the change booked
+    // as Field::syncEnergy (in the energy balance). Needs every species constant-cp with one gamma.
+    bool dualEnergy{false};
+    double dualThreshold{1e-3};
 };
 // Coulomb logarithm and transverse Spitzer resistivity [ohm m] (NRL Plasma Formulary 2019, p. 34), n_e in m^-3, T_e in eV.
 double coulombLogarithm(double electronDensity, double electronTemperature, double charge);
@@ -83,7 +88,7 @@ public:
     double stableDt();
     // Recompute the cell primitives from the current state: cell(), field() and measurements() read them, and a step
     // leaves its second stage's (as Flow's do, so the temperature guesses follow the gas step's sequence).
-    void refreshCells() { refresh(state_,psi_,partial_); }
+    void refreshCells() { refresh(state_,psi_,partial_,entropy_); }
     // The thrust ledger and budgets in Measurements' definitions; bodyAxialForce is the coil's line, the integral of
     // (J1 x b0)_z, and its reaction enters deviceThrust.
     [[nodiscard]] Measurements measurements() const;
@@ -96,6 +101,8 @@ public:
         // The coil's axial force [N] from the induced currents, plasma and conducting wall together: minus the cross
         // stress through the open ends, -(bodyAxial - the wall faces' share), the last step's (MHD.md section 11).
         double coilForce{};
+        double syncEnergy{};            // the dual energy's synchronisation, summed [J] (in the energy balance)
+        std::uint64_t entropyCells{};   // cells whose pressure came from rho s in the last refresh
         std::uint64_t fallbacks{};
     };
     [[nodiscard]] Field field() const;
@@ -133,6 +140,11 @@ private:
     std::size_t ns_{};
     std::vector<double> partial_, partialStage_, partialNext_, partialRhs_;
     std::vector<double> fractions_, yAxialLow_, yAxialHigh_, yRadialLow_, yRadialHigh_;
+    // Dual energy: rho s per cell (state, stages, derivative), the medium's one gamma, the synchronisation's sum.
+    std::vector<double> entropy_, entropyStage_, entropyNext_, entropyRhs_;
+    double gamma_{}, sync_{};
+    std::uint64_t entropyCells_{};
+    void synchronise(std::vector<State>& s, const std::vector<double>& psi, const std::vector<double>& partial, std::vector<double>& entropy);
     std::vector<State> state_, stage_, next_, rhs_;
     std::vector<double> psi_, psiStage_, psiNext_, psiRhs_;
     std::vector<Cell> cells_, axialLow_, axialHigh_, radialLow_, radialHigh_;
@@ -147,12 +159,14 @@ private:
     double massFlux_{}, energyFlux_{}, momentumSource_{}, momentumGross_{}, joule_{};
     Rates last_{}, integrated_{};
     bool firstOrder_{false};
-    void refresh(const std::vector<State>& s, const std::vector<double>& psi, const std::vector<double>& partial);
+    void refresh(const std::vector<State>& s, const std::vector<double>& psi, const std::vector<double>& partial, const std::vector<double>& entropy);
     void reconstruct();
     void resistive(const std::vector<double>& psi);
     Rates rhs(const std::vector<State>& s, const std::vector<double>& psi, const std::vector<double>& partial,
-              std::vector<State>& d, std::vector<double>& dpsi, std::vector<double>& dpartial);
-    [[nodiscard]] bool admissible(const std::vector<State>& s, const std::vector<double>& psi, const std::vector<double>& partial) const;
+              const std::vector<double>& entropy, std::vector<State>& d, std::vector<double>& dpsi, std::vector<double>& dpartial,
+              std::vector<double>& dentropy);
+    [[nodiscard]] bool admissible(const std::vector<State>& s, const std::vector<double>& psi, const std::vector<double>& partial,
+                                  const std::vector<double>& entropy) const;
     [[nodiscard]] std::array<double, 2> applied(double z, double r) const;
 };
 } // namespace crucible

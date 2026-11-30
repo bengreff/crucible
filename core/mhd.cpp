@@ -134,6 +134,18 @@ Mhd::Mhd(MhdDefinition d):definition_(std::move(d)),mesh_(definition_.gas),mediu
     nodeK_.assign(nodes,0);nodeM_.assign(nodes,0);nodeJ_.assign(nodes,0);nodeE_.assign(nodes,0);
     for(auto* v:{&partial_,&partialStage_,&partialNext_,&partialRhs_,&fractions_,&yAxialLow_,&yAxialHigh_,&yRadialLow_,&yRadialHigh_})
         v->assign(n*ns_,0.0);
+    for(auto* v:{&entropy_,&entropyStage_,&entropyNext_,&entropyRhs_}) v->assign(n,0.0);
+    if(definition_.dualEnergy) {
+        // One gamma for the medium: every species constant-cp (cp/R = a0 in both ranges, no T terms) with the same a0.
+        double a0=0;
+        for(const auto& sp:medium_.species()) {
+            bool constant=sp.low[0]==sp.high[0] && sp.tLow==0;
+            for(int k=1;k<5;++k) constant=constant && sp.low[k]==0 && sp.high[k]==0;
+            if(!constant || (a0!=0 && sp.low[0]!=a0)) throw std::invalid_argument("Mhd: dual energy needs constant-cp species of one gamma.");
+            a0=sp.low[0];
+        }
+        gamma_=a0/(a0-1);
+    }
 }
 std::array<double,2> Mhd::applied(double z,double r) const {
     auto b=definition_.applied.field(z,r);
@@ -173,11 +185,12 @@ void Mhd::setInitialState(const std::vector<Primitive>& cells,const std::vector<
         const double t=w.p/(w.rho*medium_.gasConstant(yq));
         const auto u=conservative(w,medium_.internalEnergy(t,yq));
         for(std::size_t k=0;k<ns_;++k) partial_[q*ns_+k]=w.rho*yq[k];
+        if(definition_.dualEnergy) entropy_[q]=w.p/std::pow(w.rho,gamma_-1);
         const auto b=cellField(psi_,i,j);const double bt=toroidal[q]/kRootMu0;
         state_[q]={u[0],u[1],u[2],u[3]+(0.5*w.rho*sq(swirl[q])+0.5*(sq(b[0])+sq(b[1])+sq(bt))),w.rho*swirl[q],bt};
         temperature_[q]=t;
     }
-    time_=dt_=0;steps_=rejected_=fallbacks_=0;
+    time_=dt_=0;steps_=rejected_=fallbacks_=0;sync_=0;
     massFlux_=energyFlux_=momentumSource_=momentumGross_=joule_=0;last_=integrated_={};
     initialMass_=initialEnergy_=initialMomentum_=0;
     for(std::size_t q=0;q<state_.size();++q) {
@@ -198,7 +211,8 @@ double Mhd::resistivityAt(const Cell& w,double t) const {
 }
 // Positive density, finite values and internal energy above the floor, without touching the temperature guesses
 // (as Flow::admissible, so a rejected attempt leaves the same guesses as the gas step's).
-bool Mhd::admissible(const std::vector<State>& s,const std::vector<double>& psi,const std::vector<double>& partial) const {
+bool Mhd::admissible(const std::vector<State>& s,const std::vector<double>& psi,const std::vector<double>& partial,
+                     const std::vector<double>& entropy) const {
     const auto& m=mesh_;
     for(int i=0;i<m.nz;++i) for(int j=0;j<m.nr;++j) {
         const auto q=m.index(i,j);const auto& u=s[q];const double* rk=partial.data()+q*ns_;
@@ -211,13 +225,20 @@ bool Mhd::admissible(const std::vector<State>& s,const std::vector<double>& psi,
         const auto b=cellField(psi,i,j);
         const double kinetic=(sq(u[1])+sq(u[2]))/(2*u[0]);
         const double e=(u[3]-kinetic-sq(u[4])/(2*u[0])-0.5*(sq(b[0])+sq(b[1])+sq(u[5])))/u[0];
+        if(definition_.dualEnergy) {
+            // With dual energy the pressure can come from rho s: admissible if either source is.
+            if(!(u[0]*(e-floor)>definition_.dualThreshold*u[3]) && !(entropy[q]>0 && std::isfinite(entropy[q]))) return false;
+            continue;
+        }
         if(!(e>floor)) return false;
     }
     return true;
 }
 // Cell primitives and temperatures of a state, as Flow::refresh (the same arithmetic for the gas part).
-void Mhd::refresh(const std::vector<State>& s,const std::vector<double>& psi,const std::vector<double>& partial) {
+void Mhd::refresh(const std::vector<State>& s,const std::vector<double>& psi,const std::vector<double>& partial,
+                  const std::vector<double>& entropy) {
     const auto& m=mesh_;
+    entropyCells_=0;
     for(int i=0;i<m.nz;++i) for(int j=0;j<m.nr;++j) {
         const auto q=m.index(i,j);const auto& u=s[q];
         double* y=fractions_.data()+q*ns_;
@@ -227,7 +248,18 @@ void Mhd::refresh(const std::vector<State>& s,const std::vector<double>& psi,con
         if(!(u[0]>0)) throw std::runtime_error("Mhd: non-positive density.");
         const double kinetic=(sq(u[1])+sq(u[2]))/(2*u[0]);
         const double e=(u[3]-kinetic-sq(u[4])/(2*u[0])-0.5*(sq(b[0])+sq(b[1])+sq(u[5])))/u[0];
-        if(!(e>medium_.energyFloor(y))) throw std::runtime_error("Mhd: internal energy at or below the floor.");
+        const double floor=medium_.energyFloor(y);
+        if(definition_.dualEnergy && !(u[0]*(e-floor)>definition_.dualThreshold*u[3])) {
+            // The pressure from rho s (MHD.md section 20).
+            if(!(entropy[q]>0)) throw std::runtime_error("Mhd: neither the energy nor the entropy gives a pressure.");
+            const double p=entropy[q]*std::pow(u[0],gamma_-1),t=p/(u[0]*medium_.gasConstant(y));
+            const auto props=medium_.properties(t,y);
+            temperature_[q]=t;sound_[q]=std::sqrt((props.cv+props.r)/props.cv*props.r*t);
+            cells_[q]={u[0],u[1]/u[0],u[2]/u[0],p,u[4]/u[0],u[5],b[0],b[1]};
+            ++entropyCells_;
+            continue;
+        }
+        if(!(e>floor)) throw std::runtime_error("Mhd: internal energy at or below the floor.");
         const double t=medium_.temperature(e,y,temperature_[q]);
         if(!std::isfinite(t)) throw std::runtime_error("Mhd: no temperature.");
         const auto props=medium_.properties(t,y);
@@ -329,9 +361,13 @@ void Mhd::resistive(const std::vector<double>& ps) {
     }
 }
 Mhd::Rates Mhd::rhs(const std::vector<State>& s,const std::vector<double>& psi,const std::vector<double>& partial,
-                    std::vector<State>& d,std::vector<double>& dpsi,std::vector<double>& dpartial) {
+                    const std::vector<double>& entropy,std::vector<State>& d,std::vector<double>& dpsi,std::vector<double>& dpartial,
+                    std::vector<double>& dentropy) {
     const auto& m=mesh_;const auto& df=definition_;
-    refresh(s,psi,partial);
+    refresh(s,psi,partial,entropy);
+    const bool dual=df.dualEnergy;
+    std::vector<double> axialEntropy(dual?axialArea_.size():0),radialEntropy(dual?radialArea_.size():0);
+    auto entropyOf=[&](const Cell& c){return c.p/std::pow(c.rho,gamma_);};
     reconstruct();
     const bool resist=df.resistivity!=Resistivity::Ideal,split=df.applied.present();
     if(resist) resistive(psi);
@@ -403,7 +439,8 @@ Mhd::Rates Mhd::rhs(const std::vector<State>& s,const std::vector<double>& psi,c
         State f{};double emf=0;std::array<double,2> cn{};
         face(l,r,1,0,bn1,b0Axial_[fi],false,f,emf,cn,tl,tr);
         {const auto& y=f[0]>=0?yl:yr;const double a=axialArea_[fi];
-         for(std::size_t k=0;k<ns_;++k) axialSpecies[fi*ns_+k]=a*f[0]*y[k];}
+         for(std::size_t k=0;k<ns_;++k) axialSpecies[fi*ns_+k]=a*f[0]*y[k];
+         if(dual) axialEntropy[fi]=a*f[0]*(f[0]>=0?entropyOf(l):entropyOf(r));}
         if(resist) {
             const double e=0.5*(nodeE_[node(i,j)]+nodeE_[node(i,j+1)]);
             const double br=i==0?(df.inflow.enabled?0:cells_[ir].br):i==m.nz?cells_[il].br:0.5*(l.br+r.br);
@@ -431,7 +468,8 @@ Mhd::Rates Mhd::rhs(const std::vector<State>& s,const std::vector<double>& psi,c
         State f{};double emf=0;std::array<double,2> cn{};
         face(l,r,nz,nr,bn1,b0Radial_[fi],wall,f,emf,cn,tl,tr);
         {const auto& y=f[0]>=0?yl:yr;
-         for(std::size_t k=0;k<ns_;++k) radialSpecies[fi*ns_+k]=a*f[0]*y[k];}
+         for(std::size_t k=0;k<ns_;++k) radialSpecies[fi*ns_+k]=a*f[0]*y[k];
+         if(dual) radialEntropy[fi]=a*f[0]*(f[0]>=0?entropyOf(l):entropyOf(r));}
         if(resist && !wall) {
             const double e=0.5*(nodeE_[node(i,j)]+nodeE_[node(i+1,j)]);
             f[3]+=e*(0.5*(l.bz+r.bz)*nr-0.5*(l.br+r.br)*nz);
@@ -470,9 +508,15 @@ Mhd::Rates Mhd::rhs(const std::vector<State>& s,const std::vector<double>& psi,c
             sk-=radialSpecies[r1*ns_+k];
             dpartial[q*ns_+k]=sk/cell.volume;
         }
+        if(dual) {
+            double se=axialEntropy[a0]-axialEntropy[a1]-radialEntropy[r1];
+            if(j>0) se+=radialEntropy[r0];
+            dentropy[q]=se/cell.volume;
+        }
         if(resist) {
             const double jc=0.25*(nodeJ_[node(i,j)]+nodeJ_[node(i+1,j)]+nodeJ_[node(i,j+1)]+nodeJ_[node(i+1,j+1)]);
             rt.joule+=etaCell_[q]*jc*jc*cell.volume;
+            if(dual) dentropy[q]+=(gamma_-1)*etaCell_[q]*jc*jc/std::pow(w.rho,gamma_-1);  // the Joule heat's share
         }
     }
     // Node EMFs: the mean of the adjacent faces' (or, with EmfAverage::Upwind, Gardiner and Stone's E^contact at
@@ -517,7 +561,7 @@ Mhd::Rates Mhd::rhs(const std::vector<State>& s,const std::vector<double>& psi,c
 }
 double Mhd::stableDt() {
     const auto& m=mesh_;
-    refresh(state_,psi_,partial_);
+    refresh(state_,psi_,partial_,entropy_);
     double dt=std::numeric_limits<double>::infinity();
     for(int i=0;i<m.nz;++i) for(int j=0;j<m.nr;++j) {
         const auto q=m.index(i,j);const auto& w=cells_[q];
@@ -545,22 +589,25 @@ double Mhd::step(double maxDt) {
     for(int attempt=0;attempt<14;++attempt) {
         try {
             const std::size_t np=partial_.size();
-            const Rates r1=rhs(state_,psi_,partial_,rhs_,psiRhs_,partialRhs_);
+            const Rates r1=rhs(state_,psi_,partial_,entropy_,rhs_,psiRhs_,partialRhs_,entropyRhs_);
             for(std::size_t q=0;q<n;++q) for(int k=0;k<6;++k) stage_[q][k]=state_[q][k]+dt*rhs_[q][k];
             for(std::size_t k=0;k<np;++k) partialStage_[k]=partial_[k]+dt*partialRhs_[k];
             for(std::size_t k=0;k<nodes;++k) psiStage_[k]=psi_[k]+dt*psiRhs_[k];
-            if(!admissible(stage_,psiStage_,partialStage_)) throw std::runtime_error("Mhd: stage not admissible.");
-            const Rates r2=rhs(stage_,psiStage_,partialStage_,rhs_,psiRhs_,partialRhs_);
+            if(definition_.dualEnergy) for(std::size_t q=0;q<n;++q) entropyStage_[q]=entropy_[q]+dt*entropyRhs_[q];
+            if(!admissible(stage_,psiStage_,partialStage_,entropyStage_)) throw std::runtime_error("Mhd: stage not admissible.");
+            const Rates r2=rhs(stage_,psiStage_,partialStage_,entropyStage_,rhs_,psiRhs_,partialRhs_,entropyRhs_);
             for(std::size_t q=0;q<n;++q) for(int k=0;k<6;++k) next_[q][k]=0.5*(state_[q][k]+stage_[q][k]+dt*rhs_[q][k]);
             for(std::size_t k=0;k<np;++k) partialNext_[k]=0.5*(partial_[k]+partialStage_[k]+dt*partialRhs_[k]);
             for(std::size_t k=0;k<nodes;++k) psiNext_[k]=0.5*(psi_[k]+psiStage_[k]+dt*psiRhs_[k]);
-            if(!admissible(next_,psiNext_,partialNext_)) throw std::runtime_error("Mhd: step not admissible.");
+            if(definition_.dualEnergy) for(std::size_t q=0;q<n;++q) entropyNext_[q]=0.5*(entropy_[q]+entropyStage_[q]+dt*entropyRhs_[q]);
+            if(!admissible(next_,psiNext_,partialNext_,entropyNext_)) throw std::runtime_error("Mhd: step not admissible.");
+            if(definition_.dualEnergy) synchronise(next_,psiNext_,partialNext_,entropyNext_);
             auto mean=[](double x,double y){return 0.5*(x+y);};
             last_={mean(r1.mass,r2.mass),mean(r1.energy,r2.energy),mean(r1.inlet,r2.inlet),mean(r1.outlet,r2.outlet),
                    mean(r1.inletMomentum,r2.inletMomentum),mean(r1.outletMomentum,r2.outletMomentum),
                    mean(r1.wallAxial,r2.wallAxial),mean(r1.bodyAxial,r2.bodyAxial),mean(r1.joule,r2.joule),
                    mean(r1.wallCross,r2.wallCross)};
-            state_.swap(next_);psi_.swap(psiNext_);partial_.swap(partialNext_);time_+=dt;dt_=dt;++steps_;
+            state_.swap(next_);psi_.swap(psiNext_);partial_.swap(partialNext_);entropy_.swap(entropyNext_);time_+=dt;dt_=dt;++steps_;
             massFlux_+=dt*last_.mass;energyFlux_+=dt*last_.energy;joule_+=dt*last_.joule;
             momentumSource_+=dt*(last_.inletMomentum-last_.outletMomentum+last_.wallAxial+last_.bodyAxial);
             momentumGross_+=dt*(std::abs(last_.inletMomentum)+std::abs(last_.outletMomentum)+std::abs(last_.wallAxial)+std::abs(last_.bodyAxial));
@@ -572,6 +619,26 @@ double Mhd::step(double maxDt) {
         ++rejected_;dt*=0.5;
     }
     throw std::runtime_error("Mhd: could not advance an admissible state after 14 timestep reductions (last: "+why+").");
+}
+// Dual energy's synchronisation (MHD.md section 20): where E's thermal part is reliable, rho s from it; elsewhere E from
+// rho s, the change summed in sync_ (booked in the energy balance).
+void Mhd::synchronise(std::vector<State>& s,const std::vector<double>& psi,const std::vector<double>& partial,std::vector<double>& entropy) {
+    const auto& m=mesh_;std::vector<double> y(ns_);
+    for(int i=0;i<m.nz;++i) for(int j=0;j<m.nr;++j) {
+        const auto q=m.index(i,j);auto& u=s[q];
+        normalise(partial.data()+q*ns_,ns_,y.data());
+        const auto b=cellField(psi,i,j);
+        const double other=(sq(u[1])+sq(u[2]))/(2*u[0])+sq(u[4])/(2*u[0])+0.5*(sq(b[0])+sq(b[1])+sq(u[5]));
+        const double e=(u[3]-other)/u[0],floor=medium_.energyFloor(y.data()),r=medium_.gasConstant(y.data());
+        if(u[0]*(e-floor)>definition_.dualThreshold*u[3]) {
+            const double t=medium_.temperature(e,y.data(),temperature_[q]);
+            entropy[q]=u[0]*r*t/std::pow(u[0],gamma_-1);
+        } else {
+            const double p=entropy[q]*std::pow(u[0],gamma_-1),t=p/(u[0]*r);
+            const double E=u[0]*medium_.internalEnergy(t,y.data())+other;
+            sync_+=(E-u[3])*m.cells[q].volume;u[3]=E;
+        }
+    }
 }
 void Mhd::advanceTo(double target) {
     if(!std::isfinite(target) || target<time_) throw std::invalid_argument("Invalid target time.");
@@ -608,13 +675,14 @@ Measurements Mhd::measurements() const {
     out.momentumBalanceScale=std::max(std::abs(initialMomentum_)+momentumGross_,std::numeric_limits<double>::min());
     out.momentumBalanceError=(out.axialMomentum-initialMomentum_-momentumSource_)/out.momentumBalanceScale;
     out.massBalanceError=(out.mass-initialMass_-massFlux_)/initialMass_;
-    out.energyBalanceError=(out.energy-initialEnergy_-energyFlux_)/initialEnergy_;
+    out.energyBalanceError=(out.energy-initialEnergy_-energyFlux_-sync_)/initialEnergy_;
     return out;
 }
 Mhd::Field Mhd::field() const {
     const auto& m=mesh_;
     Field out{};out.minBeta=std::numeric_limits<double>::infinity();out.fallbacks=fallbacks_;out.jouleHeat=joule_;
     out.coilForce=-(last_.bodyAxial-last_.wallCross);
+    out.syncEnergy=sync_;out.entropyCells=entropyCells_;
     double bmax=0;
     for(std::size_t q=0;q<cells_.size();++q) {
         const auto& w=cells_[q];const auto& b0=b0Cell_[q];

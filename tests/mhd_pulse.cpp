@@ -4,7 +4,7 @@
 // outside the wall. The MHD step carries the pulse and the background as two species of one gas (a tracer), with a
 // constant magnetic diffusivity (a stated scan parameter), a conducting wall and transmissive ends. Every step's exit
 // elements and the coil's power go to ledger::PulseAccumulator; the pulse ledger is printed at the end of a short run.
-// Usage: crucible_mhd_pulse [steps] [nz] [nr] [background density kg/m^3] [background pressure Pa] [coil centre field T]
+// Usage: crucible_mhd_pulse [steps] [nz] [nr] [background density kg/m^3] [background pressure Pa] [coil centre field T] [dual 0/1]
 #include "core/coil.hpp"
 #include "core/ledger.hpp"
 #include "core/mhd.hpp"
@@ -19,6 +19,7 @@ int main(int argc,char** argv) {
     std::setvbuf(stdout,nullptr,_IONBF,0);
     const int steps=argc>1?std::atoi(argv[1]):4000,nz=argc>2?std::atoi(argv[2]):80,nr=argc>3?std::atoi(argv[3]):20;
     const double rhoBackground=argc>4?std::atof(argv[4]):1e-6,pBackground=argc>5?std::atof(argv[5]):1,coilField=argc>6?std::atof(argv[6]):0.1;
+    const bool dual=argc>7 && std::atoi(argv[7])!=0;
     // Inputs (stated, synthetic): one gas of ion-electron pairs of hydrogen, gamma 5/3, R = R_u / 0.504.
     const Gas gas{5.0/3,Medium::universalGasConstant/0.504};
     Definition d;d.nz=nz;d.nr=nr;d.length=0.4;d.inletRadius=0.1;d.experiment=Case::UniformDuct;d.backPressure=1e-3;
@@ -33,7 +34,7 @@ int main(int argc,char** argv) {
     field::Coils coil;const double loopRadius=0.15,centre=coilField;
     coil.addLoop(loopRadius,0.05,2*loopRadius*centre/field::kMu0);
     MhdDefinition md;md.gas=d;md.applied=appliedField(coil);
-    md.resistivity=Resistivity::Constant;md.magneticDiffusivity=10;
+    md.resistivity=Resistivity::Constant;md.magneticDiffusivity=10;md.dualEnergy=dual;
     Mhd m(md);
     const auto state=pulse.initialState(m.mesh());
     m.setInitialState(state.cells,state.swirl,state.toroidal,{},state.massFractions);
@@ -47,7 +48,7 @@ int main(int argc,char** argv) {
     double w=m.field().interactionEnergy,expelledPulse=0,expelledBackground=0;
     ledger::PulseAccumulator accumulator;
     const auto& mesh=m.mesh();
-    std::printf("background %.3e kg/m^3 at %.3e Pa; coil centre field %.3e T\n",rhoBackground,pBackground,coilField);
+    std::printf("background %.3e kg/m^3 at %.3e Pa; coil centre field %.3e T; dual energy %s\n",rhoBackground,pBackground,coilField,dual?"on":"off");
     for(int k=1;k<=steps;++k) {
         double dt=0;
         try { dt=m.step(); }
@@ -80,7 +81,8 @@ int main(int argc,char** argv) {
     {const auto s=m.measurements();const auto f=m.field();
      std::printf("end t %.4e s, steps %llu; budgets mass %.2e energy %.2e momentum %.2e; div B %.2e; storage %.4e J; expelled pulse %.4e kg, background %.4e kg; |b1| %.3e T, min beta %.3e\n",
                  s.time,static_cast<unsigned long long>(s.steps),s.massBalanceError,s.energyBalanceError,s.momentumBalanceError,f.maxDivergence,
-                 storage,expelledPulse,expelledBackground,f.maxInduced,f.minBeta);}
+                 storage,expelledPulse,expelledBackground,f.maxInduced,f.minBeta);
+     std::printf("dual energy: sync %.4e J, cells on rho s at the end %llu\n",f.syncEnergy,static_cast<unsigned long long>(f.entropyCells));}
     if(!(accumulator.totals().mass>0)) { std::printf("pulse ledger: no efflux yet in this window (nothing to form it from)\n");return 0; }
     const auto r=accumulator.result(pulse.energy(),storage,pulse.frozenIonization(expelledPulse));
     std::printf("pulse ledger over %.4e s (a short window: most of the pulse is still inside, so storage dominates; the background's "
