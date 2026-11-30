@@ -181,6 +181,12 @@ What stays the MHD model's own after integration, because the physics differs: t
 
 **The coil's reaction.** The thrust ledger's body line (`Measurements::bodyAxialForce`) is the discrete integral of (J1 x b0)_z, and device thrust = inlet + wall + body - ambient as for gas (LEDGER.md section 4: "reaction on the coil"). The shared ledger's thrust F = M + A_p is the exit plane's; the two agree when the run is settled (dP_z/dt = 0), which the driver's start-up transient is not.
 
+**The coil's line and the conducting wall (derived, 29 November about 22:43 CST).** The body line is the coil field's force on the plasma's currents: by the discrete identity of the split form, the sum over cells of the face cross stresses is the cross stress C = b0 b1 + b1 b0 - (b0 . b1) I through the domain's boundary, the two open ends and the side wall (interior faces cancel). A perfectly conducting wall carries induced surface currents of its own, K = n x (b1 outside - b1 inside); with the exterior induced field taken as zero (a closed perfectly conducting shell; the open ends make this an approximation), the coil field's force on that sheet is minus the wall faces' share of the boundary integral. So:
+- the force on the coil from all the induced currents (plasma and wall) is minus the cross stress through the open ends alone, `Field::coilForce` = -(bodyAxial - the wall faces' share);
+- the force between the coil and the wall's sheet is internal to the device (coil and wall are both structure), so device thrust = inlet + wall + body - ambient is unchanged by it; what it changes is how the reaction divides between the coil's mount and the wall's;
+- the shared ledger's body line stays the coil's force on the medium, as LEDGER.md section 4 defines it; `coilForce` is reported beside it for the structure.
+A cross-check for later (not registered yet): the same force from `field::Field::axialForceOnRing` on the coil, with the induced field at the coil computed by Biot-Savart from the plasma's nodal J_theta rings and the wall's sheet currents.
+
 Still open (section 8, item 6): the coil driver's power (dW/dt of the interaction energy W, which the step reports, plus the coil field's share of the boundary Poynting flux) as the ledger's "field work" power in.
 
 ## 12. Checks H and I: the hoop terms (registered before their code, 29 November about 22:40 CST)
