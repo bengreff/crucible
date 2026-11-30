@@ -115,4 +115,14 @@ Written on 29 November 2026 before `core/ledger.*` and `tests/ledger_tests.cpp` 
 
 **L5: PASS** (same machine and binary; measured). The six values (lower edge 92.5, upper edge 107.5, the two quadrature sums, the model class's two subtotals) all match to 0 in the last place printed, against 1e-12.
 
-L4: the 64x12 run to 8 ms was launched on backhouse at 21:57 CST (`runs/c1`, done-file `done`); its result is entered below when it ends.
+**L4: FAIL on two of its three bars** (C1 eqtt, 64x12, to 8 ms, one thread, 12 min 33 s of wall on a loaded backhouse, 135,447 steps; all measured; period mean over the last millisecond).
+
+| Bar | Measured | Bar |
+|---|---|---|
+| mass flow, elements against the booked outlet (0.4000000 kg/s) | 2.26% high | 1% |
+| vacuum thrust at the exit, elements against the booked 1,675.58 N | 1.52% high | 1% |
+| residual over the available power | 0.38% | 1% |
+
+The cause is the one named when the bars were guessed: the elements are cell values half a cell upstream of the exit face, where the gas is denser. The first-order offset is larger than the guess allowed. The ledger's lines on those elements (reported, not judged; fractions of the available 5.343 MW): jet 66.19% (eta 0.662), thermal 41.10%, transverse 2.12%, non-uniform 0.02%, wall heat 0.63%, bound 0.06%, unmixed 0 (the supply is premixed), storage 0, pressure credit 9.74%, residual -0.38%. They are the right size for a nozzle of area ratio 10, whose exhaust leaves hot, but they carry the 2% offset, so they are not quoted as C1's ledger yet.
+
+**L4b, pre-registered** (29 November, after L4's result and before the change it judges). The elements are taken at the exit face: each ring's density, velocities, pressure, temperature and mass fractions extrapolated linearly from the last two columns' cells (1.5 times the last less 0.5 times the one before; mass fractions floored at 0 and renormalised). Same run, same three bars at 1%. Expected: the mass and thrust errors fall by several times, since the offset is first order in the cell size and the extrapolation removes that order. The driver prints both forms from the same final state. If L4b also fails, the next step is to take the elements from the outlet faces' own fluxes inside `Flow`, which makes the two sums equal by construction.
