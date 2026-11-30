@@ -1,0 +1,94 @@
+# The shared performance ledger
+
+Started 29 November 2026. Ben's direction that night: one full engine simulation and its evaluation in well under an hour on one workstation, and for the regimes past chemical, "consistent assumptions and methods across regimes, if not similar computational algorithms". He chose the shared ledger as the first step of the generalization, before the magnetic nozzle or antimatter.
+
+This file defines what every regime reports, in the same words and by the same arithmetic. The definitions are fixed here before the code (`core/ledger.*`) and before the checks at the end are built or run.
+
+## 1. Why a ledger comes first
+
+Mission analysis compares engines through a few numbers, above all the efficiency eta in P_jet = F c / 2 = eta P. Each engine family today produces eta with its own model and its own definition of P. If CRUCIBLE's four regimes each reported their own eta, a difference between two engines would again be partly a difference of definitions. So the definition is written once, against quantities every regime has: mass, momentum and energy crossing the device's boundary.
+
+## 2. The control volume
+
+The device from its supply faces to its exit station. Everything is a rate averaged over a sample period (`periodMean`), so a settled run's ledger does not carry the landing-step error (PERIOD_MEAN.md).
+
+What crosses the boundary:
+- **Efflux elements.** Each carries a mass flow dm [kg/s], an axial velocity u_z, a transverse speed u_t (radial and swirl together), a pressure force p dA on the exit station (zero for particles), and a specific enthalpy split into unmixed, bound and thermal parts (below). A gas ring of the exit plane is one element. A spray parcel leaving, a plasma ring, and a bundle of pions are elements of the same kind. This is what makes the ledger the same in every regime: it never asks what the element is.
+- **Power in**, by name: the supplies' total enthalpy flow, the igniter, any declared external heating, and the work of body forces on the medium (the field's work in the plasma regimes).
+- **Wall heat**, the net heat leaving the medium through walls [W]. Negative when the walls heat the gas.
+- **Storage**, dE/dt of the medium inside [W]. Zero when settled; reported, not assumed.
+
+## 3. Definitions (the same in every regime)
+
+For an element with temperature T and composition Y:
+- **Dead state.** The lowest-enthalpy composition its elements can form, at T = 0: Y_dead. For H/O gas that is H2O plus the left-over H2 or O2. For a plasma it is the neutral ground-state gas. Its enthalpy is h_dead = h(0, Y_dead).
+- **Bound enthalpy** h_b = h(0, Y) - h(0, Y_dead): energy held in the composition (unrecombined radicals, ionization). Never negative.
+- **Unmixed enthalpy** h_u = h(0, Y_dead) - h_dead,in, with h_dead,in the dead-state enthalpy of all the supplied elements taken together. It is the energy an element cannot release because the partner it would react with left in another element. Never negative: the elements' dead states, taken together, are one composition the whole supply could form.
+- **Thermal enthalpy** h_t = h(T, Y) - h(0, Y): energy held as heat at the exit's own composition.
+- Kinetic energy per mass: u_z^2 / 2 axial and u_t^2 / 2 transverse.
+
+Totals, with sums over the elements:
+- mdot = sum dm. Momentum flow M = sum dm u_z. Pressure force A_p = sum p dA.
+- **Vacuum thrust** F = M + A_p. **Effective exhaust speed** c = F / mdot. Isp = c / g0, g0 = 9.80665 m/s^2.
+- **Available power** P_av = P_in - mdot_in h_dead,in: the power an ideal conversion could turn into directed kinetic energy (expansion to zero pressure at the dead composition). P_in is the power in of section 2, and h_dead,in the dead-state enthalpy of the supplied elements.
+- **Jet power** P_jet = F^2 / (2 mdot).
+- **Efficiency** eta = P_jet / P_av. With c_max = sqrt(2 P_av / mdot), eta = (c / c_max)^2. This is the eta of mission analysis, with P defined.
+
+The loss lines, all in watts, each also quoted as a fraction of P_av:
+
+| Line | Definition | What it means |
+|---|---|---|
+| unmixed | sum dm h_u | reactants that left side by side without meeting |
+| bound | sum dm h_b | energy leaving in the composition: frozen dissociation, ionization |
+| thermal | sum dm h_t | heat not expanded out by the exit station |
+| transverse | sum dm u_t^2 / 2 | motion not along the axis: divergence, swirl |
+| non-uniform | sum dm u_z^2 / 2 - M^2 / (2 mdot) | an uneven axial profile; never negative (Cauchy-Schwarz) |
+| wall heat | net heat out through the walls | |
+| storage | dE/dt inside | zero when settled |
+| pressure credit | P_jet - M^2 / (2 mdot) | thrust the exit pressure adds beyond the momentum flow; subtracts from the losses |
+| residual | P_av - P_jet - (the seven losses) + credit | closes to round-off if every input is exact; otherwise it is the ledger's own error and is reported |
+
+The identity the code must satisfy to round-off, given its inputs: the kinetic power sum dm (u_z^2 + u_t^2) / 2 equals M^2 / (2 mdot) + non-uniform + transverse, and P_jet = M^2 / (2 mdot) + credit.
+
+The **thrust ledger** is the momentum counterpart and already exists in `Measurements`: device thrust = supply-face momentum flow + wall axial force + body axial force - ambient force. The ledger carries those lines unchanged. The body force line is where a coil's reaction enters.
+
+Not yet covered: relativistic elements. For them the kinetic line becomes (gamma - 1) c^2 and the momentum gamma u; the definitions above are the low-speed limit. That extension is made with the antimatter regime, with its own check.
+
+## 4. What each regime fills in
+
+| Line | Chemical (built) | Magnetic nozzle | Pulsed fusion | Antimatter |
+|---|---|---|---|---|
+| elements | exit-plane gas rings; liquid parcels leaving | exit-station plasma rings | the same, integrated over a pulse | charged products as particles; the heated medium as rings |
+| power in | supply enthalpy, igniter | source plasma enthalpy, field work | the supplied pulse's energy | energy deposited by products in the medium, and the charged products' own |
+| dead state | H2O + left-over reactant at 0 K | neutral gas at 0 K | neutral gas at 0 K | the same for the medium |
+| unmixed | fuel-rich and oxidizer-rich streaks at the exit | none (one working gas) | none | none |
+| bound | unrecombined species | ionization (the "frozen flow" loss) | ionization | ionization |
+| transverse | radial velocity | plume divergence | plume divergence | product divergence |
+| wall heat | conduction to walls | plasma to walls | radiation and neutrons to structure | gammas and neutral products to structure |
+| body force | none | reaction on the coil | reaction on the coil | reaction on the coil |
+
+The assumptions shared by all four: the same control volume, the same dead-state rule, the same period mean, the same split of the energy, the same band rule (section 5). The gas is taken as a gas at the dead state: condensation of the exhaust is outside the medium's model and outside the ledger. What may differ is the model that produces the elements.
+
+## 5. Uncertainty by source
+
+Every reported number carries its contributions by named source. The source classes are the same in every regime:
+- **discretization**: mesh, time step, parcel or particle count, from a run pair at two resolutions (Ben, 29 November: when the hour and the resolution conflict, resolution gives, and its error is stated here);
+- **settling**: the scatter of the period means over the judged window;
+- **model**: one entry per closure, named (turbulence, wall function, chemistry table, spray, and later resistivity or detachment);
+- **input**: one entry per measured input's bracket;
+- **closure**: the ledger's residual.
+
+The band rule is the validation protocol's (RL10A33A_PROTOCOL.md): the judged band is the central value plus and minus the sum of the absolute one-at-a-time deviations on each side. The quadrature sum is printed beside it, not judged.
+
+## 6. Checks, pre-registered
+
+Written on 29 November 2026 before `core/ledger.*` and `tests/ledger_tests.cpp` exist.
+
+- **L1, the identity.** 1,000 random sets of 1 to 40 elements (dm > 0, u_z of either sign up to 5 km/s, u_t up to 2 km/s, p dA at least 0, h_u, h_b and h_t at least 0), with random power in, wall heat and storage. Pass: the two identities of section 3 hold to 1e-12 of P_av's scale in every set; non-uniform and transverse are never below -1e-12 of the kinetic power; the residual equals P_av minus the lines to 1e-12.
+- **L2, the conical source flow.** A cold source flow of uniform speed u through a spherical cap of half-angle alpha = 15 degrees, sampled by N elements equal in polar angle with dm proportional to the cap's ring area, zero pressure, and P_av set to the kinetic power. Analytic: lambda = (1 + cos alpha) / 2; eta = lambda^2; transverse fraction = 1 - <cos^2>; non-uniform fraction = <cos^2> - lambda^2, with <cos^2> = (1 - cos^3 alpha) / (3 (1 - cos alpha)). Pass: at N = 400 each of the three within 1e-5 of the analytic value, and the error falls at least 3.5 times from N = 100 to N = 200 (second order).
+- **L3, the ideal nozzle.** One element of a calorically perfect gas (gamma 1.4, R 287.05) expanded isentropically from rest at T0 = 3,000 K to exit Mach 3, with P_av = mdot cp T0, built through `Medium::perfectGas`. Analytic: thermal fraction = T_e / T0; eta = (1 - T_e / T0) (1 + 1 / (gamma M^2))^2; credit fraction = eta - (1 - T_e / T0). Pass: each within 1e-12, and the residual within 1e-12.
+- **L4, the chemical engine (a first measurement).** The C1 chamber, settled, with the elements taken from the exit column's cells and the power in from the supplies. Pass: mdot and F rebuilt from the elements agree with the booked period-mean outlet mass flow and exit-plane thrust within 1%, and the residual is within 1% of P_av. The 1% bars are guesses, stated in advance: the elements are cell values one half-cell upstream of the exit face. The lines' values are reported, not judged. The turbulent kinetic energy the exit carries is not an element quantity yet and falls in the residual.
+
+## 7. Results
+
+(none yet)
