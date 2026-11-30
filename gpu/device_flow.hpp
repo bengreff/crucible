@@ -7,6 +7,7 @@
 #include <vector>
 
 #include "core/flow.hpp"
+#include "core/equilibrium_table.hpp"
 #include "gpu/device_solver.hpp"
 
 namespace crucible::gpu {
@@ -15,4 +16,6 @@ std::string unsupported(const Definition& definition);
 // The setup from a flow's current state; temperature holds the per-cell guesses of the energy inversion
 // (Flow keeps its own private; pass those the flow was given, e.g. p / (rho R) of setInitialState's primitives).
 Setup setupFrom(const Flow& flow, const std::vector<double>& temperature);
+// Table A as plain arrays (the flow's species must be the table's, as ReactingFlow::useEquilibriumTable checks).
+TableData tableFrom(const EquilibriumTable& table, const Flow& flow);
 }  // namespace crucible::gpu

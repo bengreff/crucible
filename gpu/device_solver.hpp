@@ -71,6 +71,20 @@ struct Setup {
     std::vector<int> wallFaceCell, wallFacePlate, plateWallFace, cellWallFace;
     std::vector<double> wallFaceNz, wallFaceNr, wallFaceDistance;
 };
+// Table A (core/equilibrium_table.hpp's EquilibriumTable) as plain arrays: per species its H and O mass fractions
+// (ns x 2), the inert species, the f nodes, the T and ln rho_r axes, the inert energies per T node and the node values
+// (per (f, T, rho_r) node, rho_r fastest: e, Y_1..Y_ns).
+struct TableData {
+    std::vector<double> elements;
+    std::vector<int> inert;
+    std::vector<double> f;
+    int nT{}, nRho{};
+    double tMin{}, tMax{}, lnRhoMin{}, lnRhoMax{};
+    std::vector<double> inertEnergy, values;
+};
+// One projection's cells: from the table, of which clamped, and outside it (left unchanged on the device; the CPU
+// takes Cantera's equilibrateUV there, which the device has not).
+struct ProjectionCounts { std::uint64_t table{}, clamped{}, outside{}; };
 class Solver {
 public:
     explicit Solver(const Setup& setup);
@@ -82,6 +96,12 @@ public:
     double step(double maxDt);
     void download(std::vector<double>& state, std::vector<double>& partial) const;
     void downloadTurbulence(std::vector<double>& turbulence) const;  // rho k, rho omega (2 x cells); empty without
+    // Table A on the device: ReactingFlow::reactTable's table path (LocalEquilibrium) on the current state, each cell's
+    // composition replaced by the table's equilibrium at its elements, e and rho (density and total energy fixed).
+    void useEquilibriumTable(const TableData& table);
+    ProjectionCounts project();
+    // The cells the last projection left outside the table.
+    [[nodiscard]] std::vector<int> outsideCells() const;
     [[nodiscard]] double time() const;
     [[nodiscard]] std::uint64_t steps() const;
     [[nodiscard]] std::uint64_t rejected() const;

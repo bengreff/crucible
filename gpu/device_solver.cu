@@ -1176,6 +1176,104 @@ template <int NS, int NT> __global__ void updateKernel(Fields F, const double* _
     if(!admissible<NS, NT>(out, partial, turbulence)) atomicOr(F.status, kInadmissible);
 }
 
+// ---- core/equilibrium_table.cpp EquilibriumTable::lookup (Table A), and ReactingFlow::reactTable's table path ----
+struct DeviceTable {
+    const double *elements, *f, *inertEnergy, *values;
+    const int* inert;
+    int nf, nInert, nT, nRho;
+    double tMin, tMax, lnRhoMin, lnRhoMax;
+};
+enum : int { kTable = 0, kClamped = 1, kOutside = 2 };
+// The interval [x_i, x_i+1] holding v (clamped to the axis) and the weight of x_i+1 (std::upper_bound's index).
+__device__ int interval(const double* x, int n, double v, double& w) {
+    v = dclamp(v, x[0], x[n - 1]);
+    int lo = 0, hi = n;  // the first index with x > v
+    while(lo < hi) { const int mid = (lo + hi) / 2; if(v < x[mid]) hi = mid; else lo = mid + 1; }
+    int i = lo < 1 ? 1 : lo > n - 1 ? n - 1 : lo;
+    i -= 1;
+    w = (v - x[i]) / (x[i + 1] - x[i]);
+    return i;
+}
+template <int NS> __device__ int tableLookup(const DeviceTable& T, const double* y, double e, double rho, double* out, double& t) {
+    const int nv = NS + 1, stride = T.nRho;
+    double zh = 0, zo = 0;
+    for(int k = 0; k < NS; ++k) { zh += y[k] * T.elements[2 * k]; zo += y[k] * T.elements[2 * k + 1]; }
+    const double reacting = zh + zo;
+    double wf;
+    const int i = interval(T.f, T.nf, reacting > 0 ? zh / reacting : 0.5, wf);
+    double lr = log(rho * reacting);
+    if(lr > T.lnRhoMax || !(rho > 0)) return kOutside;
+    bool clamped = false;
+    if(!(lr >= T.lnRhoMin)) { lr = T.lnRhoMin; clamped = true; }
+    const double sr = (lr - T.lnRhoMin) / (T.lnRhoMax - T.lnRhoMin) * (T.nRho - 1);
+    const long long ls = static_cast<long long>(sr);
+    const int l = static_cast<int>(ls < T.nRho - 2 ? ls : T.nRho - 2);
+    const double wr = sr - static_cast<double>(l);
+    long long base[4];
+    double weight[4];
+    for(int c = 0; c < 4; ++c) {
+        base[c] = (static_cast<long long>(i + (c & 1)) * T.nT + 0) * T.nRho + (l + (c >> 1));
+        weight[c] = reacting * ((c & 1) ? wf : 1 - wf) * ((c & 2) ? wr : 1 - wr);
+    }
+    auto energy = [&](int k) {
+        double v = 0;
+        for(int c = 0; c < 4; ++c) v += weight[c] * T.values[(base[c] + static_cast<long long>(k) * stride) * nv];
+        for(int q = 0; q < T.nInert; ++q) v += y[T.inert[q]] * T.inertEnergy[q * T.nT + k];
+        return v;
+    };
+    int lo = 0, hi = T.nT - 1;
+    const double eLo = energy(lo), eHi = energy(hi);
+    if(!(e <= eHi)) return kOutside;
+    double wt = 0;
+    if(e < eLo) clamped = true;
+    else {
+        double a = eLo, b = eHi;
+        while(hi - lo > 1) {
+            const int mid = (lo + hi) / 2;
+            const double m = energy(mid);
+            if(m <= e) { lo = mid; a = m; } else { hi = mid; b = m; }
+        }
+        wt = (e - a) / (b - a);
+    }
+    auto temperatureAt = [&](int k) { return T.tMin + (T.tMax - T.tMin) * static_cast<double>(k) / (T.nT - 1); };
+    t = temperatureAt(lo) + wt * (temperatureAt(lo + 1) - temperatureAt(lo));
+    for(int k = 0; k < NS; ++k) out[k] = 0.0;
+    for(int c = 0; c < 4; ++c)
+        for(int d = 0; d < 2; ++d) {
+            const double w = weight[c] * (d ? wt : 1 - wt);
+            if(w == 0) continue;
+            const double* p = T.values + (base[c] + static_cast<long long>(lo + d) * stride) * nv + 1;
+            for(int k = 0; k < NS; ++k) out[k] += w * p[k];
+        }
+    for(int q = 0; q < T.nInert; ++q) out[T.inert[q]] = y[T.inert[q]];
+    return clamped ? kClamped : kTable;
+}
+// ReactingFlow::reactTable's table path per cell: Y from the clipped, normalised partial densities, e without k, the
+// lookup, then Flow::setMassFractions (density and total energy fixed; not admissible throws on the CPU).
+template <int NS, int NT> __global__ void projectKernel(const double* __restrict__ U, double* __restrict__ P, const double* __restrict__ K,
+                                                       DeviceTable table, Fields F, unsigned long long* counts, int* outside) {
+    const int q = blockIdx.x * blockDim.x + threadIdx.x;
+    const int N = F.N;
+    if(q >= N) return;
+    const double u[4] = {U[q], U[N + q], U[2 * N + q], U[3 * N + q]};
+    const double rho = u[0];
+    double y[NS], out[NS], sum = 0;
+    for(int k = 0; k < NS; ++k) sum += y[k] = dmax(P[k * N + q], 0.0);
+    for(int k = 0; k < NS; ++k) y[k] /= sum;
+    const double e = (u[3] - (u[1] * u[1] + u[2] * u[2]) / (2 * rho)) / rho - (NT ? K[q] / rho : 0.0);
+    double t = 0;
+    const int result = tableLookup<NS>(table, y, e, rho, out, t);
+    outside[q] = result == kOutside;
+    if(result == kOutside) { atomicAdd(&counts[2], 1ULL); return; }
+    atomicAdd(&counts[0], 1ULL);
+    if(result == kClamped) atomicAdd(&counts[1], 1ULL);
+    double partial[NS], turbulence[2] = {0, 0};
+    for(int k = 0; k < NS; ++k) partial[k] = u[0] * out[k];
+    if(NT) { turbulence[0] = K[q]; turbulence[1] = K[N + q]; }
+    if(!admissible<NS, NT>(u, partial, turbulence)) { atomicOr(F.status, kRefreshInadmissible); return; }
+    for(int k = 0; k < NS; ++k) P[k * N + q] = partial[k];
+}
+
 std::string statusText(int s) {
     std::string out;
     auto add = [&](int bit, const char* text) { if(s & bit) out += std::string(out.empty() ? "" : "; ") + text; };
@@ -1200,6 +1298,10 @@ struct Solver::Impl {
     double* transportBase{};
     double* turbulenceBase{};
     double* wallBase{};
+    double* tableBase{};
+    DeviceTable table{};
+    unsigned long long* counts{};
+    int* outside{};
     double *U[3]{}, *P[3]{}, *K[3]{};  // state, stage, next (K: rho k and rho omega, with turbulence)
     double *Kstart{}, *S{}, *Sstart{};  // Flow's turbulenceStart_, sources_ and sourcesStart_
     Fields F{};
@@ -1492,13 +1594,13 @@ Solver::Solver(const Setup& s) : impl_(new Impl) {
             F.wfNz = upload(s.wallFaceNz, W); F.wfNr = upload(s.wallFaceNr, W); F.wfDist = upload(s.wallFaceDistance, W);
             F.ws = take(5 * W);
             int* wi = reinterpret_cast<int*>(cursor);
-            auto ints = [&](const std::vector<int>& v) {
+            auto uploadWallInts = [&](const std::vector<int>& v) {
                 int* p = wi; wi += v.size();
                 check(cudaMemcpy(p, v.data(), v.size() * sizeof(int), cudaMemcpyHostToDevice), "upload");
                 return static_cast<const int*>(p);
             };
-            F.wfCell = ints(s.wallFaceCell); F.wfPlate = ints(s.wallFacePlate); F.plateWallFace = ints(s.plateWallFace);
-            F.cellWallFace = ints(s.cellWallFace);
+            F.wfCell = uploadWallInts(s.wallFaceCell); F.wfPlate = uploadWallInts(s.wallFacePlate);
+            F.plateWallFace = uploadWallInts(s.plateWallFace); F.cellWallFace = uploadWallInts(s.cellWallFace);
             F.nWall = static_cast<int>(W); F.wallFunctions = 1;
         }
     }
@@ -1516,6 +1618,7 @@ Solver::~Solver() {
     if(impl_->transportBase) cudaFree(impl_->transportBase);
     if(impl_->turbulenceBase) cudaFree(impl_->turbulenceBase);
     if(impl_->wallBase) cudaFree(impl_->wallBase);
+    if(impl_->tableBase) cudaFree(impl_->tableBase);
     cudaFreeHost(impl_->hostStatus);
     cudaStreamDestroy(impl_->main); cudaStreamDestroy(impl_->side);
     cudaEventDestroy(impl_->slopesDone); cudaEventDestroy(impl_->injectorDone);
@@ -1540,6 +1643,52 @@ void Solver::downloadTurbulence(std::vector<double>& turbulence) const {
     if(!m.nt) return;
     turbulence.resize(2 * static_cast<std::size_t>(m.N));
     check(cudaMemcpy(turbulence.data(), m.K[0], turbulence.size() * sizeof(double), cudaMemcpyDeviceToHost), "download");
+}
+void Solver::useEquilibriumTable(const TableData& t) {
+    auto& m = *impl_;
+    const std::size_t ns = m.ns, nodes = t.f.size() * static_cast<std::size_t>(t.nT) * t.nRho;
+    if(t.elements.size() != 2 * ns || t.values.size() != nodes * (ns + 1) || t.inertEnergy.size() != t.inert.size() * t.nT || t.f.size() < 2)
+        throw std::invalid_argument("device step: table arrays of the wrong size.");
+    if(m.tableBase) { cudaFree(m.tableBase); m.tableBase = nullptr; }
+    const std::size_t doubles = t.elements.size() + t.f.size() + t.inertEnergy.size() + t.values.size();
+    const std::size_t bytes = doubles * sizeof(double) + 3 * sizeof(unsigned long long) + (t.inert.size() + m.N) * sizeof(int);
+    check(cudaMalloc(&m.tableBase, bytes), "table allocation");
+    m.bytes += bytes;
+    double* cursor = m.tableBase;
+    auto upload = [&](const std::vector<double>& v) {
+        double* p = cursor; cursor += v.size();
+        check(cudaMemcpy(p, v.data(), v.size() * sizeof(double), cudaMemcpyHostToDevice), "table upload");
+        return static_cast<const double*>(p);
+    };
+    m.table.elements = upload(t.elements); m.table.f = upload(t.f); m.table.inertEnergy = upload(t.inertEnergy); m.table.values = upload(t.values);
+    m.counts = reinterpret_cast<unsigned long long*>(cursor);
+    int* ic = reinterpret_cast<int*>(m.counts + 3);
+    check(cudaMemcpy(ic, t.inert.data(), t.inert.size() * sizeof(int), cudaMemcpyHostToDevice), "table upload");
+    m.table.inert = ic; m.outside = ic + t.inert.size();
+    m.table.nf = static_cast<int>(t.f.size()); m.table.nInert = static_cast<int>(t.inert.size()); m.table.nT = t.nT; m.table.nRho = t.nRho;
+    m.table.tMin = t.tMin; m.table.tMax = t.tMax; m.table.lnRhoMin = t.lnRhoMin; m.table.lnRhoMax = t.lnRhoMax;
+}
+ProjectionCounts Solver::project() {
+    auto& m = *impl_;
+    if(!m.tableBase) throw std::logic_error("device step: no equilibrium table.");
+    if(m.ns != 10) throw std::logic_error("device step: Table A is built for 10 species.");
+    check(cudaMemsetAsync(m.counts, 0, 3 * sizeof(unsigned long long), m.main), "counts");
+    m.resetStatus();
+    const int blocks = m.blocks(m.N);
+    if(m.nt == 0) projectKernel<10, 0><<<blocks, kBlock, 0, m.main>>>(m.U[0], m.P[0], m.K[0], m.table, m.F, m.counts, m.outside);
+    else projectKernel<10, 2><<<blocks, kBlock, 0, m.main>>>(m.U[0], m.P[0], m.K[0], m.table, m.F, m.counts, m.outside);
+    unsigned long long c[3];
+    check(cudaMemcpyAsync(c, m.counts, sizeof c, cudaMemcpyDeviceToHost, m.main), "counts");
+    m.status();
+    return ProjectionCounts{c[0], c[1], c[2]};
+}
+std::vector<int> Solver::outsideCells() const {
+    const auto& m = *impl_;
+    std::vector<int> flags(m.N), out;
+    if(!m.outside) return out;
+    check(cudaMemcpy(flags.data(), m.outside, m.N * sizeof(int), cudaMemcpyDeviceToHost), "outside");
+    for(int q = 0; q < m.N; ++q) if(flags[q]) out.push_back(q);
+    return out;
 }
 double Solver::time() const { return impl_->time; }
 std::uint64_t Solver::steps() const { return impl_->steps; }

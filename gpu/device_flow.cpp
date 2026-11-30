@@ -105,6 +105,20 @@ void transportSetup(const Flow& flow, Setup& s) {
 }
 }  // namespace
 
+TableData tableFrom(const EquilibriumTable& table, const Flow& flow) {
+    const auto& mine = flow.medium().species();
+    if(table.species.size() != mine.size()) throw std::invalid_argument("The table's species differ from the flow's.");
+    for(std::size_t k = 0; k < mine.size(); ++k)
+        if(table.species[k] != mine[k].name) throw std::invalid_argument("Table species " + table.species[k] + " differs from the flow's.");
+    TableData t;
+    for(const auto& e : table.elements) { t.elements.push_back(e[0]); t.elements.push_back(e[1]); }
+    for(std::size_t q : table.inert) t.inert.push_back(static_cast<int>(q));
+    t.f = table.f; t.nT = table.nT; t.nRho = table.nRho;
+    t.tMin = table.tMin; t.tMax = table.tMax; t.lnRhoMin = table.lnRhoMin; t.lnRhoMax = table.lnRhoMax;
+    t.inertEnergy = table.inertEnergy; t.values = table.values;
+    return t;
+}
+
 std::string unsupported(const Definition& d) {
     if(d.experiment != Case::Chamber) return "only a Chamber";
     if(d.turbulence.enabled && (d.turbulence.propertyCorrections || d.turbulence.consistentFlux))
