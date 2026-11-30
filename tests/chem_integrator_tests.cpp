@@ -40,6 +40,7 @@ void check(bool ok, const char* what, double value, double limit) {
 
 constexpr double kRtol = 1e-6, kAtol = 1e-12, kMultiple = 100;
 int gScheme = 3;      // --scheme 4: RODAS4 (amendment A2), with R0' at order 4
+int gCap = 500;       // --cap N: route R's attempt cap in R1 to R4 (reported only; 500 as registered)
 double gTighten = 1;  // --tighten f: route R at rtol / f, atol / f in R1 to R4 (reported only; the bars stay at kRtol, kAtol)
 constexpr double p0 = 101325;
 
@@ -57,7 +58,7 @@ struct Scalar {
 };
 
 void coefficients() {
-  std::printf("R0': RODAS3's observed local order on y' = -y^3\n");
+  std::printf("R0': RODAS%d's observed local order on y' = -y^3\n", gScheme);
   Scalar s;
   r3::Work w;
   const double hs[4] = {0.1, 0.05, 0.025, 0.0125};
@@ -100,6 +101,7 @@ struct Integrators {
   explicit Integrators(thermo::ReactionSource& s)
       : source(s), stiff(s, kRtol / gTighten, kAtol / gTighten), ref(s, 1e-10, 1e-20), work(s, kRtol, kAtol) {
     stiff.control().scheme = gScheme;
+    stiff.control().maxAttempts = gCap;
   }
 };
 
@@ -399,6 +401,11 @@ int main(int argc, char** argv) {
       gScheme = std::stoi(argv[2]);
       if (gScheme != 3 && gScheme != 4) throw std::invalid_argument("--scheme takes 3 or 4");
       std::printf("route R with RODAS%d\n", gScheme);
+      argv += 2, argc -= 2;
+    }
+    if (argc > 2 && std::string(argv[1]) == "--cap") {
+      gCap = std::stoi(argv[2]);
+      std::printf("route R's attempt cap %d (--cap; reported only)\n", gCap);
       argv += 2, argc -= 2;
     }
     if (argc > 2 && std::string(argv[1]) == "--tighten") {
