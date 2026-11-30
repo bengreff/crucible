@@ -11,7 +11,8 @@
 //   crucible_gpu_bench gpu <nz> <nr> <warm> <steps> <reps> [profile] [viscous]
 //   crucible_gpu_bench cpu <nz> <nr> <warm> <steps> <threads> [viscous]
 // viscous: h2o2.yaml's mixture-averaged transport, no-slip walls at 600 K (tests/step_cost.cpp's viscous case without SST).
-// sst: the same with SST-2003 as tests/step_cost.cpp's viscous case (check G3).
+// sst: the same with SST-2003 as tests/step_cost.cpp's viscous case (check G3); wallfn: with its wall functions (G4);
+// cold: viscous with a 150 K slug below the transport floor (G2c).
 #include <algorithm>
 #include <array>
 #include <chrono>
@@ -80,7 +81,7 @@ struct BenchCase {
   std::vector<double> fractions, guesses;
   bool sst = false;
 };
-BenchCase makeCase(int nz, int nr, bool viscous, bool sst = false, bool cold = false) {
+BenchCase makeCase(int nz, int nr, bool viscous, bool sst = false, bool cold = false, bool wallFunctions = false) {
   thermo::ReactionSource source("h2o2.yaml");
   const auto geo = geometry();
   BenchCase out;
@@ -118,6 +119,7 @@ BenchCase makeCase(int nz, int nr, bool viscous, bool sst = false, bool cold = f
     const double mu0 = medium.transport(kAmbientT, kAmbientP, y.data(), diffusion.data(), work).viscosity;
     d.turbulence.ambientK = 9e-9 * a0 * a0;
     d.turbulence.ambientOmega = 1e-6 * rho0 * a0 * a0 / mu0;
+    d.turbulence.wallFunctions = wallFunctions;  // G4: Nichols and Nelson's law on the 600 K wall
   }
   // The flowing state: complete combustion at O/F 5 is 5 H2O + 3 H2 by moles.
   const auto y = source.massFractions("H2O:5, H2:3");
@@ -238,12 +240,13 @@ Difference compare(const Flow& cpu, const gpu::Solver& device) {
   return d;
 }
 
-int check(int nz, int nr, int steps, bool viscous, bool sst, bool cold) {
-  BenchCase c = makeCase(nz, nr, viscous || cold, sst, cold);
+int check(int nz, int nr, int steps, bool viscous, bool sst, bool cold, bool wallFunctions) {
+  sst = sst || wallFunctions;
+  BenchCase c = makeCase(nz, nr, viscous || cold, sst, cold, wallFunctions);
   Flow cpu(c.definition);
   initialise(cpu, c);
   gpu::Solver device(gpu::setupFrom(cpu, c.guesses));
-  std::printf("%s %dx%d (%zu cells) on %s, device memory %.1f MiB\n", sst ? "G3 (SST)" : cold ? "G2c (cold)" : viscous ? "G2 (transport)" : "G1", nz, nr, cpu.state().size(), gpu::Solver::deviceName().c_str(),
+  std::printf("%s %dx%d (%zu cells) on %s, device memory %.1f MiB\n", wallFunctions ? "G4 (wall functions)" : sst ? "G3 (SST)" : cold ? "G2c (cold)" : viscous ? "G2 (transport)" : "G1", nz, nr, cpu.state().size(), gpu::Solver::deviceName().c_str(),
               device.deviceBytes() / 1048576.0);
   std::printf("%5s %12s %12s %10s %10s %10s %10s %10s %10s %10s %9s %s\n", "n", "t cpu [s]", "dt cpu [s]", "dt rel", "t rel", "D rho",
               "D rho uz", "D rho ur", "D E", "D Y", "identical", "verdict");
@@ -264,7 +267,7 @@ int check(int nz, int nr, int steps, bool viscous, bool sst, bool cold) {
       std::fflush(stdout);
     }
   }
-  std::printf("%s %dx%d: %s (bound D(n) <= 1e-13 n at n = 1, 10, 100); cpu rejected %llu, device rejected %llu\n", sst ? "G3" : cold ? "G2c" : viscous ? "G2" : "G1", nz, nr,
+  std::printf("%s %dx%d: %s (bound D(n) <= 1e-13 n at n = 1, 10, 100); cpu rejected %llu, device rejected %llu\n", wallFunctions ? "G4" : sst ? "G3" : cold ? "G2c" : viscous ? "G2" : "G1", nz, nr,
               pass ? "PASS" : "FAIL", static_cast<unsigned long long>(cpu.measurements().rejectedSteps),
               static_cast<unsigned long long>(device.rejected()));
   return pass ? 0 : 1;
@@ -322,7 +325,7 @@ int main(int argc, char** argv) {
         if (std::string(argv[a]) == name) return true;
       return false;
     };
-    if (mode == "check" && argc >= 5) return check(std::atoi(argv[2]), std::atoi(argv[3]), std::atoi(argv[4]), flag(5, "viscous"), flag(5, "sst"), flag(5, "cold"));
+    if (mode == "check" && argc >= 5) return check(std::atoi(argv[2]), std::atoi(argv[3]), std::atoi(argv[4]), flag(5, "viscous"), flag(5, "sst"), flag(5, "cold"), flag(5, "wallfn"));
     if (mode == "gpu" && argc >= 7)
       return benchGpu(std::atoi(argv[2]), std::atoi(argv[3]), std::atoi(argv[4]), std::atoi(argv[5]), std::atoi(argv[6]), flag(7, "profile"),
                       flag(7, "viscous"), flag(7, "sst"));
@@ -333,7 +336,7 @@ int main(int argc, char** argv) {
     return 1;
   }
   std::fprintf(stderr,
-               "usage: %s check <nz> <nr> <steps> [viscous | sst] | gpu <nz> <nr> <warm> <steps> <reps> [profile] [viscous | sst] | "
+               "usage: %s check <nz> <nr> <steps> [viscous | cold | sst | wallfn] | gpu <nz> <nr> <warm> <steps> <reps> [profile] [viscous | sst] | "
                "cpu <nz> <nr> <warm> <steps> <threads> [viscous | sst]\n",
                argv[0]);
   return 2;

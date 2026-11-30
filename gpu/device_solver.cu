@@ -30,7 +30,7 @@ constexpr int kBlock = 128;
 // Status bits: 1 a stage left a cell non-admissible (the step is halved); the others are the CPU's throws.
 enum : int {
     kInadmissible = 1, kNoSpecies = 2, kRefreshInadmissible = 4, kTemperature = 8, kSupplyRecedes = 16,
-    kSupplyBracket = 32, kOutletPressure = 64, kOutletBackflow = 128
+    kSupplyBracket = 32, kOutletPressure = 64, kOutletBackflow = 128, kWallLaw = 256
 };
 // SST-2003 constants (core/transport.cpp).
 constexpr double sigmaK1 = 0.85, sigmaK2 = 1.0, sigmaW1 = 0.5, sigmaW2 = 0.856, beta1 = 0.075, beta2 = 0.0828;
@@ -58,6 +58,7 @@ struct Constants {
     double supplyY[kMaxSupplies][kMaxSpecies];
     double ambient[kMaxSpecies + 2];  // the ambient composition, then (with turbulence) its k and omega
     double prandtl, schmidt, wallOmegaFactor;
+    double wallKappa, wallB;
 };
 __constant__ Constants C;
 // Molecular transport: Medium's fits and Wilke factors (row k of the ns x ns factors at k * ns), and the walls.
@@ -98,7 +99,15 @@ struct Fields {
     double *eddy, *eddyCond, *eddyDiff, *wallOmega;
     const double* wallDist;
     const int* wallCell;
+    // Wall functions (wallFunctions 0 without): the wall faces (cell, plate, normal, distance), each ring's plate face,
+    // each cell's governing face (-1: not prescribed), and the law's solution per face (tz, tr, q_w, mu_t, omega).
+    int wallFunctions, nWall;
+    const int *wfCell, *wfPlate, *plateWallFace, *cellWallFace;
+    const double *wfNz, *wfNr, *wfDist;
+    double* ws;
 };
+// Flow's prescribedCell_: a wall-function cell, whose k and omega are prescribed and not solved.
+__device__ __forceinline__ bool prescribed(const Fields& F, int q) { return F.wallFunctions && F.cellWallFace[q] >= 0; }
 
 // std::min, std::max and std::clamp as the standard library defines them (NaN handling included).
 __device__ __forceinline__ double dmin(double a, double b) { return (b < a) ? b : a; }
@@ -365,7 +374,7 @@ template <int NS, int NT> __global__ void transportPropertiesKernel(Fields F) {
     double moles = 0;
     for(int k = 0; k < NS; ++k) moles += y[k] / TC.molarMass[k];
     for(int k = 0; k < NS; ++k) { F.diff[k * N + q] = d[k]; F.moles[k * N + q] = y[k] / TC.molarMass[k] / moles; }
-    if(NT && F.wallCell[q]) {
+    if(NT && F.wallCell[q] && !F.wallFunctions) {
         double nu = mu / F.prim[q];
         const double tw = q % C.nr == C.nr - 1 ? TC.wallTemperature : TC.plateTemperature;
         if(tw > 0) {
@@ -390,7 +399,7 @@ template <int NS, int NT> __device__ __forceinline__ double wallValue(const Fiel
     }
     const double tw = plate ? TC.plateTemperature : TC.wallTemperature;
     if(f == 2 && tw > 0) return tw;
-    if(NT && f >= 3 + NS && !TC.wallSlip) return f == 3 + NS ? 0.0 : F.wallOmega[q];
+    if(NT && f >= 3 + NS && !TC.wallSlip && !F.wallFunctions) return f == 3 + NS ? 0.0 : F.wallOmega[q];
     return fieldValue<NS, NT>(F, q, f);
 }
 // Flow::transportGradients: least-squares gradients over the four-neighbour stencil.
@@ -437,7 +446,7 @@ template <int NS, int NT> __global__ void eddyKernel(Fields F, double* __restric
     const double cross = F.gz[(3 + NS) * N + q] * F.gz[(4 + NS) * N + q] + F.gr[(3 + NS) * N + q] * F.gr[(4 + NS) * N + q];
     const double nu = F.visc[q] / rho, inverse = 1 / F.wallDist[q];
     const Blending b = blending(k, omega, rho, nu, inverse, cross);
-    const double mut = rho * a1 * k / dmax(a1 * omega, strain * b.f2);
+    const double mut = prescribed(F, q) ? rho * k / omega : rho * a1 * k / dmax(a1 * omega, strain * b.f2);
     double y[NS];
 #pragma unroll
     for(int c = 0; c < NS; ++c) y[c] = F.frac[c * N + q];
@@ -448,9 +457,11 @@ template <int NS, int NT> __global__ void eddyKernel(Fields F, double* __restric
     if(S) { S[q] = strain2; S[N + q] = strain; S[2 * N + q] = cross; S[3 * N + q] = nu; S[4 * N + q] = inverse; }
 }
 // Flow::turbulenceSource: rho k and rho omega over tau under the SST sources at fixed rho and E, MPRK22.
-__global__ void sourceKernel(const double* __restrict__ U, double* __restrict__ K, const double* __restrict__ S, double tau, int N) {
+__global__ void sourceKernel(const double* __restrict__ U, double* __restrict__ K, const double* __restrict__ S, double tau, int N,
+                             const int* __restrict__ cellWallFace) {
     const int q = blockIdx.x * blockDim.x + threadIdx.x;
     if(q >= N) return;
+    if(cellWallFace && cellWallFace[q] >= 0) return;  // a wall-function cell: prescribed, not solved
     const double rho = U[q];
     const double strain2 = S[q], strain = S[N + q], crossGradient = S[2 * N + q], nu = S[3 * N + q], inverseDistance = S[4 * N + q];
     auto rates = [&](double k, double omega, double& pk, double& dk, double& pw, double& dw) {
@@ -486,6 +497,162 @@ template <int NS, int NT> __global__ void admissibleKernel(const double* __restr
     if(!admissible<NS, NT>(u, p, t)) atomicOr(F.status, kInadmissible);
 }
 
+// ---- core/walls.cpp wallLaw (Nichols and Nelson's compressible, heated law), copied for the device ----
+namespace law {
+__device__ double expTail(double x, int n) {
+    if(x > 2) {
+        double poly = 0, term = 1;
+        for(int k = 0; k < n; ++k) { poly += term; term *= x / (k + 1); }
+        return exp(x) - poly;
+    }
+    double term = 1, sum = 0;
+    for(int k = 1; k <= n; ++k) term *= x / k;
+    for(int k = n; term > 1e-18 * sum || k == n; ++k) { sum += term; term *= x / (k + 1); }
+    return sum;
+}
+__device__ double atanOverT(double t) { return fabs(t) < 1e-4 ? 1 - t * t / 3 + t * t * t * t / 5 : atan(t) / t; }
+__device__ double excess(double x, double e, int n) {
+    const double a1 = exp(x) * expm1(e - x), a2 = expTail(x, n);
+    if(e >= x) return a1 + a2;
+    double poly = 0, term = 1;
+    for(int k = 0; k < n; ++k) { poly += term; term *= x / (k + 1); }
+    const double b1 = exp(e);
+    return fabs(a1) + a2 <= b1 + poly ? a1 + a2 : b1 - poly;
+}
+__device__ double equivalentVelocity(double u, double gamma, double beta) {
+    if(gamma == 0 && beta == 0) return u;
+    const double d = sqrt(1 + beta * u - gamma * u * u);
+    const double n = gamma * (2 + 2 * d - beta * u) + beta * beta, cosine = gamma * (4 * d - 2 * beta * u) + beta * beta;
+    if(cosine > 0) { const double g = 2 * u * (n / cosine) / (1 + d); return g * atanOverT(sqrt(gamma) * g); }
+    return atan2(2 * sqrt(gamma) * u * n / (1 + d), cosine) / sqrt(gamma);
+}
+__device__ double derivativeExcess(double u, double gamma, double beta, double kappa, double b) {
+    const double x = kappa * u, ue = equivalentVelocity(u, gamma, beta);
+    return kappa * exp(-kappa * b) * excess(x, kappa * ue - 0.5 * log1p(beta * u - gamma * u * u), 3);
+}
+__device__ double eddyRatio(double u, double gamma, double beta, double viscosityRatio, double kappa, double b) {
+    return (1 - viscosityRatio) + derivativeExcess(u, gamma, beta, kappa, b);
+}
+struct Solution { double uTau, uPlus, yPlus, gamma, beta, shear, heat; };
+// wallLaw::solveIsothermal; its throws set kWallLaw.
+__device__ Solution solveIsothermal(double u1, double y1, double t1, double tw, double rhoW, double muW, double kW, double cp, double recovery,
+                                    double kappa, double bConstant, int* status) {
+    if(!(u1 >= 0 && y1 > 0 && t1 > 0 && tw > 0 && rhoW > 0 && muW > 0 && kW > 0 && cp > 0 && recovery > 0)) {
+        atomicOr(status, kWallLaw); return Solution{0, 0, 0, 0, 0, 0, 0};
+    }
+    const double g = recovery * u1 * u1 / (2 * cp * tw), theta = t1 / tw - 1 + g;
+    const double reynolds = rhoW * u1 * y1 / muW, scale = exp(-kappa * bConstant);
+    if(reynolds == 0) return Solution{0, 0, 0, 0, 0, 0, theta * tw * kW / y1};
+    const double ratio = equivalentVelocity(1, g, theta);
+    const double logRatio = log(ratio);
+    auto evaluate = [&](double u, double& y, double& dy) {
+        const double x = kappa * u;
+        y = u + scale * excess(x, x * ratio, 4);
+        dy = 1 + kappa * scale * excess(x, x * ratio + logRatio, 3);
+    };
+    double lo = 0, hi = 1, y, dy;
+    for(evaluate(hi, y, dy); hi * y < reynolds; evaluate(hi, y, dy)) {
+        lo = hi; hi *= 2;
+        if(hi > 1e4) { atomicOr(status, kWallLaw); return Solution{0, 0, 0, 0, 0, 0, 0}; }
+    }
+    double u = hi;
+    int it = 0;
+    for(; it < 200; ++it) {
+        evaluate(u, y, dy);
+        const double h = u * y - reynolds, dh = y + u * dy;
+        if(h == 0) break;
+        if(h < 0) lo = u; else hi = u;
+        double next = u - h / dh;
+        if(dh > 0 && fabs(next - u) <= 1e-13 * u) { u = next; break; }
+        if(!(next > lo && next < hi) || !(dh > 0)) next = 0.5 * (lo + hi);
+        u = next;
+        if(hi - lo <= 1e-15 * hi) break;
+    }
+    if(it == 200) atomicOr(status, kWallLaw);
+    evaluate(u, y, dy);
+    const double over = y / u;
+    return Solution{u1 / u, u, y, g / (u * u), theta / u, muW * u1 * over / y1, theta * tw * kW * over / y1};
+}
+}  // namespace law
+// Flow::wallSolve: the law at wall face n for the cell state (w, t1, mass fractions y, molecular viscosity mu1); writes
+// the face's traction (tz, tr), q_w, mu_t and omega into out[0..4].
+template <int NS> __device__ void wallSolve(const Fields& F, int n, const Prim& w, double t1, const double* y, double mu1, double* out, int* status) {
+    const bool plate = F.wfPlate[n] != 0;
+    const double fnz = F.wfNz[n], fnr = F.wfNr[n], distance = F.wfDist[n];
+    const double fixed = plate ? TC.plateTemperature : TC.wallTemperature;
+    const double normal = w.uz * fnz + w.ur * fnr, uz = w.uz - normal * fnz, ur = w.ur - normal * fnr, u1 = hypot(uz, ur);
+    double muW = 0, kW = 0, cpW = 0, rhoW = 0, cp = 0;
+    auto layer = [&](double tw) {
+        double d[NS];
+        mixtureTransport<NS>(tw, w.p, y, d, muW, kW);
+        const Props atWall = properties<NS>(tw, y, true);
+        cpW = atWall.cv + atWall.r; rhoW = w.p / (atWall.r * tw);
+        if(fabs(t1 - tw) > 1e-3 * tw) cp = (enthalpy<NS>(t1, y) - enthalpy<NS>(tw, y)) / (t1 - tw);
+        else { const Props m = properties<NS>(0.5 * (t1 + tw), y, true); cp = m.cv + m.r; }
+    };
+    double tw = fixed;
+    if(!(fixed > 0)) {
+        tw = t1;
+        for(int k = 0;; ++k) {
+            layer(tw);
+            const double next = t1 + cbrt(cpW * muW / kW) * u1 * u1 / (2 * cp);
+            const bool done = fabs(next - tw) <= 1e-13 * next;
+            tw = next;
+            if(done) break;
+            if(k == 50) { atomicOr(status, kWallLaw); break; }
+        }
+    }
+    if(t1 > 11 * tw) atomicOr(status, kWallLaw);
+    layer(tw);
+    const double kappa = C.wallKappa, b = C.wallB;
+    const law::Solution s = law::solveIsothermal(u1, distance, t1, tw, rhoW, muW, kW, cp, cbrt(cpW * muW / kW), kappa, b, status);
+    double tz = 0, tr = 0;
+    if(u1 > 0) { const double scale = s.shear / u1; tz = -scale * uz; tr = -scale * ur; }
+    const double ratio = mu1 / muW;
+    const double eddy = law::eddyRatio(s.uPlus, s.gamma, s.beta, ratio, kappa, b);
+    const double inner = 6 * muW / (beta1 * rhoW * sq(distance)), outer = s.uTau / (sqrt(betaStar) * kappa * distance);
+    out[0] = tz; out[1] = tr; out[2] = s.heat; out[3] = muW * dmax(eddy, 0.0); out[4] = hypot(inner, outer);
+}
+// transportFluxes' law at each wall face, from the stage's refreshed cell state.
+template <int NS, int NT> __global__ void wallLawKernel(Fields F) {
+    const int n = blockIdx.x * blockDim.x + threadIdx.x;
+    if(n >= F.nWall) return;
+    const int N = F.N, q = F.wfCell[n];
+    const Prim w{F.prim[q], F.prim[N + q], F.prim[2 * N + q], F.prim[3 * N + q]};
+    double y[NS], out[5];
+    for(int k = 0; k < NS; ++k) y[k] = F.frac[k * N + q];
+    wallSolve<NS>(F, n, w, F.T[q], y, F.visc[q], out, F.status);
+    for(int c = 0; c < 5; ++c) F.ws[c * F.nWall + n] = out[c];
+}
+// transportFluxes' lawFlux: the traction and q_w of wall face n along its normal (out of the gas at the side wall,
+// into it along +z at the plate).
+__device__ __forceinline__ Cons lawFlux(const Fields& F, int n) {
+    const int W = F.nWall;
+    const double sign = F.wfPlate[n] ? -1 : 1;
+    return Cons{{0, -sign * F.ws[n], -sign * F.ws[W + n], sign * F.ws[2 * W + n]}};
+}
+// Flow::prescribeCell for every wall-function cell of a state: its k and omega from the law at its own state (total
+// energy fixed), with the admissibility checks.
+template <int NS, int NT> __global__ void prescribeKernel(const double* __restrict__ U, const double* __restrict__ P, double* __restrict__ K, Fields F) {
+    const int q = blockIdx.x * blockDim.x + threadIdx.x;
+    const int N = F.N;
+    if(q >= N || !prescribed(F, q)) return;
+    double u[4] = {U[q], U[N + q], U[2 * N + q], U[3 * N + q]}, y[NS], p[NS];
+    for(int k = 0; k < NS; ++k) { p[k] = P[k * N + q]; y[k] = p[k]; }
+    normalise<NS>(y, F.status);
+    const double k = K[q] / u[0];
+    if(!admissibleBulk(u, energyFloor<NS>(y) + k)) { atomicOr(F.status, kInadmissible); return; }
+    const double t = temperature<NS>((u[3] - (sq(u[1]) + sq(u[2])) / (2 * u[0])) / u[0] - k, y, F.T[q], F.status);
+    const Prim w{u[0], u[1] / u[0], u[2] / u[0], u[0] * gasConstant<NS>(y) * t};
+    double d[NS], mu1, lambda;
+    mixtureTransport<NS>(t, w.p, y, d, mu1, lambda);
+    double out[5];
+    wallSolve<NS>(F, F.cellWallFace[q], w, t, y, mu1, out, F.status);
+    const double rhoK = out[4] * out[3];  // rho k = omega mu_t
+    const double turbulence[2] = {rhoK, u[0] * out[4]};
+    K[q] = turbulence[0]; K[N + q] = turbulence[1];
+    if(!admissible<NS, NT>(u, p, turbulence)) atomicOr(F.status, kInadmissible);
+}
 struct WallRef { double dz, dr, nz, nr; bool plate; };
 // transportFluxes' faceFlux (no corrections, no consistent flux, no budget probe): the viscous flux per unit area
 // through a face with unit normal (nz, nr) from cell a to cell b, or out of cell a through a wall; species to jn,
@@ -568,7 +735,8 @@ template <int NS, int NT> __global__ void viscousAxialKernel(Fields F) {
     if(i > 0 && i < nz) flux = viscousFlux<NS, NT>(F, (i - 1) * nr + j, i * nr + j, nullptr, 1, 0, rf, false, F.alen[f], jn, jn + NS);
     else {
         const int q = (i == 0 ? 0 : nz - 1) * nr + j, e = (i == 0 ? 0 : 1) * N + q, kind = F.nbKind[e];
-        if(kind == kWall) {
+        if(kind == kWall && F.wallFunctions) flux = lawFlux(F, F.plateWallFace[j]);
+        else if(kind == kWall) {
             const WallRef w{F.nbDz[e], F.nbDr[e], F.nbNz[e], F.nbNr[e], F.nbPlate[e] != 0};
             flux = viscousFlux<NS, NT>(F, q, 0, &w, 1, 0, rf, false, F.alen[f], jn, jn + NS);
         } else if(kind != kSupply) {
@@ -596,6 +764,7 @@ template <int NS, int NT> __global__ void viscousRadialKernel(Fields F) {
     double jn[NV];
     Cons flux;
     if(j < nr) flux = viscousFlux<NS, NT>(F, a, i * nr + j, nullptr, nzv, nrv, rf, j == 1, F.rlen[f], jn, jn + NS);
+    else if(F.wallFunctions) { for(int k = 0; k < NV; ++k) jn[k] = 0.0; flux = lawFlux(F, i); }
     else {
         const int e = 3 * N + a;
         const WallRef w{F.nbDz[e], F.nbDr[e], F.nbNz[e], F.nbNr[e], F.nbPlate[e] != 0};
@@ -986,6 +1155,7 @@ template <int NS, int NT> __global__ void updateKernel(Fields F, const double* _
     for(int k = 0; k < 4; ++k) u[k] /= volume;
 #pragma unroll
     for(int k = 0; k < NW; ++k) sp[k] /= volume;
+    if(NT && prescribed(F, q)) for(int t = 0; t < NT; ++t) sp[NS + t] = 0.0;  // rhs's finish
     double out[4], partial[NS], turbulence[2] = {0, 0};
     if(!second) {
         for(int k = 0; k < 4; ++k) out[k] = U0[k * N + q] + dt * u[k];
@@ -1015,6 +1185,7 @@ std::string statusText(int s) {
     add(kSupplyRecedes, "Supply face: the interior gas recedes faster than the supply can follow");
     add(kSupplyBracket, "Supply face pressure not bracketed");
     add(kOutletPressure, "Non-reflecting outlet produced a non-positive pressure");
+    add(kWallLaw, "Wall function: the law failed (no bracket, no convergence, T_1 / T_w above 11, or an invalid layer)");
     return out;
 }
 }  // namespace
@@ -1028,6 +1199,7 @@ struct Solver::Impl {
     double* base{};
     double* transportBase{};
     double* turbulenceBase{};
+    double* wallBase{};
     double *U[3]{}, *P[3]{}, *K[3]{};  // state, stage, next (K: rho k and rho omega, with turbulence)
     double *Kstart{}, *S{}, *Sstart{};  // Flow's turbulenceStart_, sources_ and sourcesStart_
     Fields F{};
@@ -1072,8 +1244,15 @@ struct Solver::Impl {
     template <int NS, int NT> void eddy(double* sources) {
         timed("eddy viscosity", [&] { eddyKernel<NS, NT><<<blocks(N), kBlock, 0, main>>>(F, sources); });
     }
+    // Flow::prescribe: the wall functions' prescription of a state's first cells; true if all stay admissible.
+    template <int NS, int NT> bool prescribe(const double* u, const double* p, double* k) {
+        if(!(NT && F.wallFunctions)) return true;
+        resetStatus();
+        timed("prescription", [&] { prescribeKernel<NS, NT><<<blocks(N), kBlock, 0, main>>>(u, p, k, F); });
+        return status() == 0;
+    }
     void source(const double* u, double* k, const double* s, double tau) {
-        timed("sources", [&] { sourceKernel<<<blocks(N), kBlock, 0, main>>>(u, k, s, tau, N); });
+        timed("sources", [&] { sourceKernel<<<blocks(N), kBlock, 0, main>>>(u, k, s, tau, N, F.wallFunctions ? F.cellWallFace : nullptr); });
     }
     template <int NS, int NT> double stableDt() {
         resetStatus();
@@ -1114,6 +1293,7 @@ struct Solver::Impl {
             // transportFluxes: the properties, the gradients, mu_t (no sources), the viscous faces (Flow::rhs runs them
             // after the convective faces, which they do not read).
             properties<NS, NT>();
+            if(F.wallFunctions) timed("wall law", [&] { wallLawKernel<NS, NT><<<blocks(F.nWall), kBlock, 0, main>>>(F); });
             gradients<NS, NT>();
             if(NT) eddy<NS, NT>(nullptr);
             timed("viscous axial faces", [&] { viscousAxialKernel<NS, NT><<<blocks(NA), kBlock, 0, main>>>(F); });
@@ -1151,8 +1331,8 @@ struct Solver::Impl {
                 timed("admissible", [&] { admissibleKernel<NS, NT><<<blocks(N), kBlock, 0, main>>>(U[0], P[0], K[0], F); });
                 ok = status() == 0;
             }
-            ok = ok && stage<NS, NT>(U[0], P[0], K[0], time, dt, false, U[1], P[1], K[1]) == 0 &&
-                 stage<NS, NT>(U[1], P[1], K[1], time + dt, dt, true, U[2], P[2], K[2]) == 0;
+            ok = ok && stage<NS, NT>(U[0], P[0], K[0], time, dt, false, U[1], P[1], K[1]) == 0 && prescribe<NS, NT>(U[1], P[1], K[1]) &&
+                 stage<NS, NT>(U[1], P[1], K[1], time + dt, dt, true, U[2], P[2], K[2]) == 0 && prescribe<NS, NT>(U[2], P[2], K[2]);
             if(ok && NT) {
                 // secondStage's end: the coefficients at the new state, then the second half source.
                 resetStatus();
@@ -1199,6 +1379,7 @@ Solver::Solver(const Setup& s) : impl_(new Impl) {
     if(s.ambient.size() != static_cast<std::size_t>(s.ns + s.nt)) throw std::invalid_argument("device step: ambient of the wrong size.");
     for(int k = 0; k < s.ns + s.nt; ++k) c.ambient[k] = s.ambient[k];
     c.prandtl = s.prandtl; c.schmidt = s.schmidt; c.wallOmegaFactor = s.wallOmegaFactor;
+    c.wallKappa = s.wallKappa; c.wallB = s.wallB;
     check(cudaMemcpyToSymbol(C, &c, sizeof c), "constants");
     // One allocation, carved.
     const std::size_t N = m.N, NA = m.NA, NR = m.NR, ns = s.ns, nw = s.ns + s.nt;
@@ -1299,6 +1480,27 @@ Solver::Solver(const Setup& s) : impl_(new Impl) {
         check(cudaMemcpy(wc, s.wallCell.data(), N * sizeof(int), cudaMemcpyHostToDevice), "upload");
         F.wallCell = wc;
         check(cudaMemcpy(m.K[0], s.turbulence.data(), 2 * N * sizeof(double), cudaMemcpyHostToDevice), "turbulence");
+        if(s.wallFunctions) {
+            const std::size_t W = s.wallFaceCell.size();
+            if(s.wallFacePlate.size() != W || s.wallFaceNz.size() != W || s.wallFaceNr.size() != W || s.wallFaceDistance.size() != W ||
+               s.plateWallFace.size() != static_cast<std::size_t>(s.nr) || s.cellWallFace.size() != N)
+                throw std::invalid_argument("device step: wall-function arrays of the wrong size.");
+            const std::size_t wbytes = 8 * W * sizeof(double) + (2 * W + s.nr + N) * sizeof(int);
+            check(cudaMalloc(&m.wallBase, wbytes), "wall-function allocation");
+            m.bytes += wbytes;
+            cursor = m.wallBase;
+            F.wfNz = upload(s.wallFaceNz, W); F.wfNr = upload(s.wallFaceNr, W); F.wfDist = upload(s.wallFaceDistance, W);
+            F.ws = take(5 * W);
+            int* wi = reinterpret_cast<int*>(cursor);
+            auto ints = [&](const std::vector<int>& v) {
+                int* p = wi; wi += v.size();
+                check(cudaMemcpy(p, v.data(), v.size() * sizeof(int), cudaMemcpyHostToDevice), "upload");
+                return static_cast<const int*>(p);
+            };
+            F.wfCell = ints(s.wallFaceCell); F.wfPlate = ints(s.wallFacePlate); F.plateWallFace = ints(s.plateWallFace);
+            F.cellWallFace = ints(s.cellWallFace);
+            F.nWall = static_cast<int>(W); F.wallFunctions = 1;
+        }
     }
     check(cudaMallocHost(&m.hostStatus, sizeof(int)), "pinned");
     check(cudaStreamCreateWithFlags(&m.main, cudaStreamNonBlocking), "stream");
@@ -1313,6 +1515,7 @@ Solver::~Solver() {
     cudaFree(impl_->base);
     if(impl_->transportBase) cudaFree(impl_->transportBase);
     if(impl_->turbulenceBase) cudaFree(impl_->turbulenceBase);
+    if(impl_->wallBase) cudaFree(impl_->wallBase);
     cudaFreeHost(impl_->hostStatus);
     cudaStreamDestroy(impl_->main); cudaStreamDestroy(impl_->side);
     cudaEventDestroy(impl_->slopesDone); cudaEventDestroy(impl_->injectorDone);

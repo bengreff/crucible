@@ -62,6 +62,14 @@ struct Setup {
     std::vector<double> turbulence, wallDistance;
     std::vector<int> wallCell;
     double prandtl{}, schmidt{}, wallOmegaFactor{};
+    // Wall functions (Turbulence::wallFunctions): the no-slip wall faces as Flow's wallFaces_ (the side wall by column,
+    // then the plate rings): each face's cell, whether it is on the plate, its unit normal out of the gas and the
+    // centroid's normal distance; per ring its plate face (-1: none); per cell the face that governs its prescribed k
+    // and omega (-1: not a wall-function cell); the law's kappa and B.
+    bool wallFunctions{false};
+    double wallKappa{}, wallB{};
+    std::vector<int> wallFaceCell, wallFacePlate, plateWallFace, cellWallFace;
+    std::vector<double> wallFaceNz, wallFaceNr, wallFaceDistance;
 };
 class Solver {
 public:

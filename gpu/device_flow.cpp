@@ -107,8 +107,9 @@ void transportSetup(const Flow& flow, Setup& s) {
 
 std::string unsupported(const Definition& d) {
     if(d.experiment != Case::Chamber) return "only a Chamber";
-    if(d.turbulence.enabled && (d.turbulence.wallFunctions || d.turbulence.propertyCorrections || d.turbulence.consistentFlux))
-        return "SST without wall functions, property corrections or the consistent flux";
+    if(d.turbulence.enabled && (d.turbulence.propertyCorrections || d.turbulence.consistentFlux))
+        return "SST without property corrections or the consistent flux";
+    if(d.turbulence.enabled && d.turbulence.wallFunctions && d.turbulence.printedDerivative) return "wall functions with the corrected derivative only";
     if(d.turbulence.enabled && d.wallSlip) return "SST with no-slip walls only";
     if(d.unityLewis) return "no unity-Lewis discriminator";
     if(d.lowMach != LowMach::None) return "no low-Mach correction";
@@ -198,6 +199,36 @@ Setup setupFrom(const Flow& flow, const std::vector<double>& temperature) {
         s.wallCell.assign(N, 0);
         for(int i = 0; i < m.nz; ++i) s.wallCell[m.index(i, m.nr - 1)] = 1;
         for(int j = 0; j < m.nr; ++j) if(s.faceSupply[j] < 0) s.wallCell[m.index(0, j)] = 1;
+        if(d.turbulence.wallFunctions) {
+            // Flow::prepareTransport's wall faces, and the face that governs each wall cell (the nearer, the side wall
+            // on a tie, at the corner).
+            s.wallFunctions = true; s.wallKappa = d.turbulence.wallKappa; s.wallB = d.turbulence.wallB;
+            const bool chamber = d.experiment == Case::Chamber;
+            auto face = [&](int i, int j, int side, bool plate) {
+                const auto n = neighbours(m, chamber, s.faceSupply, i, j)[side];
+                const double nz = plate ? -1.0 : n.nz, nr = plate ? 0.0 : n.nr;
+                s.wallFaceCell.push_back(static_cast<int>(m.index(i, j))); s.wallFacePlate.push_back(plate);
+                s.wallFaceNz.push_back(nz); s.wallFaceNr.push_back(nr); s.wallFaceDistance.push_back(n.dz * nz + n.dr * nr);
+            };
+            s.plateWallFace.assign(m.nr, -1);
+            for(int i = 0; i < m.nz; ++i) face(i, m.nr - 1, 3, false);
+            for(int j = 0; j < m.nr; ++j)
+                if(s.faceSupply[j] < 0) { s.plateWallFace[j] = static_cast<int>(s.wallFaceCell.size()); face(0, j, 0, true); }
+            for(double distance : s.wallFaceDistance)
+                if(!(distance > 0)) throw std::runtime_error("A wall face's normal distance is not positive.");
+            s.cellWallFace.assign(N, -1);
+            std::vector<std::size_t> cells;
+            for(int i = 0; i < m.nz; ++i) cells.push_back(m.index(i, m.nr - 1));
+            for(int j = 0; j < m.nr; ++j) if(s.faceSupply[j] < 0 && j != m.nr - 1) cells.push_back(m.index(0, j));
+            for(std::size_t q : cells) {
+                const int i = static_cast<int>(q / m.nr), j = static_cast<int>(q % m.nr);
+                int f = j == m.nr - 1 ? i : s.plateWallFace[j];
+                if(j == m.nr - 1 && i == 0 && s.faceSupply[j] < 0 && s.plateWallFace[j] >= 0 &&
+                   s.wallFaceDistance[s.plateWallFace[j]] < s.wallFaceDistance[f])
+                    f = s.plateWallFace[j];
+                s.cellWallFace[q] = f;
+            }
+        }
     }
     return s;
 }
