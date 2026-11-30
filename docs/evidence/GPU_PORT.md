@@ -6,8 +6,9 @@ SPEED_PLAN.md section 5, item 1: the one-level gas step in CUDA, FP64, with a me
 
 - **The inviscid core of the explicit gas step is on the device and matches the CPU `Flow`** to 3.6e-15 after 100 steps with FMA off (bit for bit through step 10 on 256x64) and to 8.0e-15 with FMA on, against a pre-registered bound of 1e-11 (check G1, measured).
 - **Molecular transport is on the device too** (laminar: mixture-averaged properties, least-squares gradients, stress, conduction and species diffusion, isothermal no-slip walls) and matches the CPU bit for bit in every cell for all 100 steps with FMA off, and to 7.0e-15 with FMA on, against the same bound (check G2, measured on the RAM disk after backhouse's disk went read-only at 22:10).
-- **The transport floor of main's cc91307** (the fits' polynomials held below 300 K for h2o2.yaml) is mirrored on the device; check G2c (a 150 K slug) passes at 1.9e-15 with FMA off and 3.5e-14 with FMA on, against 1e-11 (measured).
+- **The transport floor** (main's cc91307, settled in 80ee90d: the fits' polynomials held below `TransportFits::floor` when the caller names one) is mirrored on the device; check G2c (a 150 K slug) passed at 1.9e-15 with FMA off and 3.5e-14 with FMA on, against 1e-11, under cc91307's rule (measured). G2, G2c (amended to name its 300 K floor) and G3 are to be rerun under 80ee90d's rule after backhouse's disk repair.
 - **SST-2003 is on the device too** (wall-resolved: k and omega carried and diffused, the eddy viscosity with F1 and F2, the turbulent stress, conduction and species flux, the Strang-split MPRK22 sources): D(100) = 1.4e-15 with FMA off and 1.2e-14 with FMA on, over the bulk, the species, rho k and rho omega, against the same bound (check G3, measured).
+- **Written, not yet built or run** (backhouse was off limits from 22:45 for its disk repair): wall functions (check G4, pre-registered) and Table A's lookup (check G5, pre-registered). gpu/checks.sh builds them and runs G1 to G5 in one go.
 - **Provisional rate (shared card and loaded CPU): 3.0e7 cell updates per second** in FP64 on 2.07M cells (FMA build, measured; 2.35e7 with FMA off). This is the inviscid step only. Each missing term (below) will lower it. Ben's instruction at about 22:05: timings tonight are unreliable because the machines are busy, so this one figure stays provisional, and SPEED_PLAN.md's verdict is not rewritten from it.
 - Against `Flow::step` on the same case, mesh and state, at backhouse load average 34 to 39 on 28 threads (the CPU figures are therefore low): about 50 times one CPU thread and about 19 times four at 262k cells (measured both sides); about 66 and 25 at 2.07M cells (derived, with the CPU's 262k-cell rates). The plan guessed 50 to 400 against four threads, for the full step.
 - Not yet measured: the FP64 instruction count. Nsight Compute is refused the counters on this driver (ERR_NVGPUCTRPERM: on Windows, counter access is admin-only until "Allow access to the GPU performance counters to all users" is set in the NVIDIA Control Panel, which is Ben's call). The bound below comes from the achieved FP64 peak instead.
@@ -23,9 +24,11 @@ On the device (gpu/device_solver.cu, each kernel a port of the `Flow` function i
 
 Also on the device since G2: `Medium::transport`, `Flow::transportProperties`, `Flow::transportGradients`, `transportFluxes`' faces and cell sums with the hoop stress. Since G3: `Flow::eddyViscosity` (F1, F2, mu_t, the eddy conductivity and diffusivities, the frozen source coefficients), `Flow::turbulenceSource` (MPRK22), the Strang halves of `firstStage` and `secondStage` with their admissibility checks, the rho k clip, the wall omega of the no-slip cells, k and omega in the reconstruction, the faces, the supply face and the outlet's ambient backflow.
 
+Written for the device but not yet built or checked: the wall functions (`Flow::wallSolve` with core/walls.cpp's law copied for the device, the law's flux at the wall faces, `Flow::prescribeCell` after each stage, the prescribed cells' turbulence equations off; G4) and Table A (`EquilibriumTable::lookup` and `ReactingFlow::reactTable`'s table path, `Solver::project`; G5; cells outside the table are counted and left for a host fallback the device does not yet have).
+
 Not yet on the device, and refused by `gpu::unsupported` (gpu/device_flow.cpp):
-- wall functions; SST's property corrections and consistent flux; SST with slip walls;
-- Table A's lookup (the chemistry stays a host step);
+- SST's property corrections and consistent flux; SST with slip walls; the printed wall-function derivative;
+- Table A's Cantera fallback for cells outside it, Table B, and finite-rate chemistry (CVODES);
 - with transport: the unity-Lewis discriminator; slip walls with transport are ported but not yet checked;
 - the igniter, open-area supplies, the low-Mach options, temperature reconstruction, the bounded-enthalpy options, Nozzle and other cases, species counts other than 1 and 10 (the kernels are templated on the count).
 
@@ -33,7 +36,7 @@ Not on the device and not refused: the budgets (`Measurements`' boundary rates a
 
 On the CPU, the viscous and SST step costs 3.1 times the inviscid per update (Mac, tests/step_cost.cpp, 5 October 2026, measured: 2.36e5 against 7.29e5 updates per second, frozen, one thread). If the device kept that ratio, the full step would run at about 1e7 per second (guessed).
 
-Code: gpu/device_solver.hpp and .cu (the device step behind a plain-array `Setup`, so the .cu sees no core header), gpu/device_flow.hpp and .cpp (a `Flow`'s mesh, medium, definition and state as a `Setup`; core/ is unchanged), gpu/gpu_bench.cpp (G1 and the benchmark), gpu/fp64_peak.cu (the achieved FP64 rate), gpu/bench.sh (the benchmark to rerun on a quiet machine). CMake: `-DCRUCIBLE_GPU=ON -DCMAKE_CUDA_COMPILER=/usr/local/cuda/bin/nvcc` (default OFF); two builds of the kernels, `crucible_gpu_bench_fma` (nvcc's default contraction) and `crucible_gpu_bench_nofma` (`-fmad=false`).
+Code: gpu/device_solver.hpp and .cu (the device step behind a plain-array `Setup`, so the .cu sees no core header), gpu/device_flow.hpp and .cpp (a `Flow`'s mesh, medium, definition and state as a `Setup`; core/ is unchanged), gpu/gpu_bench.cpp (G1 and the benchmark), gpu/fp64_peak.cu (the achieved FP64 rate), gpu/bench.sh (the benchmark to rerun on a quiet machine), gpu/checks.sh (G1 to G5 in one go, with Table A built first). CMake: `-DCRUCIBLE_GPU=ON -DCMAKE_CUDA_COMPILER=/usr/local/cuda/bin/nvcc` (default OFF); two builds of the kernels, `crucible_gpu_bench_fma` (nvcc's default contraction) and `crucible_gpu_bench_nofma` (`-fmad=false`).
 
 ## Check G1: the device step against the CPU `Flow` (pre-registered before the device code was built or run)
 

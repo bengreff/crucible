@@ -1,31 +1,35 @@
 # Worker "gpu", night of 29 November 2026: running notes
 
-Goal: the first step of the GPU port of the gas step (gpu/), checks against the CPU `Flow` (G1, G2, pre-registered in docs/evidence/GPU_PORT.md), and a measured FP64 updates-per-second figure on backhouse's RTX 4070 Ti SUPER. Hard stop 00:35 CST.
+Goal: the first step of the GPU port of the gas step (gpu/), checks against the CPU `Flow` (G1 to G5, pre-registered in docs/evidence/GPU_PORT.md), and a measured FP64 updates-per-second figure on backhouse's RTX 4070 Ti SUPER. Hard stop 00:35 CST.
 
-## State
+## State (22:39 CST)
 
-- 21:39 start. 21:41 backhouse: GPU shared (another job, 47% use, 2,219 MiB of 16,376); CPU load average 17 on 28 threads. CUDA 13.3 (V13.3.73), gcc 13.3, cmake 3.28.3; ncu and nsys present.
-- G1 pre-registered (0b84c00 on main), then the inviscid device step (ec563d3), G1 PASS (3d04c27), the benchmark outputs (8c0e0b3), GPU_PORT.md's results and design (c978a03): all merged to main by the lead.
+- On main (merged by the lead): the inviscid device step and G1 PASS; the provisional benchmark (3.0e7 updates/s, shared card) and GPU_PORT.md's design; molecular transport and G2 PASS; SST-2003 and G3 PASS; the transport floor and G2c PASS (under cc91307's rule).
 - About 22:05, Ben via the lead: no more timing runs tonight; keep the one figure as provisional; do not rewrite SPEED_PLAN.md's verdict from it; put the missing terms on the device with short pre-registered checks; builds at -j 4.
-- 22:03: the FP64 peak test's first set of 5 reps ran before that instruction arrived (kept, labelled measured once); its second set never ran (script 41331 stopped by PID).
-- 22:08 G2 (transport) pre-registered (73447c6). The transport code was committed unbuilt and unchecked.
-- **22:10 backhouse's WSL ext4 root went read-only** (bad block bitmap, journal aborted; the lead found its first error at 19:31, before our work). Not repaired by us (Ben's call). From then on my tree is on the RAM disk /dev/shm/n29_gpu (lost if WSL restarts; every result comes back through ssh and is committed here at once).
+- **22:10 backhouse's WSL ext4 root went read-only** (bad block bitmap; first error 19:31, before our work). Not repaired by us. From then on my tree was on the RAM disk /dev/shm/n29_gpu.
+- **From 22:45 until the lead's all-clear backhouse is off limits** (Ben's other project runs `wsl --shutdown` and e2fsck at about 22:50; /dev/shm is wiped). Checked at 22:30:14: nothing of mine running there; every result was already committed. No ssh to backhouse since.
+- Written on the Mac since, **not built**: wall functions (G4 pre-registered in 540c6df), Table A's lookup (G5 pre-registered with the G2c amendment in 8498061), gpu/checks.sh (builds, makes the table, runs G1 to G5 at 128x32, both builds).
+- The floor rule settled on main (80ee90d): a floor only when the caller names one. The device's `dmax(T, floor)` needs no change. G2c amended to name 300 K. G2, G2c and G3 to be rerun after the all-clear.
 
 ## Built and checked where
 
 - **Before 22:10, old disk (/home/greff/crucible_n29_gpu, read-only now):** the inviscid build, G1 (both builds, 128x32 and 256x64), the benchmark, the profile, ncu's permission refusal, the FP64 peak.
-- **After 22:10, RAM disk (/dev/shm/n29_gpu):** a fresh configure and build of the same tree plus transport; G1 rerun at 128x32 (FMA off) and G2.
+- **22:10 to 22:30, RAM disk (/dev/shm/n29_gpu, wiped by the repair):** G1 rerun, G2, G3, G2c (and G1, G2 reruns).
+- **Not built yet:** wall functions, Table A on the device.
 
 ## Running on backhouse (PIDs)
 
-- tmux server under TMUX_TMPDIR=/dev/shm/n29_gpu/tmux (/tmp is read-only), session `n29gpu_g2`, pid 53166 (g2.sh): build, then G1 128x32 and G2 128x32; output /dev/shm/n29_gpu/runs/g2.out, done-file runs/g2_done.
+Nothing (checked 22:30:14).
+
+## After the all-clear
+
+1. Ship the tree (`git archive HEAD | ssh backhouse "wsl -d Ubuntu -- tar -x -C <tree>/src"`), to /home/greff/crucible_n29_gpu if the lead says it is writable, else /dev/shm/n29_gpu.
+2. Launch `bash <tree>/src/gpu/checks.sh <tree>` in tmux (TMUX_TMPDIR under the tree if /tmp is read-only), with its PID recorded; it writes <tree>/runs/checks.out and checks_done.
+3. Fix compile errors if any; record G2, G2c (amended), G3 reruns, G4 and G5 in GPU_PORT.md; commit; rebase; "ready".
+4. Hard stop 00:35: everything of mine on backhouse finished or stopped by PID.
 
 ## Backhouse notes
 
 - A job started with `&` or `nohup setsid` from `wsl -- bash -s` dies when the ssh session closes; tmux sessions survive.
 - Nsight Compute is refused the counters (ERR_NVGPUCTRPERM); enabling them is an NVIDIA Control Panel setting on Windows (Ben's call).
-
-## Next
-
-1. G2's result; fix until it passes or record the failure.
-2. SST on the device (eddy viscosity, k and omega transport, the Strang halves) with a pre-registered G3; then wall functions (G4); then Table A's lookup.
+- Other workers write scripts into the same scratch directory: name mine with a `gpu_` prefix.

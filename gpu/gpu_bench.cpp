@@ -12,7 +12,7 @@
 //   crucible_gpu_bench cpu <nz> <nr> <warm> <steps> <threads> [viscous]
 // viscous: h2o2.yaml's mixture-averaged transport, no-slip walls at 600 K (tests/step_cost.cpp's viscous case without SST).
 // sst: the same with SST-2003 as tests/step_cost.cpp's viscous case (check G3); wallfn: with its wall functions (G4);
-// cold: viscous with a 150 K slug below the transport floor (G2c).
+// cold: viscous with a 150 K slug below the transport floor (G2c); table: G1's case under Table A (G5; CRUCIBLE_EQ_TABLE).
 #include <algorithm>
 #include <array>
 #include <chrono>
@@ -25,7 +25,9 @@
 #include <string>
 #include <vector>
 
+#include "adapters/reacting_flow.hpp"
 #include "adapters/reaction.hpp"
+#include "core/equilibrium_table.hpp"
 #include "core/flow.hpp"
 #include "gpu/device_flow.hpp"
 #include "gpu/device_solver.hpp"
@@ -274,6 +276,50 @@ int check(int nz, int nr, int steps, bool viscous, bool sst, bool cold, bool wal
   return pass ? 0 : 1;
 }
 
+// G5: Table A's lookup on the device against ReactingFlow's table path (LocalEquilibrium, audit 0), on G1's case.
+int checkTable(int nz, int nr, int steps) {
+  const char* path = std::getenv("CRUCIBLE_EQ_TABLE");
+  if (!path) throw std::runtime_error("G5 needs CRUCIBLE_EQ_TABLE (Table A for h2o2.yaml).");
+  const auto table = EquilibriumTable::load(path);
+  std::printf("G5 table %s: %s\n", path, table.provenance.c_str());
+  BenchCase c = makeCase(nz, nr, false);
+  Flow cpu(c.definition);
+  initialise(cpu, c);
+  gpu::Solver device(gpu::setupFrom(cpu, c.guesses));
+  device.useEquilibriumTable(gpu::tableFrom(table, cpu));
+  thermo::ReactingFlow reacting(cpu, "h2o2.yaml", 1, 1e-6, 1e-12, thermo::Chemistry::LocalEquilibrium);
+  reacting.useEquilibriumTable(table, 0);
+  std::printf("G5 (Table A) %dx%d (%zu cells) on %s, device memory %.1f MiB\n", nz, nr, cpu.state().size(), gpu::Solver::deviceName().c_str(),
+              device.deviceBytes() / 1048576.0);
+  std::printf("%5s %12s %10s %10s %10s %10s %10s %10s %10s %9s %10s %10s %10s %s\n", "n", "t cpu [s]", "t rel", "D rho", "D rho uz", "D rho ur", "D E",
+              "D Y", "D all", "identical", "dev table", "dev clamp", "dev out", "verdict");
+  bool pass = true;
+  std::uint64_t outsideDevice = 0;
+  for (int n = 1; n <= steps; ++n) {
+    reacting.step();
+    device.step(std::numeric_limits<double>::infinity());
+    const auto counts = device.project();
+    outsideDevice += counts.outside;
+    if (n == 1 || n == 10 || n == 100 || n == steps || n % 50 == 0) {
+      const auto d = compare(cpu, device);
+      const double trel = std::abs(device.time() - cpu.time()) / cpu.time();
+      const bool judged = n == 1 || n == 10 || n == 100;
+      const bool ok = d.all <= 1e-13 * n && trel <= 1e-13 * n;
+      if (judged) pass = pass && ok;
+      std::printf("%5d %12.6e %10.3e %10.3e %10.3e %10.3e %10.3e %10.3e %10.3e %9.4f %10llu %10llu %10llu %s\n", n, cpu.time(), trel, d.bulk[0], d.bulk[1],
+                  d.bulk[2], d.bulk[3], d.species, d.all, double(d.identical) / cpu.state().size(), static_cast<unsigned long long>(counts.table),
+                  static_cast<unsigned long long>(counts.clamped), static_cast<unsigned long long>(counts.outside), judged ? (ok ? "PASS" : "FAIL") : "-");
+      std::fflush(stdout);
+    }
+  }
+  const auto fallbacks = reacting.stats().tableFallbacks;
+  const bool judgeable = outsideDevice == 0 && fallbacks == 0;
+  std::printf("G5 %dx%d: %s (bound D(n) <= 1e-13 n at n = 1, 10, 100); cells outside the table: device %llu, cpu fallbacks %llu\n", nz, nr,
+              !judgeable ? "NOT JUDGED (cells left the table)" : pass ? "PASS" : "FAIL", static_cast<unsigned long long>(outsideDevice),
+              static_cast<unsigned long long>(fallbacks));
+  return judgeable && pass ? 0 : 1;
+}
+
 int benchGpu(int nz, int nr, int warm, int steps, int reps, bool profile, bool viscous, bool sst) {
   BenchCase c = makeCase(nz, nr, viscous, sst);
   Flow cpu(c.definition);
@@ -326,6 +372,7 @@ int main(int argc, char** argv) {
         if (std::string(argv[a]) == name) return true;
       return false;
     };
+    if (mode == "check" && argc >= 5 && flag(5, "table")) return checkTable(std::atoi(argv[2]), std::atoi(argv[3]), std::atoi(argv[4]));
     if (mode == "check" && argc >= 5) return check(std::atoi(argv[2]), std::atoi(argv[3]), std::atoi(argv[4]), flag(5, "viscous"), flag(5, "sst"), flag(5, "cold"), flag(5, "wallfn"));
     if (mode == "gpu" && argc >= 7)
       return benchGpu(std::atoi(argv[2]), std::atoi(argv[3]), std::atoi(argv[4]), std::atoi(argv[5]), std::atoi(argv[6]), flag(7, "profile"),
@@ -337,7 +384,7 @@ int main(int argc, char** argv) {
     return 1;
   }
   std::fprintf(stderr,
-               "usage: %s check <nz> <nr> <steps> [viscous | cold | sst | wallfn] | gpu <nz> <nr> <warm> <steps> <reps> [profile] [viscous | sst] | "
+               "usage: %s check <nz> <nr> <steps> [viscous | cold | sst | wallfn | table] | gpu <nz> <nr> <warm> <steps> <reps> [profile] [viscous | sst] | "
                "cpu <nz> <nr> <warm> <steps> <threads> [viscous | sst]\n",
                argv[0]);
   return 2;
