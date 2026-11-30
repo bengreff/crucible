@@ -125,6 +125,7 @@ Built and run on 29 November 2026, 23:12 to 23:15 CST, on backhouse's RAM disk (
 | E2 lowest non-uniform or transverse (minus) | 0 | 1e-12 | PASS |
 | E2b mass flow, the reference on the records' periods | 2.7e-15 | 1e-12 | PASS |
 | E2b thrust, the same | 1.8e-15 | 1e-12 | PASS |
+| E3 (C1 64 x 12 to 8 ms, inside L4c's run, 23:14 to 23:22 CST) the last millisecond against `ofChamber` | 0 (bit for bit) | 1e-12 | PASS |
 | E3b (P2's run, base alone, no liquid) the last period against `ofChamber` | 0 (bit for bit; igniter 0 W) | 1e-12 | PASS |
 | E4 (a) L5's hand example through files: 92.5, 107.5, 5.40832691319598, 5.02493781056044, 5, 4, no slot left | each exact to the digits printed | 1e-12 | PASS |
 | E4 (b) a mesh run at ratio 2: rise 2 at order 1, 0.666666666666667 at order 2, no fall | exact | 1e-12 | PASS |
@@ -132,4 +133,5 @@ Built and run on 29 November 2026, 23:12 to 23:15 CST, on backhouse's RAM disk (
 
 - E2's two failures are in the test's reference, as E2b (registered after them, before it was written) shows: with the periods the records carry, the same windows agree to 3e-15.
 - Unchanged beside the new code: tier 1's selftest 0 failed (R4's seven lines as before); `crucible_ledger_tests` prints its 61 lines identical to runfail's run of main without the liquid line (L6a's two registered FAILs among them, 8.291e-7 as recorded in LEDGER.md).
+- E3's run reproduced L4, L4b and L4c's printed values (L4b's residual bar fails as recorded in LEDGER.md, 1.94%; the driver's "1 failed" is that line). Beside the ledger on C1, from the same evaluation: the power in against the booked inlet energy flow 7.3e-17 of the available power, and the booked budget's closure -4.8e-16, so the supply side and the engine's own budget close in the evaluation's arithmetic; eta from the elements 0.6484, and the closure contribution on eta +0.0059 (eta from the booked F_vac and outflow; the elements' thrust is 0.46% below the booked F_vac). One sample over a millisecond, so no settling contribution: these are C1's development numbers, not a band.
 - P2's evaluation is of a chamber filling at 1 ms of the H2 lead (storage -43% of the available power, eta from the elements 26.7, the elements' thrust 24% of the booked F_vac): development output that only exercises the path. Not a performance value.
