@@ -18,4 +18,9 @@ std::string unsupported(const Definition& definition);
 Setup setupFrom(const Flow& flow, const std::vector<double>& temperature);
 // Table A as plain arrays (the flow's species must be the table's, as ReactingFlow::useEquilibriumTable checks).
 TableData tableFrom(const EquilibriumTable& table, const Flow& flow);
+// Flow::measurements() of the device's state: `like` is the Flow the device was set up from (its definition, mesh and
+// medium); the state, the temperature guesses and the budgets are the device's.
+Measurements measurementsOf(const Flow& like, const Solver& device);
+// The device's cell primitives and mass fractions (cell-major), as Flow::cellPrimitive and Flow::massFractions give them.
+void primitivesOf(const Flow& like, const Solver& device, std::vector<Primitive>& cells, std::vector<double>& fractions);
 }  // namespace crucible::gpu

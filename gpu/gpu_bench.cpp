@@ -30,6 +30,7 @@
 #include "adapters/reacting_flow.hpp"
 #include "adapters/reaction.hpp"
 #include "core/equilibrium_table.hpp"
+#include "core/ledger.hpp"
 #include "core/flow.hpp"
 #include "gpu/device_flow.hpp"
 #include "gpu/device_solver.hpp"
@@ -322,6 +323,137 @@ int checkTable(int nz, int nr, int steps) {
   return judgeable && pass ? 0 : 1;
 }
 
+// G6 and G7: chamber_study's C1 eqt run from t = 0 on the CPU (ReactingFlow) and on the device side by side, compared at
+// every 2 us sample (docs/evidence/GPU_PORT.md), then the shared ledger from each side's final state.
+int runC1(int nz, int nr, double end) {
+  const char* path = std::getenv("CRUCIBLE_EQ_TABLE");
+  if (!path) throw std::runtime_error("G6 needs CRUCIBLE_EQ_TABLE (Table A for h2o2.yaml).");
+  const auto table = EquilibriumTable::load(path);
+  thermo::ReactionSource source("h2o2.yaml");
+  const auto geo = geometry();
+  Definition d;  // tests/chamber_study.cpp's C1 (eqt): its contour, supply, valve ramp, igniter and ambient fill
+  d.experiment = crucible::Case::Chamber;
+  d.nz = nz;
+  d.nr = nr;
+  d.contour = geo.contour;
+  d.species = source.medium().species();
+  d.composition = source.massFractions("N2:1");
+  d.backPressure = kAmbientP;
+  d.ambientTemperature = kAmbientT;
+  Supply sp;
+  sp.outerRadius = kRc;
+  sp.massFlow = kMassFlow;
+  sp.totalTemperature = 300;
+  auto h2 = source.massFractions("H2:1"), o2 = source.massFractions("O2:1");
+  sp.composition.resize(h2.size());
+  for (std::size_t k = 0; k < h2.size(); ++k) sp.composition[k] = (h2[k] + kMixtureRatio * o2[k]) / (1 + kMixtureRatio);
+  sp.opens = 0;
+  sp.ramp = 5e-4;
+  d.supplies = {sp};
+  d.igniter = {0.005, 0.015, 0.010, 0.5, 2e-4, 2e-4};
+  Flow cpu(d);
+  // Flow's constructor's Chamber fill and setInitialState's temperature_: the ambient at rest.
+  const auto y0 = d.massFractions();
+  const double gasR = cpu.medium().gasConstant(y0.data()), rho = d.backPressure / (gasR * d.ambientTemperature);
+  const std::vector<double> guesses(cpu.state().size(), d.backPressure / (rho * cpu.medium().gasConstant(y0.data())));
+  gpu::Solver device(gpu::setupFrom(cpu, guesses));
+  device.useEquilibriumTable(gpu::tableFrom(table, cpu));
+  thermo::ReactingFlow reacting(cpu, "h2o2.yaml", 1, 1e-6, 1e-12, thermo::Chemistry::LocalEquilibrium);
+  reacting.useEquilibriumTable(table, 0);
+  std::printf("G6 C1 eqt %dx%d (%zu cells) to %.3f ms on %s, table %s\n", nz, nr, cpu.state().size(), end * 1e3,
+              gpu::Solver::deviceName().c_str(), table.provenance.c_str());
+  struct Row { double t, outlet, pInj, fVac; };
+  std::vector<Row> cpuRows, devRows;
+  Measurements previousC = cpu.measurements(), previousD = gpu::measurementsOf(cpu, device), lastC, lastD;
+  double worst[3] = {0, 0, 0}, worstAt[3] = {0, 0, 0}, worstBalance = 0, worstScaled[3] = {0, 0, 0};
+  std::uint64_t outside = 0;
+  double nextSample = 0;
+  const auto clock0 = std::chrono::steady_clock::now();
+  while (cpu.time() < end) {
+    double target = std::min(end, nextSample);
+    if (target <= cpu.time()) target = std::min(end, cpu.time() + 2e-6);
+    if (end - target < 1e-12) target = end;
+    reacting.advanceTo(target);
+    while (device.time() < target) {
+      device.step(target - device.time());
+      outside += device.project().outside;
+    }
+    if (cpu.time() >= nextSample) {
+      const auto nowC = cpu.measurements(), nowD = gpu::measurementsOf(cpu, device);
+      lastC = periodMean(nowC, previousC);
+      lastD = periodMean(nowD, previousD);
+      previousC = nowC;
+      previousD = nowD;
+      const Row c{lastC.time, lastC.outletMassFlow, lastC.injectorPressure, lastC.deviceThrust + lastC.ambientAxialForce};
+      const Row g{lastD.time, lastD.outletMassFlow, lastD.injectorPressure, lastD.deviceThrust + lastD.ambientAxialForce};
+      cpuRows.push_back(c);
+      devRows.push_back(g);
+      const double cv[3] = {c.outlet, c.pInj, c.fVac}, gv[3] = {g.outlet, g.pInj, g.fVac};
+      const double scale[3] = {kMassFlow, 1e6, 1e3};  // reported only: 0.4 kg/s, 1 MPa, 1 kN
+      for (int k = 0; k < 3; ++k) {
+        const double diff = std::abs(gv[k] - cv[k]), rel = cv[k] != 0 ? diff / std::abs(cv[k]) : diff;
+        if (rel > worst[k]) { worst[k] = rel; worstAt[k] = c.t; }
+        worstScaled[k] = std::max(worstScaled[k], diff / scale[k]);
+      }
+      worstBalance = std::max({worstBalance, std::abs(lastD.massBalanceError - lastC.massBalanceError),
+                               std::abs(lastD.energyBalanceError - lastC.energyBalanceError)});
+      if (cpuRows.size() % 250 == 0) {
+        const double wall = std::chrono::duration<double>(std::chrono::steady_clock::now() - clock0).count();
+        std::printf("t %.3f ms  cpu: outlet %.6f kg/s p_inj %.6f MPa F_vac %.3f N | device: %.6f %.6f %.3f | worst rel %.3e %.3e %.3e  "
+                    "balance %.3e  outside %llu  steps %llu  wall %.0f s\n",
+                    c.t * 1e3, c.outlet, c.pInj / 1e6, c.fVac, g.outlet, g.pInj / 1e6, g.fVac, worst[0], worst[1], worst[2], worstBalance,
+                    static_cast<unsigned long long>(outside), static_cast<unsigned long long>(device.steps()), wall);
+        std::fflush(stdout);
+      }
+      nextSample += 2e-6;
+    }
+  }
+  const auto fallbacks = reacting.stats().tableFallbacks;
+  auto drift = [&](const std::vector<Row>& rows, int k) {
+    const Row& f = rows.back();
+    const double fv[3] = {f.outlet, f.pInj, f.fVac};
+    double lo = 1e300, hi = -1e300;
+    for (const auto& r : rows)
+      if (r.t >= f.t - 1e-3 - 1e-12) { const double v[3] = {r.outlet, r.pInj, r.fVac}; lo = std::min(lo, v[k]); hi = std::max(hi, v[k]); }
+    return (hi - lo) / std::abs(fv[k]);
+  };
+  std::printf("settled drift over the last 1 ms (outlet, p_inj, F_vac): cpu %.3e %.3e %.3e, device %.3e %.3e %.3e\n", drift(cpuRows, 0),
+              drift(cpuRows, 1), drift(cpuRows, 2), drift(devRows, 0), drift(devRows, 1), drift(devRows, 2));
+  std::printf("final period means: cpu outlet %.9e kg/s p_inj %.9e Pa F_vac %.9e N; device %.9e %.9e %.9e\n", cpuRows.back().outlet,
+              cpuRows.back().pInj, cpuRows.back().fVac, devRows.back().outlet, devRows.back().pInj, devRows.back().fVac);
+  std::printf("worst relative difference over %zu samples: outlet %.3e (at %.4f ms), p_inj %.3e (at %.4f ms), F_vac %.3e (at %.4f ms); "
+              "scaled by 0.4 kg/s, 1 MPa, 1 kN: %.3e %.3e %.3e; balance errors %.3e\n",
+              cpuRows.size(), worst[0], worstAt[0] * 1e3, worst[1], worstAt[1] * 1e3, worst[2], worstAt[2] * 1e3, worstScaled[0], worstScaled[1],
+              worstScaled[2], worstBalance);
+  const bool judgeable = outside == 0 && fallbacks == 0 && cpu.time() >= end;
+  const bool pass6 = worst[0] <= 1e-8 && worst[1] <= 1e-8 && worst[2] <= 1e-8 && worstBalance <= 1e-12;
+  std::printf("G6 %dx%d: %s (bound 1e-8 relative, balance 1e-12); cells outside the table: device %llu, cpu fallbacks %ld; steps cpu %lld, "
+              "device %llu, rejected device %llu\n",
+              nz, nr, !judgeable ? "NOT JUDGED" : pass6 ? "PASS" : "FAIL", static_cast<unsigned long long>(outside), fallbacks,
+              static_cast<long long>(cpu.measurements().steps), static_cast<unsigned long long>(device.steps()),
+              static_cast<unsigned long long>(device.rejected()));
+  // G7: the shared ledger from each side's final state and last period mean.
+  const auto ledgerC = ledger::evaluate(ledger::ofChamber(cpu, lastC, 0, true));
+  Definition de = d;  // the schedule at the end: valve fully open, igniter spent (setInitialState restarts the clock)
+  de.supplies[0].ramp = 0;
+  de.igniter.energy = 0;
+  Flow evaluation(de);
+  std::vector<Primitive> cells;
+  std::vector<double> fractions;
+  gpu::primitivesOf(cpu, device, cells, fractions);
+  evaluation.setInitialState(cells, fractions);
+  const auto ledgerD = ledger::evaluate(ledger::ofChamber(evaluation, lastD, 0, true));
+  std::printf("ledger, cpu:\n%s\nledger, device:\n%s\n", ledger::table(ledgerC).c_str(), ledger::table(ledgerD).c_str());
+  auto rel = [](double a, double b) { return b != 0 ? std::abs(a - b) / std::abs(b) : std::abs(a - b); };
+  const double dThrust = rel(ledgerD.thrust, ledgerC.thrust), dSpeed = rel(ledgerD.exhaustSpeed, ledgerC.exhaustSpeed);
+  const double dIsp = rel(ledgerD.specificImpulse, ledgerC.specificImpulse), dEff = rel(ledgerD.efficiency, ledgerC.efficiency);
+  const double dRes = std::abs(ledgerD.residual - ledgerC.residual) / std::abs(ledgerC.availablePower);
+  std::printf("G7: thrust %.9e N against %.9e (%.3e), exhaust speed %.3e, Isp %.9e s against %.9e (%.3e), efficiency %.3e, residual %.3e: %s\n",
+              ledgerD.thrust, ledgerC.thrust, dThrust, dSpeed, ledgerD.specificImpulse, ledgerC.specificImpulse, dIsp, dEff, dRes,
+              std::max({dThrust, dSpeed, dIsp, dEff, dRes}) <= 1e-8 ? "PASS" : "FAIL");
+  return judgeable && pass6 ? 0 : 1;
+}
+
 int benchGpu(int nz, int nr, int warm, int steps, int reps, bool profile, bool viscous, bool sst) {
   BenchCase c = makeCase(nz, nr, viscous, sst);
   Flow cpu(c.definition);
@@ -374,6 +506,7 @@ int main(int argc, char** argv) {
         if (std::string(argv[a]) == name) return true;
       return false;
     };
+    if (mode == "c1" && argc >= 5) return runC1(std::atoi(argv[2]), std::atoi(argv[3]), std::atof(argv[4]));
     if (mode == "check" && argc >= 5 && flag(5, "table")) return checkTable(std::atoi(argv[2]), std::atoi(argv[3]), std::atoi(argv[4]));
     if (mode == "check" && argc >= 5) return check(std::atoi(argv[2]), std::atoi(argv[3]), std::atoi(argv[4]), flag(5, "viscous"), flag(5, "sst"), flag(5, "cold"), flag(5, "wallfn"));
     if (mode == "gpu" && argc >= 7)
@@ -386,7 +519,7 @@ int main(int argc, char** argv) {
     return 1;
   }
   std::fprintf(stderr,
-               "usage: %s check <nz> <nr> <steps> [viscous | cold | sst | wallfn | table] | gpu <nz> <nr> <warm> <steps> <reps> [profile] [viscous | sst] | "
+               "usage: %s c1 <nz> <nr> <end s> | check <nz> <nr> <steps> [viscous | cold | sst | wallfn | table] | gpu <nz> <nr> <warm> <steps> <reps> [profile] [viscous | sst] | "
                "cpu <nz> <nr> <warm> <steps> <threads> [viscous | sst]\n",
                argv[0]);
   return 2;

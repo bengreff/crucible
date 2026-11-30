@@ -62,6 +62,11 @@ struct Setup {
     std::vector<double> turbulence, wallDistance;
     std::vector<int> wallCell;
     double prandtl{}, schmidt{}, wallOmegaFactor{};
+    // The igniter (Definition::Igniter; energy 0: none): its schedule, and per cell whether it is inside and its volume
+    // there, with the total (Flow's igniterCell_, igniterCellVolume_ and igniterVolume_).
+    double igniterEnergy{}, igniterStart{}, igniterDuration{}, igniterVolume{};
+    std::vector<int> igniterCell;
+    std::vector<double> igniterCellVolume;
     // Wall functions (Turbulence::wallFunctions): the no-slip wall faces as Flow's wallFaces_ (the side wall by column,
     // then the plate rings): each face's cell, whether it is on the plate, its unit normal out of the gas and the
     // centroid's normal distance; per ring its plate face (-1: none); per cell the face that governs its prescribed k
@@ -85,6 +90,21 @@ struct TableData {
 // One projection's cells: from the table, of which clamped, and outside it (left unchanged on the device; the CPU
 // takes Cantera's equilibrateUV there, which the device has not).
 struct ProjectionCounts { std::uint64_t table{}, clamped{}, outside{}; };
+// Flow's BoundaryRates and the budgets Flow::accept books from them, kept on the host from the device's boundary face
+// fluxes in the CPU's order (docs/evidence/GPU_PORT.md, G6).
+struct Rates {
+    double mass{}, energy{}, inlet{}, outlet{}, inletMomentum{}, outletMomentum{}, wallAxial{}, bodyAxial{}, heat{}, wallHeat{};
+    double correction{}, plateHeat{};
+};
+struct Accounting {
+    double time{}, dt{};
+    std::uint64_t steps{}, rejected{};
+    Rates last, integrated;  // the last step's rates, and their time integrals since the start
+    double initialMass{}, initialEnergy{}, initialMomentum{};
+    double integratedMassFlux{}, integratedEnergyFlux{}, integratedMomentumSource{}, integratedMomentumGross{};
+    double integratedHeat{}, heatCompensation{}, integratedCorrection{};
+    double massCompensation{}, energyCompensation{}, correctionCompensation{}, momentumCompensation{};
+};
 class Solver {
 public:
     explicit Solver(const Setup& setup);
@@ -102,6 +122,9 @@ public:
     ProjectionCounts project();
     // The cells the last projection left outside the table.
     [[nodiscard]] std::vector<int> outsideCells() const;
+    // The budgets as Flow books them, and the temperature guesses of the last refresh (Flow's temperature_).
+    [[nodiscard]] const Accounting& accounting() const;
+    void downloadTemperature(std::vector<double>& temperature) const;
     [[nodiscard]] double time() const;
     [[nodiscard]] std::uint64_t steps() const;
     [[nodiscard]] std::uint64_t rejected() const;

@@ -59,6 +59,7 @@ struct Constants {
     double ambient[kMaxSpecies + 2];  // the ambient composition, then (with turbulence) its k and omega
     double prandtl, schmidt, wallOmegaFactor;
     double wallKappa, wallB;
+    double igniterVolume;
 };
 __constant__ Constants C;
 // Molecular transport: Medium's fits and Wilke factors (row k of the ns x ns factors at k * ns), and the walls.
@@ -105,6 +106,9 @@ struct Fields {
     const int *wfCell, *wfPlate, *plateWallFace, *cellWallFace;
     const double *wfNz, *wfNr, *wfDist;
     double* ws;
+    // The igniter: per cell whether it is inside, and its volume there (null without an igniter).
+    const int* igniterCell;
+    const double* igniterCellVolume;
 };
 // Flow's prescribedCell_: a wall-function cell, whose k and omega are prescribed and not solved.
 __device__ __forceinline__ bool prescribed(const Fields& F, int q) { return F.wallFunctions && F.cellWallFace[q] >= 0; }
@@ -1086,7 +1090,8 @@ template <int NS, int NT> __global__ void axialFaceKernel(Fields F) {
 // secondStage (true), with the clip of negative rho k and the admissibility check of the updated cell.
 template <int NS, int NT> __global__ void updateKernel(Fields F, const double* __restrict__ U0, const double* __restrict__ P0, const double* __restrict__ K0,
                                                        const double* __restrict__ U1, const double* __restrict__ P1, const double* __restrict__ K1,
-                                                       double* __restrict__ Uout, double* __restrict__ Pout, double* __restrict__ Kout, double dt, bool second) {
+                                                       double* __restrict__ Uout, double* __restrict__ Pout, double* __restrict__ Kout, double dt, bool second,
+                                                       double igniterPower) {
     constexpr int NW = NS + NT;
     const int q = blockIdx.x * blockDim.x + threadIdx.x;
     const int N = F.N;
@@ -1096,6 +1101,7 @@ template <int NS, int NT> __global__ void updateKernel(Fields F, const double* _
     const bool injector = i == 0;
     const int supply = injector ? F.faceSupply[j] : -1;
     double u[4] = {0, 0, 0, 0};
+    if(igniterPower > 0 && F.igniterCell[q]) u[3] += igniterPower * F.igniterCellVolume[q] / C.igniterVolume;  // Flow::gather
     for(int k = 0; k < 4; ++k) u[k] += F.axialArea[a0] * F.aflux[k * F.NA + a0];
     for(int k = 0; k < 4; ++k) u[k] -= F.axialArea[a1] * F.aflux[k * F.NA + a1];
     if(j > 0) for(int k = 0; k < 4; ++k) u[k] += F.rarea[r0] * F.rflux[k * F.NR + r0];
@@ -1298,7 +1304,87 @@ struct Solver::Impl {
     double* transportBase{};
     double* turbulenceBase{};
     double* wallBase{};
+    double* igniterBase{};
     double* tableBase{};
+    // Budgets (Flow::rhs's boundary rates and Flow::accept's sums), on the host: the areas and ring supplies, the
+    // igniter's schedule and this attempt's power, the boundary face fluxes of the last stage, and each stage's rates.
+    std::vector<double> axialAreaH, radialAreaH;
+    std::vector<int> faceSupplyH;
+    double igniterEnergy{}, igniterStart{}, igniterDuration{}, igniterPower{};
+    std::vector<double> hA0, hAn, hRw, hV0, hVn, hVw1, hVw3;
+    Rates stageRates[2];
+    Accounting acc;
+    // The boundary faces' fluxes of the stage just computed: the axial rows i = 0 and nz (4 components each), the side
+    // wall's radial faces (axial momentum), and with transport the viscous ones (also the wall's energy).
+    void downloadBoundary() {
+        const std::size_t d = sizeof(double);
+        auto rows = [&](const double* src, std::vector<double>& to, int i) {
+            check(cudaMemcpy2DAsync(to.data(), nr * d, src + static_cast<std::size_t>(i) * nr, NA * d, nr * d, 4, cudaMemcpyDeviceToHost, main), "boundary");
+        };
+        auto wall = [&](const double* src, int k, std::vector<double>& to) {
+            check(cudaMemcpy2DAsync(to.data(), d, src + static_cast<std::size_t>(k) * NR + nr, (nr + 1) * d, d, nz, cudaMemcpyDeviceToHost, main), "boundary");
+        };
+        rows(F.aflux, hA0, 0); rows(F.aflux, hAn, nz); wall(F.rflux, 1, hRw);
+        if(F.transport) { rows(F.avis, hV0, 0); rows(F.avis, hVn, nz); wall(F.rvis, 1, hVw1); wall(F.rvis, 3, hVw3); }
+    }
+    // Flow::rhs's boundary rates (one level, no body force or heating), then transportFluxes', in the CPU's order.
+    Rates rates() const {
+        Rates r{};
+        r.energy += igniterPower; r.heat += igniterPower;
+        for(int j = 0; j < nr; ++j) {
+            const double area = axialAreaH[j], f0 = hA0[j], f1 = hA0[nr + j], f3 = hA0[3 * nr + j];
+            if(faceSupplyH[j] < 0) { r.wallAxial += area * f1; continue; }
+            r.mass += area * f0; r.energy += area * f3; r.inlet += area * f0; r.inletMomentum += area * f1;
+        }
+        for(int j = 0; j < nr; ++j) {
+            const double area = axialAreaH[static_cast<std::size_t>(nz) * nr + j], f0 = hAn[j], f1 = hAn[nr + j], f3 = hAn[3 * nr + j];
+            r.mass -= area * f0; r.energy -= area * f3; r.outlet += area * f0; r.outletMomentum += area * f1;
+        }
+        for(int i = 0; i < nz; ++i) r.wallAxial -= radialAreaH[static_cast<std::size_t>(i) * (nr + 1) + nr] * hRw[i];
+        if(F.transport) {
+            for(int i : {0, nz}) for(int j = 0; j < nr; ++j) {
+                const bool wallFace = i == 0 && faceSupplyH[j] < 0, supplyFace = i == 0 && faceSupplyH[j] >= 0;
+                if(supplyFace) continue;
+                const std::vector<double>& v = i == 0 ? hV0 : hVn;
+                const double sign = i == 0 ? 1 : -1, area = axialAreaH[static_cast<std::size_t>(i) * nr + j], f1 = v[nr + j], f3 = v[3 * nr + j];
+                r.energy += sign * area * f3;
+                if(wallFace) { r.wallAxial += area * f1; r.wallHeat += area * f3; if(i == 0) r.plateHeat += area * f3; }
+                else if(i == 0) r.inletMomentum += area * f1;
+                else r.outletMomentum += area * f1;
+            }
+            for(int i = 0; i < nz; ++i) {
+                const double area = radialAreaH[static_cast<std::size_t>(i) * (nr + 1) + nr];
+                r.wallAxial -= area * hVw1[i]; r.energy -= area * hVw3[i]; r.wallHeat -= area * hVw3[i];
+            }
+        }
+        return r;
+    }
+    // Flow::accept's budgets.
+    void book(double dt) {
+        const Rates& a = stageRates[0];
+        const Rates& b = stageRates[1];
+        auto mean = [](double x, double y) { return 0.5 * (x + y); };
+        Rates& l = acc.last;
+        l = Rates{mean(a.mass, b.mass), mean(a.energy, b.energy), mean(a.inlet, b.inlet), mean(a.outlet, b.outlet),
+                  mean(a.inletMomentum, b.inletMomentum), mean(a.outletMomentum, b.outletMomentum), mean(a.wallAxial, b.wallAxial),
+                  mean(a.bodyAxial, b.bodyAxial), mean(a.heat, b.heat), mean(a.wallHeat, b.wallHeat), mean(a.correction, b.correction),
+                  mean(a.plateHeat, b.plateHeat)};
+        auto add = [](double& plain, double& compensation, double term) {
+            const double sum = plain + term;
+            compensation += std::abs(plain) >= std::abs(term) ? (plain - sum) + term : (term - sum) + plain;
+            plain = sum;
+        };
+        add(acc.integratedHeat, acc.heatCompensation, dt * l.heat);
+        add(acc.integratedMassFlux, acc.massCompensation, dt * l.mass);
+        add(acc.integratedEnergyFlux, acc.energyCompensation, dt * l.energy);
+        add(acc.integratedCorrection, acc.correctionCompensation, dt * l.correction);
+        add(acc.integratedMomentumSource, acc.momentumCompensation, dt * (l.inletMomentum - l.outletMomentum + l.wallAxial + l.bodyAxial));
+        acc.integratedMomentumGross += dt * (std::abs(l.inletMomentum) + std::abs(l.outletMomentum) + std::abs(l.wallAxial) + std::abs(l.bodyAxial));
+        Rates& r = acc.integrated;
+        r.mass += dt * l.mass; r.energy += dt * l.energy; r.inlet += dt * l.inlet; r.outlet += dt * l.outlet; r.inletMomentum += dt * l.inletMomentum;
+        r.outletMomentum += dt * l.outletMomentum; r.wallAxial += dt * l.wallAxial; r.bodyAxial += dt * l.bodyAxial; r.heat += dt * l.heat;
+        r.wallHeat += dt * l.wallHeat; r.correction += dt * l.correction; r.plateHeat += dt * l.plateHeat;
+    }
     DeviceTable table{};
     unsigned long long* counts{};
     int* outside{};
@@ -1402,14 +1488,18 @@ struct Solver::Impl {
             timed("viscous radial faces", [&] { viscousRadialKernel<NS, NT><<<blocks(nz * nr), kBlock, 0, main>>>(F); });
         }
         timed("update", [&] {
-            updateKernel<NS, NT><<<blocks(N), kBlock, 0, main>>>(F, U[0], P[0], K[0], U[1], P[1], K[1], uout, pout, kout, dt, second);
+            updateKernel<NS, NT><<<blocks(N), kBlock, 0, main>>>(F, U[0], P[0], K[0], U[1], P[1], K[1], uout, pout, kout, dt, second, igniterPower);
         });
-        return status();
+        downloadBoundary();
+        const int code = status();
+        stageRates[second ? 1 : 0] = rates();
+        return code;
     }
     double nextEvent(double t) const {
         double next = std::numeric_limits<double>::infinity();
         auto consider = [&](double e) { if(e > t) next = std::min(next, e); };
         for(const auto& s : supplies) { consider(s.opens); consider(s.opens + s.ramp); }
+        if(igniterEnergy > 0) { consider(igniterStart); consider(igniterStart + igniterDuration); }
         return next;
     }
     void copy(double* to, const double* from, std::size_t n) {
@@ -1426,6 +1516,12 @@ struct Solver::Impl {
         if(NT) { copy(Kstart, K[0], 2 * static_cast<std::size_t>(N)); copy(Sstart, S, 5 * static_cast<std::size_t>(N)); }
         for(int attempt = 0; attempt < 14; ++attempt) {
             bool ok = true;
+            // Flow::firstStage: the igniter's mean power over [t, t + dt] (steps end on its switching times).
+            igniterPower = 0;
+            if(igniterEnergy > 0) {
+                double overlap = std::min(time + dt, igniterStart + igniterDuration) - std::max(time, igniterStart);
+                if(overlap > 0) igniterPower = igniterEnergy / igniterDuration * overlap / dt;
+            }
             if(NT) {
                 copy(K[0], Kstart, 2 * static_cast<std::size_t>(N));
                 resetStatus();
@@ -1448,9 +1544,11 @@ struct Solver::Impl {
                 std::swap(U[0], U[2]); std::swap(P[0], P[2]); std::swap(K[0], K[2]);
                 time = landing ? event : time + dt;
                 ++steps;
+                book(dt);
+                acc.time = time; acc.dt = dt; acc.steps = steps; acc.rejected = rejected;
                 return dt;
             }
-            ++rejected; dt *= 0.5; landing = false;
+            ++rejected; acc.rejected = rejected; dt *= 0.5; landing = false;
         }
         if(NT) copy(K[0], Kstart, 2 * static_cast<std::size_t>(N));
         throw std::runtime_error("Could not advance an admissible gas state after 14 timestep reductions.");
@@ -1482,6 +1580,7 @@ Solver::Solver(const Setup& s) : impl_(new Impl) {
     for(int k = 0; k < s.ns + s.nt; ++k) c.ambient[k] = s.ambient[k];
     c.prandtl = s.prandtl; c.schmidt = s.schmidt; c.wallOmegaFactor = s.wallOmegaFactor;
     c.wallKappa = s.wallKappa; c.wallB = s.wallB;
+    c.igniterVolume = s.igniterVolume;
     check(cudaMemcpyToSymbol(C, &c, sizeof c), "constants");
     // One allocation, carved.
     const std::size_t N = m.N, NA = m.NA, NR = m.NR, ns = s.ns, nw = s.ns + s.nt;
@@ -1604,6 +1703,27 @@ Solver::Solver(const Setup& s) : impl_(new Impl) {
             F.nWall = static_cast<int>(W); F.wallFunctions = 1;
         }
     }
+    // The igniter's cells, and the budgets' host side (Flow::resetAccounting's initial sums, in cell order).
+    m.igniterEnergy = s.igniterEnergy; m.igniterStart = s.igniterStart; m.igniterDuration = s.igniterDuration;
+    if(s.igniterCell.size() != N || s.igniterCellVolume.size() != N) throw std::invalid_argument("device step: igniter arrays of the wrong size.");
+    if(s.igniterEnergy > 0) {
+        check(cudaMalloc(&m.igniterBase, N * (sizeof(double) + sizeof(int))), "igniter allocation");
+        m.bytes += N * (sizeof(double) + sizeof(int));
+        cursor = m.igniterBase;
+        F.igniterCellVolume = upload(s.igniterCellVolume, N);
+        int* ig = reinterpret_cast<int*>(cursor);
+        check(cudaMemcpy(ig, s.igniterCell.data(), N * sizeof(int), cudaMemcpyHostToDevice), "upload");
+        F.igniterCell = ig;
+    }
+    m.axialAreaH = s.axialArea; m.radialAreaH = s.radialArea; m.faceSupplyH = s.faceSupply;
+    for(auto* v : {&m.hA0, &m.hAn, &m.hV0, &m.hVn}) v->assign(4 * static_cast<std::size_t>(s.nr), 0.0);
+    for(auto* v : {&m.hRw, &m.hVw1, &m.hVw3}) v->assign(s.nz, 0.0);
+    for(std::size_t q = 0; q < N; ++q) {
+        m.acc.initialMass += s.state[q] * s.volume[q];
+        m.acc.initialMomentum += s.state[N + q] * s.volume[q];
+        m.acc.initialEnergy += s.state[3 * N + q] * s.volume[q];
+    }
+    m.acc.time = s.time;
     check(cudaMallocHost(&m.hostStatus, sizeof(int)), "pinned");
     check(cudaStreamCreateWithFlags(&m.main, cudaStreamNonBlocking), "stream");
     check(cudaStreamCreateWithFlags(&m.side, cudaStreamNonBlocking), "stream");
@@ -1618,6 +1738,7 @@ Solver::~Solver() {
     if(impl_->transportBase) cudaFree(impl_->transportBase);
     if(impl_->turbulenceBase) cudaFree(impl_->turbulenceBase);
     if(impl_->wallBase) cudaFree(impl_->wallBase);
+    if(impl_->igniterBase) cudaFree(impl_->igniterBase);
     if(impl_->tableBase) cudaFree(impl_->tableBase);
     cudaFreeHost(impl_->hostStatus);
     cudaStreamDestroy(impl_->main); cudaStreamDestroy(impl_->side);
@@ -1689,6 +1810,11 @@ std::vector<int> Solver::outsideCells() const {
     check(cudaMemcpy(flags.data(), m.outside, m.N * sizeof(int), cudaMemcpyDeviceToHost), "outside");
     for(int q = 0; q < m.N; ++q) if(flags[q]) out.push_back(q);
     return out;
+}
+const Accounting& Solver::accounting() const { return impl_->acc; }
+void Solver::downloadTemperature(std::vector<double>& temperature) const {
+    temperature.resize(impl_->N);
+    check(cudaMemcpy(temperature.data(), impl_->F.T, temperature.size() * sizeof(double), cudaMemcpyDeviceToHost), "download");
 }
 double Solver::time() const { return impl_->time; }
 std::uint64_t Solver::steps() const { return impl_->steps; }

@@ -1,7 +1,9 @@
 #include "gpu/device_flow.hpp"
 
+#include <algorithm>
 #include <array>
 #include <cmath>
+#include <limits>
 #include <stdexcept>
 
 namespace crucible::gpu {
@@ -119,6 +121,106 @@ TableData tableFrom(const EquilibriumTable& table, const Flow& flow) {
     return t;
 }
 
+namespace {
+// The device's state in Flow's layout, and Flow::cellPrimitive's arithmetic on it.
+struct HostState {
+    std::vector<double> u, p, k, t;
+    std::size_t N{}, ns{}, nt{};
+};
+HostState hostState(const Flow& like, const Solver& device) {
+    HostState h;
+    device.download(h.u, h.p);
+    device.downloadTurbulence(h.k);
+    device.downloadTemperature(h.t);
+    h.N = like.mesh().cells.size(); h.ns = like.medium().size(); h.nt = h.k.empty() ? 0 : 2;
+    return h;
+}
+Primitive cellPrimitive(const Medium& medium, const HostState& h, std::size_t q, std::vector<double>& y) {
+    const std::size_t N = h.N;
+    double sum = 0;
+    for(std::size_t k = 0; k < h.ns; ++k) { y[k] = std::max(h.p[k * N + q], 0.0); sum += y[k]; }
+    if(!(sum > 0)) throw std::runtime_error("Non-admissible gas state: no species mass in a cell.");
+    for(std::size_t k = 0; k < h.ns; ++k) y[k] /= sum;
+    const double u0 = h.u[q], u1 = h.u[N + q], u2 = h.u[2 * N + q], u3 = h.u[3 * N + q];
+    const double k = h.nt ? h.k[q] / u0 : 0.0;
+    const double t = medium.temperature((u3 - (u1 * u1 + u2 * u2) / (2 * u0)) / u0 - k, y.data(), h.t[q]);
+    const double floorE = medium.energyFloor(y.data()) + k;
+    if(!std::isfinite(t) || !(u0 > 0) || !(u3 - (u1 * u1 + u2 * u2) / (2 * u0) > floorE * u0))
+        throw std::runtime_error("Non-admissible gas state: density or internal energy is not positive.");
+    return {u0, u1 / u0, u2 / u0, u0 * medium.gasConstant(y.data()) * t};
+}
+}  // namespace
+
+void primitivesOf(const Flow& like, const Solver& device, std::vector<Primitive>& cells, std::vector<double>& fractions) {
+    const auto h = hostState(like, device);
+    const Medium& medium = like.medium();
+    std::vector<double> y(h.ns);
+    cells.resize(h.N); fractions.resize(h.N * h.ns);
+    for(std::size_t q = 0; q < h.N; ++q) {
+        cells[q] = cellPrimitive(medium, h, q, y);
+        std::copy(y.begin(), y.end(), fractions.begin() + static_cast<std::ptrdiff_t>(q * h.ns));
+    }
+}
+
+Measurements measurementsOf(const Flow& like, const Solver& device) {
+    const auto h = hostState(like, device);
+    const Definition& d = like.definition();
+    const Mesh& mesh = like.mesh();
+    const Medium& medium = like.medium();
+    const Accounting& a = device.accounting();
+    const std::size_t N = h.N;
+    Measurements result{};
+    result.time = a.time; result.dt = a.dt; result.steps = a.steps; result.rejectedSteps = a.rejected;
+    const auto& l = a.last;
+    result.inletMassFlow = l.inlet; result.outletMassFlow = l.outlet;
+    result.inletMomentumFlux = l.inletMomentum; result.outletMomentumFlux = l.outletMomentum;
+    result.wallAxialForce = l.wallAxial; result.bodyAxialForce = l.bodyAxial; result.wallHeatFlow = l.wallHeat; result.plateHeatFlow = l.plateHeat;
+    { const auto& r = a.integrated;
+      result.integrals = {r.inlet, r.outlet, r.inletMomentum, r.outletMomentum, r.wallAxial, r.bodyAxial, r.wallHeat, r.plateHeat}; }
+    result.minPressure = std::numeric_limits<double>::infinity();
+    double exitArea = 0;
+    std::vector<double> y(h.ns);
+    for(int i = 0; i < mesh.nz; ++i) for(int j = 0; j < mesh.nr; ++j) {
+        const auto q = mesh.index(i, j);
+        const auto w = cellPrimitive(medium, h, q, y);
+        const double mach = std::hypot(w.uz, w.ur) / medium.soundSpeed(w.p / (w.rho * medium.gasConstant(y.data())), y.data());
+        const double v = mesh.cells[q].volume;
+        result.mass += h.u[q] * v;
+        result.energy += h.u[3 * N + q] * v;
+        result.axialMomentum += h.u[N + q] * v;
+        result.minPressure = std::min(result.minPressure, w.p); result.maxPressure = std::max(result.maxPressure, w.p);
+        result.maxMach = std::max(result.maxMach, mach);
+        if(i == mesh.nz - 1) { double ar = mesh.axialArea(mesh.nz, j); exitArea += ar; result.exitMach += ar * mach; }
+    }
+    result.exitMach /= exitArea;
+    if(d.experiment == Case::Chamber) {
+        for(const auto& s : d.supplies) result.supplyMassFlow += s.massFlow * s.opening(a.time);
+        result.igniterPower = l.heat; result.igniterEnergy = a.integratedHeat + a.heatCompensation;
+        double area = 0;
+        for(int j = 0; j < mesh.nr; ++j) {
+            const double ar = mesh.axialArea(0, j);
+            area += ar; result.injectorPressure += ar * cellPrimitive(medium, h, mesh.index(0, j), y).p;
+        }
+        result.injectorPressure /= area;
+    }
+    result.ambientAxialForce = d.backPressure * exitArea;
+    if(a.steps > 0) {
+        result.exitPlaneThrust = result.outletMomentumFlux - result.ambientAxialForce;
+        result.deviceThrust = result.inletMomentumFlux + result.wallAxialForce + result.bodyAxialForce - result.ambientAxialForce;
+    }
+    result.momentumBalanceScale = std::max(std::abs(a.initialMomentum) + a.integratedMomentumGross, std::numeric_limits<double>::min());
+    result.momentumBalanceError = (result.axialMomentum - a.initialMomentum - a.integratedMomentumSource) / result.momentumBalanceScale;
+    result.massBalanceError = (result.mass - a.initialMass - a.integratedMassFlux) / a.initialMass;
+    result.energyBalanceError = (result.energy - a.initialEnergy - a.integratedEnergyFlux - a.integratedCorrection) / a.initialEnergy;
+    result.compensatedMomentumBalanceError =
+        (result.axialMomentum - a.initialMomentum - (a.integratedMomentumSource + a.momentumCompensation)) / result.momentumBalanceScale;
+    result.compensatedMassBalanceError = (result.mass - a.initialMass - (a.integratedMassFlux + a.massCompensation)) / a.initialMass;
+    result.compensatedEnergyBalanceError =
+        (result.energy - a.initialEnergy - (a.integratedEnergyFlux + a.energyCompensation) - (a.integratedCorrection + a.correctionCompensation)) / a.initialEnergy;
+    result.correctionEnergy = a.integratedCorrection;
+    return result;
+}
+
 std::string unsupported(const Definition& d) {
     if(d.experiment != Case::Chamber) return "only a Chamber";
     if(d.turbulence.enabled && (d.turbulence.propertyCorrections || d.turbulence.consistentFlux))
@@ -129,7 +231,6 @@ std::string unsupported(const Definition& d) {
     if(d.lowMach != LowMach::None) return "no low-Mach correction";
     if(d.temperatureReconstruction || d.boundedFaceEnthalpy || d.extremumBoundedEnthalpy) return "the default reconstruction only";
     if(d.openAreaSupplies) return "supplies on face rings only (not open-area)";
-    if(d.igniter.energy > 0) return "no igniter";
     if(d.nz < 3 || d.nr < 3) return "nz and nr of at least 3";
     const std::size_t ns = d.species.empty() ? 1 : d.species.size();
     if(ns != 1 && ns != 10) return "1 or 10 species (the kernels are built for these counts)";
@@ -199,6 +300,15 @@ Setup setupFrom(const Flow& flow, const std::vector<double>& temperature) {
     if(temperature.size() != N) throw std::invalid_argument("device step: one temperature guess per cell.");
     s.temperature = temperature;
     s.time = flow.time();
+    // Flow's constructor: the igniter's cells (centroid inside the box), their volumes and the total, in cell order.
+    const auto& g = d.igniter;
+    s.igniterEnergy = g.energy; s.igniterStart = g.start; s.igniterDuration = g.duration;
+    s.igniterCell.assign(N, 0); s.igniterCellVolume.assign(N, 0.0);
+    if(g.energy > 0 && d.experiment == Case::Chamber)
+        for(std::size_t q = 0; q < N; ++q) {
+            const auto& c = m.cells[q];
+            if(c.z >= g.zMin && c.z <= g.zMax && c.r <= g.rMax) { s.igniterCell[q] = 1; s.igniterCellVolume[q] = c.volume; s.igniterVolume += c.volume; }
+        }
     if(!d.transport.viscosity.empty()) transportSetup(flow, s);
     if(d.turbulence.enabled) {
         // Flow's constructor and prepareTransport: the ambient k and omega after the composition, the wall distance,
