@@ -210,3 +210,21 @@ RODAS3's path first: with `--scheme 3` (the default) every R1 to R6 line prints 
 **So RODAS4 meets R1 on every one of H0's 3,644 integrated dumped rows,** at the working tolerance, and is 20% cheaper per update than RODAS3 by attempts (89 against 110, median). What still fails: R3, the 500-attempt cap, on 13.3% of the dumped rows, and R1 on one ignition sample.
 
 **Reported only, stated before it runs (23:58 CST):** how many attempts H0's refused rows need. The test's `--cap N` sets route R's attempt cap (default 500 as registered); run with RODAS4 at `--cap 2000`, the same bars, reporting the refusals, the attempts (median, largest) and R1 on the rows the larger cap takes. It changes no default and decides nothing by itself: a cap is a per-cell work bound for the device, the lead's and the next owner's choice.
+
+### Run 6: RODAS4 at a 2,000-attempt cap, reported only (23:56 CST, c6656d1 built, test md5 dd6105d1; measured)
+
+| H0's dumped rows | Cap 500 (run 5) | Cap 2,000 (run 6) |
+|---|---|---|
+| The rich class (98.8% of H0's CVODES updates): refused | 363 of 3,801 | **0 of 3,801** |
+| The rich class: attempts per update, median / largest | 99 / 500 | 127 / 1,559 |
+| The rich class: R1 Y largest, T largest | 51.4, 3.3 | 51.4, 3.3 (pass) |
+| "dY above dY_max": refused | 196 of 212 | 70 of 212 (median 1,340 attempts; CVODES 270 internal steps) |
+| All rows refused | 559 (13.3%) | 70 (1.7%) |
+
+On the sampled states the cap of 2,000 still refuses 3.3% (fresh), 1.6 to 2.0% (burnt) and 7.7% (between); fresh still fails R1 on the one sample (232 units). A third of the attempts on the "dY above dY_max" rows are rejections (58,616 of 170,809), which points at the step-size controller there (inferred, not traced).
+
+## 7. Where it stands at the hand-over (00:00 CST), and what it means for the march
+
+- **Route R stays OFF in the march.** It is built, checked and conserving (R2: elements within 4.4e-16, energy within 1.0e-13 c_v T, on every sample and dumped row), and the default path is unchanged (R5). It does not yet meet R3, the bounded-work bar: at the registered cap of 500 attempts RODAS4 sends 13.3% of H0's dumped hot-window rows back to CVODES, so switching it on would not remove the CPU fallback the GPU path needs to lose. RODAS3 fails R1 (accuracy) as well.
+- **What R1 and R3 failing mean, plainly:** R1 failing (RODAS3; RODAS4 on one ignition sample) means its answer can differ from a converged integration by more than 100 times the tolerance's unit. That is a trace species at the 1e-9 level, well inside Table B's 3 K and 0.01 bars but over this route's own stated bar. R3 failing means the per-cell work bound does not hold: some cells need more than 500 sub-step attempts, and the route then hands them to CVODES. Neither failure is a wrong answer delivered: a refused cell is integrated by CVODES as before.
+- **The next owner should try first:** RODAS4 (A2) with a PI step-size controller (Gustafsson's, as in Hairer and Wanner's rodas.f and CVODES) and a scaled (T, Y) linear system, both registered here before their code, then R3 again on H0's dump at the cap of 500. At a cap of 2,000 RODAS4 already takes the whole rich class with R1 met (run 6), so the gap is the work per cell, not the accuracy. After that: our own rate, Jacobian and NASA-7 energy as a rodas3 system for the device kernel (the CPU system is Cantera's), and H0 with route R on by a path the lead picks (CRUCIBLE_CHEM_STIFF is in the restart signature).

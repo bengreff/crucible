@@ -25,3 +25,9 @@ The design, every check and every result are in `docs/evidence/CHEM_INTEGRATOR.m
 - RODAS4 (Hairer and Wanner's coefficients via Boost 1.83's rosenbrock4.hpp; `CRUCIBLE_CHEM_STIFF=4`, `--scheme 4`) passes R1 on all 3,644 of H0's dumped rows it integrates (largest 51 units against 100; T 3.3), R2, R5, R6.
 - Still failing: R3 (559 of 4,203 dumped rows, 13.3%, refused by the 500-attempt cap), R1 on one ignition sample (232 units), R0' as worded (order 5.34 at the last halving, above the 5.3 band).
 - Route R stays OFF in the march: with R3 failing, 1 in 8 of the hot window's CVODES cells would still go to CVODES, so the device path keeps its CPU fallback.
+
+## Hand-over (00:00 CST)
+- Run 6 (reported only): RODAS4 at a 2,000-attempt cap takes all 3,801 rich-class dumped rows with R1 met (51 units); 70 of 212 "dY above dY_max" rows still refused (median 1,340 attempts, a third rejected).
+- Route R stays OFF in the march: R3 (work bound) fails at the registered cap, so the CPU fallback would remain.
+- First next step: RODAS4 with a PI step-size controller and a scaled linear system, registered before code, then R3 on H0's dump at cap 500. Details in CHEM_INTEGRATOR.md section 7.
+- Nothing of this worker runs on backhouse. Its RAM-disk tree `/dev/shm/n29_chem` (src, src2, build, build2, runs, tmp) is left in place for the next owner.
