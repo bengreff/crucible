@@ -56,18 +56,24 @@ int main(int argc,char** argv) {
         return f.interactionEnergy;
     };
     double w=line("start"),t=0;
+    // Storage for the shared ledger: d/dt of the medium's energy above its dead state, the content E plus the bound
+    // enthalpy of its mass, over the last sampling interval (a period mean; the ledger's other inputs are the last step's).
+    auto content=[&]{ m.refreshCells();const auto s=m.measurements();return s.energy+md.boundEnthalpy*s.mass; };
+    double stored=content(),storage=0;
     const int every=steps/6>0?steps/6:1;
     for(int k=1;k<=steps;++k) {
         m.step();
         if(k%every==0 || k==steps) {
             const double t1=m.time();const double w1=line("at");
             std::printf("  coil interaction energy rate dW/dt over the last interval %.4e W (the coil driver's share; not yet in the shared ledger)\n",(w1-w)/(t1-t));
+            const double now=content();storage=(now-stored)/(t1-t);stored=now;
+            std::printf("  storage d(E + bound M)/dt over the last interval %.4e W\n",storage);
             w=w1;t=t1;
         }
     }
     m.refreshCells();
-    const auto in=m.ledgerInputs(0.0);
+    const auto in=m.ledgerInputs(storage);
     const auto l=ledger::evaluate(in);
-    std::printf("shared ledger (storage taken as 0: this is a transient, so the residual carries dE/dt):\n%s\n",ledger::table(l).c_str());
+    std::printf("shared ledger (storage over the last interval; a start-up transient, so the residual also carries the mismatch of a period-mean storage with the last step's rates, the ends' magnetic energy flux, and the exit cells' half-cell offset):\n%s\n",ledger::table(l).c_str());
     return 0;
 }
