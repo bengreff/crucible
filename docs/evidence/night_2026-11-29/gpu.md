@@ -21,9 +21,13 @@ Goal: the first step of the GPU port of the gas step (gpu/), checks against the 
 
 - 23:01 the lead: next, the first end-to-end engine run on the device (C1 eqt from t = 0, igniter, valve ramp, Table A after each step) against the CPU history, and the ledger from the device state. G6 and G7 pre-registered (a711f17), the igniter, budgets and measurements written (b49b192), built at the first compile; G1 reran identically. Trial to 0.1 ms: the CPU side threw a non-admissible composition from tonight's rebuilt table, so G6 uses the 5 October table (amendment); the registered relative measure is undefined at round-off-noise values, so an amended floored measure is judged beside it (second amendment, 84f4fd8), both recorded before the 6 ms run.
 
+- 23:11 to 23:17 G6 and G7 ran (C1 to 6 ms, 102,227 steps each side): history agreement 2.7e-15 to 1.1e-12, final means equal to 10 digits; **G6 FAILS as registered and amended** on its balance bound (5.3e-12 against 1e-12; the balance errors are normalised by the tiny ambient fill); **G7 PASS** (ledger within 1.2e-15). G5 rerun on the 5 October table: PASS (7.0e-15, 6.2e-15). The tables worker: never rebuild Table A on backhouse (297 failed nodes there).
+
 ## Running on backhouse (PIDs)
 
-- 23:10: G6 and G7, C1 64x12 to 6 ms, `crucible_gpu_bench_fma c1 64 12 6e-3`, attached to my ssh session (local background task bui48dz2l), timeout 1200 s; output teed to /dev/shm/n29_gpu/runs/g6.out. Stopping it means ending that ssh session (the remote dies with it, the keepalive being down).
+Nothing (G6 exited 23:17:27; the G5 rerun ran attached and exited 23:19).
+
+- (earlier) 23:10: G6 and G7, C1 64x12 to 6 ms, `crucible_gpu_bench_fma c1 64 12 6e-3`, attached to my ssh session (local background task bui48dz2l), timeout 1200 s; output teed to /dev/shm/n29_gpu/runs/g6.out. Stopping it means ending that ssh session (the remote dies with it, the keepalive being down).
 
 ## After the all-clear
 

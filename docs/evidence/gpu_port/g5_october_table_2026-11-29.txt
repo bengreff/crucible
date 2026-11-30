@@ -1,0 +1,19 @@
+build exit 0
+G5 table /home/greff/crucible_wf/table_a.bin: Table A built 2026-10-05 22:18 CDT by crucible_build_equilibrium_table from h2o2.yaml, Cantera 3.2.0; f 131 nodes (20 lean, 64 rich uniform, node at f_st 0.111907, 46 clustered at it and the ends from spacing 0.0001), T 129 over [300, 3500] K, ln rho_r 97 over [1e-08, 30] kg/m3; 2 inert species; 1639203 nodes in 11 s on 4 threads; node element error 1.93e-10 from Cantera, 3.46e-16 after the projection, |sum Y - 1| 4.44e-16, failures 0
+G5 (Table A) 128x32 (4096 cells) on NVIDIA GeForce RTX 4070 Ti SUPER, sm_89, 66 SMs, 16375 MiB, device memory 142.0 MiB
+    n    t cpu [s]      t rel      D rho   D rho uz   D rho ur        D E        D Y      D all identical  dev table  dev clamp    dev out verdict
+    1 2.776801e-08  0.000e+00  1.654e-16  1.810e-16  1.952e-16  1.323e-16  3.307e-16  3.307e-16    0.7439       4096          0          0 PASS
+   10 2.768648e-07  0.000e+00  6.602e-16  1.086e-15  1.568e-15  7.937e-16  8.252e-16  1.568e-15    0.0098       4096          0          0 PASS
+   50 1.339577e-06  3.162e-16  1.468e-15  4.557e-15  5.754e-15  1.851e-15  1.468e-15  5.754e-15    0.0015       4096          0          0 -
+  100 2.620061e-06  3.233e-16  2.284e-15  5.838e-15  6.978e-15  3.437e-15  2.611e-15  6.978e-15    0.0000       4096          0          0 PASS
+G5 128x32: PASS (bound D(n) <= 1e-13 n at n = 1, 10, 100); cells outside the table: device 0, cpu fallbacks 0
+exit 0 (nofma)
+G5 table /home/greff/crucible_wf/table_a.bin: Table A built 2026-10-05 22:18 CDT by crucible_build_equilibrium_table from h2o2.yaml, Cantera 3.2.0; f 131 nodes (20 lean, 64 rich uniform, node at f_st 0.111907, 46 clustered at it and the ends from spacing 0.0001), T 129 over [300, 3500] K, ln rho_r 97 over [1e-08, 30] kg/m3; 2 inert species; 1639203 nodes in 11 s on 4 threads; node element error 1.93e-10 from Cantera, 3.46e-16 after the projection, |sum Y - 1| 4.44e-16, failures 0
+G5 (Table A) 128x32 (4096 cells) on NVIDIA GeForce RTX 4070 Ti SUPER, sm_89, 66 SMs, 16375 MiB, device memory 142.0 MiB
+    n    t cpu [s]      t rel      D rho   D rho uz   D rho ur        D E        D Y      D all identical  dev table  dev clamp    dev out verdict
+    1 2.776801e-08  2.383e-16  1.654e-16  3.621e-16  1.952e-16  2.646e-16  4.961e-16  4.961e-16    0.0212       4096          0          0 PASS
+   10 2.768648e-07  0.000e+00  6.602e-16  1.448e-15  1.306e-15  7.937e-16  9.903e-16  1.448e-15    0.0000       4096          0          0 PASS
+   50 1.339577e-06  1.581e-16  1.794e-15  4.289e-15  4.708e-15  2.380e-15  1.794e-15  4.708e-15    0.0000       4096          0          0 -
+  100 2.620061e-06  1.616e-16  1.958e-15  5.228e-15  6.159e-15  3.437e-15  2.121e-15  6.159e-15    0.0000       4096          0          0 PASS
+G5 128x32: PASS (bound D(n) <= 1e-13 n at n = 1, 10, 100); cells outside the table: device 0, cpu fallbacks 0
+exit 0 (fma)
