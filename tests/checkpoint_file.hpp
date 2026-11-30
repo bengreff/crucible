@@ -156,7 +156,9 @@ public:
 
 private:
   static constexpr std::uint64_t kMagic = 0x54504b4349435243ull;  // "CRCICKPT"
-  static constexpr std::uint64_t kVersion = 1;
+  // 2 (29 November 2026): Flow's implicit BDF2 history and tier 1's interpolant ends (IMPLICIT_TIER1.md, item 3);
+  // a version-1 file is refused by name.
+  static constexpr std::uint64_t kVersion = 2;
   std::string stem_, restart_, signature_;
   double every_{1800};
   long everySteps_{0}, killAt_{0}, written_{0};

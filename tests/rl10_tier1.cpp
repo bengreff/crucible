@@ -15,8 +15,10 @@
 // _LEAD [s] (t_L, 20e-3), _END [s] (the simulated time, t_L + 1e-3), _THREADS (4), _OUT (the files' prefix, rl10_t1) and
 // _RATE_FACTOR (1), _CFL (Definition::cfl, 0.4), _SEED (the spray's, 1), _IMPLICIT ("dt,tolerance[,iterations[,pseudo CFL[,
 // extrapolate[,time tolerance]]]]": Flow::implicitStep on the base alone, _LEVELS 0, at most dt a step, and with a time
-// tolerance the step its time error chooses; the BDF2 history is not checkpointed, so a restarted run's first step is
-// backward Euler; docs/evidence/SPEED_PLAN.md, section 7), _COLDEST (1: the coldest base cell per sample, to
+// tolerance the step its time error chooses; docs/evidence/SPEED_PLAN.md, section 7, and IMPLICIT_TIER1.md: the BDF2
+// history is checkpointed, and with dt over the 10 us sample spacing a step longer than the spacing passes samples, read
+// from the step's interpolant), _TIME_TURBULENCE (1; 0: the implicit time error on the bulk alone, without rho k and rho
+// omega), _COLDEST (1: the coldest base cell per sample, to
 // <out>_coldest.csv). Restart (tests/checkpoint_file.hpp, docs/evidence/RESTART.md): CRUCIBLE_CHECKPOINT=<stem> writes
 // checkpoints and CRUCIBLE_RESTART=auto continues from the latest, bit for bit the uninterrupted run; _THREADS may
 // change and _END be extended across a restart. On any exit the run writes <out>_done ("exit N"), <out> being
@@ -633,6 +635,8 @@ int runCase(const Setup& s) {
                   s.implicit.timeTolerance > 0 ? " (redone)" : "", static_cast<unsigned long long>(st.rejected),
                   static_cast<unsigned long long>(st.timeRejected), st.lastIterations, st.lastDefect, st.lastFirstDefect,
                   st.lastTurbulenceDefect, st.lastTimeError, amr.level(0).measurements().dt, st.lastExplicitDt);
+      std::printf("  the time error's parts: bulk %.3e, turbulence %.3e (the last step); %llu steps set by the turbulence's\n",
+                  st.lastBulkTimeError, st.lastTurbulenceTimeError, static_cast<unsigned long long>(st.turbulenceLimited));
     }
     if (stepped)
       std::printf("  budgets: (a) gas %.2e, (b) liquid %.2e, (c) whole system %.2e (limit 1e-11)\n", b[0], b[1], b[2]);
@@ -711,6 +715,36 @@ int runCase(const Setup& s) {
   long k = 0, shortened = 0, flashesAt = 0, settledK = 0;  // settledK: t_s in samples (decision C), 0 before
   bool flashReported = false;
   double smallestBound = std::numeric_limits<double>::infinity();
+  // Samples from the step's interpolant (docs/evidence/IMPLICIT_TIER1.md, item 1). With an implicit cap over the sample
+  // spacing, a step of at most kSample still ends on the next sample, and a longer one passes it. Every step end is then
+  // sampled (ends: the last three, oldest first), and a sample a step passes is read from the quadratic through the last
+  // three step ends: BDF2's own interpolant (the quadratic through U^(n-1), U^n and U^(n+1)) taken on each sampled
+  // quantity. The rates are the step's booked rates at its end, as a landed sample's are, so the series keeps its meaning.
+  const bool passing = s.implicitDt > kSample;
+  std::vector<Sample> ends;
+  bool passReported = false;  // the first step over the spacing, printed once
+  long kFirst = 1;            // the first sample the last step reached (several, when it passed some)
+  auto interpolated = [&](double ts) {
+    const std::size_t n = ends.size();
+    const Sample &b = ends[n - 2], &c = ends[n - 1];
+    double wa = 0, wb = (c.t - ts) / (c.t - b.t), wc = (ts - b.t) / (c.t - b.t);  // linear on two ends (a start)
+    if (n >= 3) {
+      const Sample& a = ends[n - 3];
+      wa = (ts - b.t) * (ts - c.t) / ((a.t - b.t) * (a.t - c.t));
+      wb = (ts - a.t) * (ts - c.t) / ((b.t - a.t) * (b.t - c.t));
+      wc = (ts - a.t) * (ts - b.t) / ((c.t - a.t) * (c.t - b.t));
+    }
+    auto mix = [&](double Sample::*f) { return (n >= 3 ? wa * (ends[n - 3].*f) : 0.0) + wb * (b.*f) + wc * (c.*f); };
+    Sample x = c;  // the parcel count and the face area's check: the step end's
+    x.t = ts;
+    x.mdot = mix(&Sample::mdot), x.fvac = mix(&Sample::fvac), x.p0 = mix(&Sample::p0), x.pFace = mix(&Sample::pFace);
+    x.qWall = mix(&Sample::qWall), x.qFace = mix(&Sample::qFace), x.liquid = mix(&Sample::liquid);
+    // As sample() derives them, from the interpolated values.
+    x.ispChamber = x.fvac / (kG0 * s.chamberFlow);
+    x.ispInlet = x.fvac / (kG0 * (kEngineFuel + kOxidizer));
+    x.cstar = x.mdot > 0 ? x.p0 * at / x.mdot : std::nan("");
+    return x;
+  };
   // Restart (tests/checkpoint_file.hpp, docs/evidence/RESTART.md): the engine's objects and this loop's state; the
   // series file is cut back to its length at the checkpoint and appended.
   CheckpointFile checkpoint(s.argc, s.argv);
@@ -729,6 +763,7 @@ int runCase(const Setup& s) {
           io.field(f.settled);
     io.field(k), io.field(shortened), io.field(flashesAt), io.field(flashReported), io.field(smallestBound), io.field(settledK);
     io.field(csvSize);
+    io.field(ends), io.field(passReported);  // the interpolant's step ends (IMPLICIT_TIER1.md, item 3)
   };
   if (checkpoint.read([&](CheckpointReader& in) { fields(in); })) {
     csv = reopenAt(s.out + "_series.csv", csvSize);
@@ -739,7 +774,9 @@ int runCase(const Setup& s) {
     if (!csv) throw std::runtime_error("cannot write " + s.out + "_series.csv");
     std::fprintf(csv, "# %s\nt_s,mdot_kg_s,fvac_N,isp_chamber_s,isp_inlet_s,p0_Pa,pface_Pa,cstar_m_s,qwall_W,qface_W,liquid_kg,parcels\n",
                  label.c_str());
-    print(sample());
+    const Sample x0 = sample();
+    if (passing) ends.push_back(x0);
+    print(x0);
   }
   auto save = [&] {
     csvSize = flushedSize(csv);
@@ -759,28 +796,50 @@ int runCase(const Setup& s) {
   std::FILE* coldestCsv = env("CRUCIBLE_T1_COLDEST", 0) ? std::fopen((s.out + "_coldest.csv").c_str(), "w") : nullptr;
   double coldest = std::numeric_limits<double>::infinity();
   std::size_t coldestCell = 0;
-  while (amr.time() < runEnd() - 1e-13) {
+  // A passing step can leave several samples behind it: the loop then reads them one a pass before the next step.
+  while (amr.time() < runEnd() - 1e-13 || amr.time() >= static_cast<double>(k + 1) * kSample - 1e-13) {
     const double t = amr.time(), next = static_cast<double>(k + 1) * kSample;
-    const double other = std::min({runEnd() - t, spray.nextEvent(t) - t, next - t}), bound = spray.exchangeDt();
-    const double dt = s.implicitDt > 0 ? amr.implicitStep(std::min({other, bound, s.implicitDt}), s.implicit)
-                                       : amr.step(std::min(other, bound));
-    smallestBound = std::min(smallestBound, bound);
-    shortened += bound < other && dt >= bound * (1 - 1e-12);
-    if (coldestCsv) {
-      const Flow& base = amr.level(0);
-      for (std::size_t q = 0; q < base.state().size(); ++q) {
-        const double T = base.temperature(q);
-        if (!(T >= coldest)) { coldest = T; coldestCell = q; }
+    if (t < next - 1e-13) {  // no sample left behind: a step
+      const double other = std::min({runEnd() - t, spray.nextEvent(t) - t, next - t}), bound = spray.exchangeDt();
+      double dt = 0;
+      if (!passing) {
+        dt = s.implicitDt > 0 ? amr.implicitStep(std::min({other, bound, s.implicitDt}), s.implicit) : amr.step(std::min(other, bound));
+        shortened += bound < other && dt >= bound * (1 - 1e-12);
+      } else {
+        const double events = std::min(runEnd() - t, spray.nextEvent(t) - t);
+        dt = amr.implicitStep(std::min({events, bound, s.implicitDt}), s.implicit, next, kSample);
+        shortened += bound < std::min(events, next - t) && dt >= bound * (1 - 1e-12);
+        ends.push_back(sample());
+        if (ends.size() > 3) ends.erase(ends.begin());
+        if (dt > kSample && !passReported) {
+          passReported = true;
+          std::printf("\nthe first step over the sample spacing: %.6g s, ending at %.9g ms (after sample %ld) [%s]\n", dt,
+                      amr.time() * 1e3, k, label.c_str());
+        }
       }
+      smallestBound = std::min(smallestBound, bound);
+      if (coldestCsv) {
+        const Flow& base = amr.level(0);
+        for (std::size_t q = 0; q < base.state().size(); ++q) {
+          const double T = base.temperature(q);
+          if (!(T >= coldest)) { coldest = T; coldestCell = q; }
+        }
+      }
+      kFirst = k + 1;
+      if (amr.time() < next - 1e-13) continue;
     }
-    if (amr.time() < next - 1e-13) continue;
+    ++k;
+    // The step's last sample (always, unless the step passed several): the checkpoint, the kill and the coldest wait for it.
+    const bool last = amr.time() < static_cast<double>(k + 1) * kSample - 1e-13;
     if (coldestCsv) {
       std::fprintf(coldestCsv, "%.9e,%.6e,%zu\n", amr.time(), coldest, coldestCell);
       std::fflush(coldestCsv);
-      coldest = std::numeric_limits<double>::infinity();
+      if (last) coldest = std::numeric_limits<double>::infinity();
     }
-    ++k;
-    const Sample x = sample();
+    // A sample the step ended on is the step end's own (sample() as before, or the end the passing step sampled); one
+    // it passed is the interpolant's.
+    const double ts = static_cast<double>(k) * kSample;
+    const Sample x = !passing ? sample() : amr.time() - ts <= 1e-13 ? ends.back() : interpolated(ts);
     worstGrid = std::max(worstGrid, std::abs(x.t - static_cast<double>(k) * kSample));
     worstArea = std::max(worstArea, x.areaError);
     const double row[] = {x.mdot, x.fvac, x.ispChamber, x.ispInlet, x.pFace, x.qWall, x.qFace, x.liquid};
@@ -789,7 +848,7 @@ int runCase(const Setup& s) {
     std::fprintf(csv, "%.17g,%.17g,%.17g,%.17g,%.17g,%.17g,%.17g,%.17g,%.17g,%.17g,%.17g,%.0f\n", x.t, x.mdot, x.fvac, x.ispChamber,
                  x.ispInlet, x.p0, x.pFace, x.cstar, x.qWall, x.qFace, x.liquid, x.parcels);
     series.push_back(x);
-    if (k % 50 == 0 || amr.time() >= runEnd() - 1e-13) {
+    if (k % 50 == 0 || (last && amr.time() >= runEnd() - 1e-13)) {
       std::fflush(csv);
       print(x);
       std::printf("  exchange bound: smallest %.3g s since the last line; %ld base steps shortened by it so far; %ld flashes so far, "
@@ -867,8 +926,14 @@ int runCase(const Setup& s) {
       }
       std::printf("  item 5: the parcel rate %s\n", doubles ? "DOUBLES for every run" : "holds");
     }
-    checkpoint.killPoint(k);
-    if (checkpoint.due(k) && amr.time() < runEnd() - 1e-13) save();
+    // At the step's last sample, for each sample the step reached (one, unless it passed several).
+    if (!last) continue;
+    bool due = false;
+    for (long j = kFirst; j <= k; ++j) {
+      checkpoint.killPoint(j);
+      due = due || checkpoint.due(j);
+    }
+    if (due && amr.time() < runEnd() - 1e-13) save();
   }
   if (checkpoint.enabled()) save();
   stateOut();
@@ -1445,10 +1510,14 @@ int main(int argc, char** argv) {
         setup.implicit.pseudoCfl = pseudo;
         setup.implicit.extrapolate = extrapolate != 0;
         setup.implicit.timeTolerance = timeTolerance;
+        setup.implicit.turbulenceTimeError = env("CRUCIBLE_T1_TIME_TURBULENCE", 1) != 0;
         std::printf("implicit (development): BDF2 at most %.4g s a step, inner tolerance %.4g, at most %d inner iterations, pseudo CFL "
                     "%.3g, extrapolated first iterate %s, time tolerance %.4g%s; the base alone\n", dt, tolerance,
                     setup.implicit.maxIterations, pseudo, setup.implicit.extrapolate ? "on" : "off", timeTolerance,
                     timeTolerance > 0 ? "" : " (off: the step is the cap)");
+        std::printf("  the time error %s rho k and rho omega; %s\n", setup.implicit.turbulenceTimeError ? "with" : "without (the bulk alone)",
+                    dt > kSample ? "a step longer than the 10 us sample spacing passes samples, read from its interpolant"
+                                 : "every step ends on the next sample");
       }
     } else {
       setup.end = setup.lead + 85e-3;

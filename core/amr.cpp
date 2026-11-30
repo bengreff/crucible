@@ -655,7 +655,7 @@ double Amr::step(double maxDt) {
     }
     throw std::runtime_error("AMR: could not advance an admissible state after 14 base-step reductions.");
 }
-double Amr::implicitStep(double maxDt,const Flow::ImplicitControl& control) {
+double Amr::implicitStep(double maxDt,const Flow::ImplicitControl& control,double sampleAt,double spacing) {
     if(!(maxDt>0)) throw std::invalid_argument("Step interval must be positive.");
     if(levels()!=1) throw std::invalid_argument("The implicit step runs on the base alone (no level above it).");
     if(!checked_) check();
@@ -670,6 +670,9 @@ double Amr::implicitStep(double maxDt,const Flow::ImplicitControl& control) {
     if(history) dt=std::min(dt,2*f.implicitPreviousDt_);
     // With a time tolerance, the step its error chose, and without a history (no predictor) the explicit stable step.
     if(control.timeTolerance>0) dt=std::min(dt,history && f.implicitSuggestedDt_>0?f.implicitSuggestedDt_:f.stableDt());
+    // A step no longer than the samples' spacing ends on the next sample (the same minimum as the caller's maxDt took
+    // before, so such a run is unchanged); a longer one passes it (IMPLICIT_TIER1.md, item 1).
+    if(dt<=spacing) dt=std::min(dt,sampleAt-time_);
     const double event=f.nextEvent(time_);
     bool landing=false;
     if(event-time_<=dt) { dt=event-time_;landing=true; }

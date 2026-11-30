@@ -3,13 +3,18 @@
 // Criterion 1: the L2 error of p against the explicit reference at CFL 0.1 (itself checked against CFL 0.05), at
 // three physical steps halving from an acoustic CFL of 4, gives an observed order in [1.8, 2.2] on both pairs.
 // Criterion 2 (printed here for P; judged on C): the mass and energy budgets close within 1e-11.
-// Usage: crucible_implicit_prototype [columns (192)] [inner tolerance (1e-11)] [pseudo CFL (1e6)]
+// Usage: crucible_implicit_prototype [columns (192)] [inner tolerance (1e-11)] [pseudo CFL (1e6)] [time tolerance]
+// With a time tolerance (check K1, docs/evidence/IMPLICIT_TIER1.md, item 2): case P marched under the time error
+// alone (the step its error chooses, at most doubling, the first at acoustic CFL 1), with rho k and rho omega in the
+// error and without. The case is laminar, so the two must be the same run bit for bit.
 #include "core/flow.hpp"
+#include <algorithm>
 #include <array>
 #include <chrono>
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
+#include <cstring>
 #include <vector>
 
 using namespace crucible;
@@ -83,6 +88,36 @@ int main(int argc, char** argv) {
   const double end = 2.0 / 3 * length / a0, dz = length / n;
   std::printf("case P: simple-wave pulse (1e-3 p0), %d x %d, to t = %.6e s (2/3 L / a0); one thread; inner tolerance %.1e, "
               "pseudo CFL %.3g\n", n, d.nr, end, control.tolerance, control.pseudoCfl);
+  if (argc > 4 && std::atof(argv[4]) > 0) {
+    std::vector<double> taken[2], finals[2];
+    for (int on = 0; on < 2; ++on) {
+      Flow f(d);
+      pulse.fill(f);
+      Flow::ImplicitControl c = control;
+      c.timeTolerance = std::atof(argv[4]);
+      c.turbulenceTimeError = on != 0;
+      double h = dz / a0;
+      while (f.time() < end * (1 - 1e-14)) {
+        const double step = f.implicitStep(std::min(h, end - f.time()), c);
+        taken[on].push_back(step);
+        h = f.implicitSuggestedDt() > 0 ? std::min(f.implicitSuggestedDt(), 2 * step) : 2 * step;
+      }
+      finals[on] = pressures(f);
+      for (const auto& u : f.state())
+        for (double v : u) finals[on].push_back(v);
+      const auto& s = f.implicitStats();
+      std::printf("K1, the time error %s rho k and rho omega: %zu steps (%llu redone on the time error), the last time error %.17g "
+                  "(bulk %.17g, turbulence %.17g), the last step %.17g s\n",
+                  on ? "with" : "without", taken[on].size(), static_cast<unsigned long long>(s.timeRejected), s.lastTimeError,
+                  s.lastBulkTimeError, s.lastTurbulenceTimeError, taken[on].back());
+    }
+    const bool same = taken[0].size() == taken[1].size() && finals[0].size() == finals[1].size() &&
+                      std::memcmp(taken[0].data(), taken[1].data(), taken[0].size() * sizeof(double)) == 0 &&
+                      std::memcmp(finals[0].data(), finals[1].data(), finals[0].size() * sizeof(double)) == 0;
+    std::printf("K1: laminar case P under the time error, with and without rho k and rho omega in it: %s  %s\n",
+                same ? "every step and the final state identical bit for bit" : "DIFFERENT", same ? "PASS" : "FAIL");
+    return same ? 0 : 1;
+  }
   // The explicit references.
   std::vector<double> reference;
   double explicitWallPerStep = 0;

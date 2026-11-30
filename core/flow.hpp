@@ -463,9 +463,15 @@ public:
     // own scales, as an RMS over the cells): a step over it is redone shorter, and Amr::implicitStep takes the next
     // step from it (the first at the explicit stable step), and a step whose inner iterations end over their tolerance
     // is redone at half. 0: the step is the caller's, and an unconverged step is taken.
+    // turbulenceTimeError (docs/evidence/IMPLICIT_TIER1.md, item 2): with turbulence, rho k and rho omega enter the time
+    // error too. Per cell the wall functions do not prescribe, their increments against the predictor over rho k + mu
+    // omega (so k counts in proportion to mu_t + mu, and k below the molecular level does not set the step) and over rho
+    // omega, as an RMS over those cells; the time error is the larger of the bulk's and theirs, so at the same state the
+    // step is never longer than the bulk alone gives, and without turbulence it is the same number. false: the bulk alone.
     struct ImplicitControl {
         double tolerance{1e-6}; int maxIterations{100}; double pseudoCfl{1e6}; bool extrapolate{false}, trace{false};
         double timeTolerance{0};
+        bool turbulenceTimeError{true};
         std::function<void()> project;
     };
     struct ImplicitStats {
@@ -473,18 +479,24 @@ public:
         // rejectedIterations: spent on rejected attempts.
         std::uint64_t steps{}, iterations{}, rejected{}, unconverged{}, rejectedIterations{};
         std::uint64_t timeRejected{};  // of rejected, those over the time tolerance
+        std::uint64_t turbulenceLimited{};  // accepted steps whose time error was the turbulence's (item 2)
         int lastIterations{}, mostIterations{};
         // lastTurbulenceDefect: the last iterate's rho k and rho omega defects as the bulk's, over their RMS (in the
         // stopping rule). lastExplicitDt: the explicit step's stable interval at the last step's start (with transport
-        // or turbulence, which need stableDt's refresh; 0 otherwise).
+        // or turbulence, which need stableDt's refresh; 0 otherwise). lastBulkTimeError, lastTurbulenceTimeError: the
+        // last step's two parts of the time error (the second 0 without turbulence or with turbulenceTimeError off).
         double lastDefect{}, lastFirstDefect{}, lastTurbulenceDefect{}, lastExplicitDt{}, lastTimeError{};
+        double lastBulkTimeError{}, lastTurbulenceTimeError{};
     };
     double implicitStep(double dt, const ImplicitControl& control);
     [[nodiscard]] const ImplicitStats& implicitStats() const { return implicitStats_; }
+    // The step the time error chose for the next step (0 without a time tolerance or a history).
+    [[nodiscard]] double implicitSuggestedDt() const { return implicitSuggestedDt_; }
 private:
     // The implicit step's history (the last step's transport increment, bulk, species and turbulence per cell, and that
     // step), its time and step count at the end of that step (a mismatch means something else stepped), the budgets'
-    // increments of that step, and the sweeps' scratch.
+    // increments of that step, and the sweeps' scratch. The history, the suggested step and the counts are in the
+    // checkpoint (IMPLICIT_TIER1.md, item 3), so a restarted run's first step is BDF2's, as the uninterrupted run's.
     std::vector<double> implicitPreviousIncrement_;
     double implicitPreviousDt_{}, implicitEndTime_{-1}, implicitSuggestedDt_{};
     std::uint64_t implicitEndSteps_{};

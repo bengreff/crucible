@@ -51,7 +51,12 @@ public:
     // One implicit step of the base alone (Flow::implicitStep, docs/evidence/IMPLICIT_PROTOTYPE.md) of at most maxDt,
     // at most twice the last implicit step, ended on the base's schedule events; then the after-step hook (level 0).
     // The step's own reductions are counted in rejectedSteps. Needs a single level.
-    double implicitStep(double maxDt, const Flow::ImplicitControl& control);
+    // sampleAt, spacing (docs/evidence/IMPLICIT_TIER1.md, item 1): the caller's next sample and the samples' spacing. A
+    // step of at most spacing also ends on sampleAt, as when the caller put the sample in maxDt; a longer one passes it,
+    // and the caller reads the sample from the step's interpolant. The defaults leave the step as before.
+    double implicitStep(double maxDt, const Flow::ImplicitControl& control,
+                        double sampleAt = std::numeric_limits<double>::infinity(),
+                        double spacing = std::numeric_limits<double>::infinity());
     void advanceTo(double time);
     [[nodiscard]] double time() const { return time_; }
     [[nodiscard]] std::uint64_t steps() const { return steps_; }

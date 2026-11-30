@@ -1728,6 +1728,12 @@ template<class Self,class Io> void Flow::checkpoint(Self& self,Io& io) {
     io.field(self.eddy_);io.field(self.wallOmega_);io.field(self.sources_);
     io.field(self.wallSolutions_);io.field(self.prescribedValues_);io.field(self.plateMomentum_);
     io.field(self.boundedExcess_);io.field(self.probe_.cells);io.field(self.probe_.weights);io.field(self.probe_.sums);
+    // The implicit step's BDF2 history, its suggested step and its counts (IMPLICIT_TIER1.md, item 3): without them a
+    // restarted run's first step was backward Euler. ImplicitStats has no padding (7 counts, 2 ints, 7 values).
+    static_assert(sizeof(ImplicitStats)==7*sizeof(std::uint64_t)+2*sizeof(int)+7*sizeof(double));
+    io.field(self.implicitPreviousIncrement_);io.field(self.implicitPreviousDt_);io.field(self.implicitEndTime_);
+    io.field(self.implicitSuggestedDt_);io.field(self.implicitEndSteps_);io.field(self.implicitIncrement_);
+    io.field(self.implicitStats_);
 }
 void Flow::writeCheckpoint(CheckpointWriter& out) const { checkpoint(*this,out); }
 void Flow::readCheckpoint(CheckpointReader& in) {

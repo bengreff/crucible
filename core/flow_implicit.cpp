@@ -368,10 +368,15 @@ double Flow::implicitStep(double dt,const ImplicitControl& control) {
             // floor, k in it), as an RMS over the cells, each cell alike (a front in the thin nozzle gas counts as much
             // as the chamber). The predictor's error is O(h^2), so the next step is h (tolerance / error)^(1/2) times
             // 0.9, within [0.2, 2] h, and a step over the tolerance is redone at that.
-            double timeError=0,suggested=dt;
+            // With turbulence (IMPLICIT_TIER1.md, item 2), rho k and rho omega too: per cell the wall functions do not
+            // prescribe, the increment less the predictor's over rho k + mu omega and over rho omega (mu the molecular
+            // viscosity at the new state, as the second half source's refresh left it), as an RMS over those cells; the
+            // error is the larger of the two RMS, so the bulk's is the same number as before and the step never longer.
+            double timeError=0,suggested=dt,bulkError=0,turbulenceError=0;
             if(ok && control.timeTolerance>0 && history) {
                 const double w=dt/implicitPreviousDt_;
-                double sum=0;
+                double sum=0,turbulenceSum=0;
+                std::size_t transported=0;
                 for(std::size_t q=0;q<n;++q) {
                     const Conserved& u0=start[q];
                     const double* step=implicitDelta_.data()+q*nv;
@@ -386,9 +391,21 @@ double Flow::implicitStep(double dt,const ImplicitControl& control) {
                     const double em2=(sq(e[1]-p[1])+sq(e[2]-p[2]))/(sq(u0[1])+sq(u0[2])+u0[0]*t0);
                     const double et=(p[0]>0?thermal(e)-thermal(p):std::numeric_limits<double>::infinity())/t0;
                     sum+=er*er+em2+et*et;
+                    if(nt_ && control.turbulenceTimeError && !prescribed(q)) {
+                        const double* tu=turbulence_.data()+q*nt_;
+                        const double ek=(step[4+ns_]-w*increment(q,4+ns_))/(tu[0]+viscosity_[q]*tu[1]/u0[0]);
+                        const double ew=(step[4+ns_+1]-w*increment(q,4+ns_+1))/tu[1];
+                        turbulenceSum+=ek*ek+ew*ew;++transported;
+                    }
                 }
                 timeError=std::sqrt(sum/(3.0*static_cast<double>(n)));
                 if(!std::isfinite(timeError)) timeError=std::numeric_limits<double>::infinity();
+                bulkError=timeError;
+                if(transported) {
+                    turbulenceError=std::sqrt(turbulenceSum/(2.0*static_cast<double>(transported)));
+                    if(!std::isfinite(turbulenceError)) turbulenceError=std::numeric_limits<double>::infinity();
+                    timeError=std::max(timeError,turbulenceError);
+                }
                 suggested=dt*std::clamp(0.9*std::sqrt(control.timeTolerance/std::max(timeError,1e-300)),0.2,2.0);
                 if(timeError>control.timeTolerance) {
                     ok=false;retry=suggested;++implicitStats_.timeRejected;
@@ -422,6 +439,8 @@ double Flow::implicitStep(double dt,const ImplicitControl& control) {
                 auto& s=implicitStats_;
                 ++s.steps;s.iterations+=static_cast<std::uint64_t>(it);s.lastIterations=it;s.mostIterations=std::max(s.mostIterations,it);
                 s.lastDefect=defect;s.lastFirstDefect=first;s.lastTurbulenceDefect=turbulenceDefect;s.lastTimeError=timeError;
+                s.lastBulkTimeError=bulkError;s.lastTurbulenceTimeError=turbulenceError;
+                if(turbulenceError>bulkError) ++s.turbulenceLimited;
                 implicitSuggestedDt_=control.timeTolerance>0 && history?suggested:0.0;
                 if(std::max(defect,turbulenceDefect)>control.tolerance) ++s.unconverged;
                 return dt;
