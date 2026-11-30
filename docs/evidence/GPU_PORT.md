@@ -365,6 +365,18 @@ Both match the derived numbers exactly (gpu_port/g8_before_2026-11-29.txt, gpu_p
 
 **The correctness bar (b), G6b on the FMA-off build:** running at 23:47.
 
+## Check G8b: the first stage's status read with the second's (pre-registered before its code was written or run)
+
+Written and committed on 29 November 2026 at about 23:50 CST.
+
+**The change.** Of the four synchronisations left per step, the one after the first stage exists only to decide whether to run the second. It goes: the first stage writes its status bits and rates into their own report slots, the second stage is launched behind it without waiting, into slots of its own, and one copy after the second stage brings both back. Only where nothing else synchronises between the stages (no wall functions, whose prescription checks its own status between them; that path is unchanged).
+
+**Why a rejected step is still caught, with the CPU's decisions (the proof registered).** Each stage's kernels write only their own status slot (the slot pointer is set before a stage's launches, and kernels take it by value; the main stream orders all first-stage kernels, and the side stream's injector face waits on an event of its stage, before any second-stage kernel). After the one copy the host applies `Flow::step`'s decisions in its order: the first stage's error bits, if any, are thrown with the same message; else, if the first stage was not admissible, the attempt is rejected and halved, whatever the second stage's slot holds (its work on a non-admissible state is discarded: it writes only the stage buffers U[2], P[2], K[2], the face and cell scratch fields, which the next attempt recomputes before reading, and the temperature guesses, which are restored from a device copy taken just before the second stage, so the retry starts from the same guesses as the CPU's); else the second stage's bits are treated as now. Every combination of the two slots' bits therefore leads to the same accept, reject or throw as the serial order, with the same state after it.
+
+**Target (derived).** C1 per accepted step: 3 device-to-host copies, 0 pageable, 0 host-to-device, 3 synchronisations, 3 host waits, 0 host loops (from 4, 0, 0, 4, 4, 0).
+
+**PASS if** the count meets the target, and G1 to G5 (both builds) and G6b (FMA-off) print the same lines as before (as G8's bars (a) and (b)). No check of tonight's set has a rejected step, so the rejection path is covered by the argument above, not by a run; a forced-rejection test is the next owner's.
+
 ## The device step inside AMR: the plan (written 29 November, about 22:42 CST; nothing of it is built)
 
 `Amr` (core/amr.hpp, docs/evidence/AMR.md) holds levels 0..L as full-domain `Flow`s on (nz 2^l) x (nr 2^l) cells, ratio 2 in space and time, Berger and Colella's recursive subcycling with refluxing. In step B2, a level above the base runs its kernels over region lists, fills the children of its ghosts' parents from the level below before each stage, and keeps its other cells fixed. In step C, tags move the active cells with the flow. The device keeps that structure and Amr's arithmetic, so that each piece can be checked bit for bit against the CPU `Amr` with FMA off, as G1 to G5 were against `Flow`.
