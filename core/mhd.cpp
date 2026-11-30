@@ -415,7 +415,7 @@ Mhd::Rates Mhd::rhs(const std::vector<State>& s,const std::vector<double>& psi,s
         radialFlux[fi]=f;radialEmf_[fi]=emf;
         for(int k=0;k<2;++k) cross_[il][k]-=a*cn[k];
         if(!wall) for(int k=0;k<2;++k) cross_[m.index(i,j)][k]+=a*cn[k];
-        if(wall) rt.wallAxial-=a*f[1];
+        if(wall) { rt.wallAxial-=a*f[1];rt.wallCross-=a*cn[0]; }
     }
     // Cells: the faces in the gas step's order, then the hoop sources, then the volume.
     for(int i=0;i<m.nz;++i) for(int j=0;j<m.nr;++j) {
@@ -497,7 +497,8 @@ double Mhd::step(double maxDt) {
             auto mean=[](double x,double y){return 0.5*(x+y);};
             last_={mean(r1.mass,r2.mass),mean(r1.energy,r2.energy),mean(r1.inlet,r2.inlet),mean(r1.outlet,r2.outlet),
                    mean(r1.inletMomentum,r2.inletMomentum),mean(r1.outletMomentum,r2.outletMomentum),
-                   mean(r1.wallAxial,r2.wallAxial),mean(r1.bodyAxial,r2.bodyAxial),mean(r1.joule,r2.joule)};
+                   mean(r1.wallAxial,r2.wallAxial),mean(r1.bodyAxial,r2.bodyAxial),mean(r1.joule,r2.joule),
+                   mean(r1.wallCross,r2.wallCross)};
             state_.swap(next_);psi_.swap(psiNext_);time_+=dt;dt_=dt;++steps_;
             massFlux_+=dt*last_.mass;energyFlux_+=dt*last_.energy;joule_+=dt*last_.joule;
             momentumSource_+=dt*(last_.inletMomentum-last_.outletMomentum+last_.wallAxial+last_.bodyAxial);
@@ -552,6 +553,7 @@ Measurements Mhd::measurements() const {
 Mhd::Field Mhd::field() const {
     const auto& m=mesh_;
     Field out{};out.minBeta=std::numeric_limits<double>::infinity();out.fallbacks=fallbacks_;out.jouleHeat=joule_;
+    out.coilForce=-(last_.bodyAxial-last_.wallCross);
     double bmax=0;
     for(std::size_t q=0;q<cells_.size();++q) {
         const auto& w=cells_[q];const auto& b0=b0Cell_[q];

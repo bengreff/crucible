@@ -85,6 +85,9 @@ public:
         double jouleHeat{};          // integral over time of eta_m J^2 dV [J] (diagnostic; booked inside E)
         double maxDivergence{};      // largest |sum of CT face fluxes| / (|B|max face area) over cells, this state
         double maxInduced{}, maxApplied{}, maxSpeed{}, maxAlfven{}, minBeta{};
+        // The coil's axial force [N] from the induced currents, plasma and conducting wall together: minus the cross
+        // stress through the open ends, -(bodyAxial - the wall faces' share), the last step's (MHD.md section 11).
+        double coilForce{};
         std::uint64_t fallbacks{};
     };
     [[nodiscard]] Field field() const;
@@ -108,6 +111,7 @@ public:
 private:
     struct Rates {
         double mass{}, energy{}, inlet{}, outlet{}, inletMomentum{}, outletMomentum{}, wallAxial{}, bodyAxial{}, joule{};
+        double wallCross{};  // the side wall faces' share of bodyAxial (MHD.md section 11)
     };
     MhdDefinition definition_;
     Mesh mesh_;

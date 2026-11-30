@@ -48,6 +48,7 @@ int main(int argc,char** argv) {
                     static_cast<unsigned long long>(s.steps),static_cast<unsigned long long>(s.rejectedSteps),static_cast<unsigned long long>(f.fallbacks));
         std::printf("  thrust ledger [N]: inlet momentum flux %.6e, wall axial %.6e, coil (body) %.6e, ambient %.6e, device thrust %.6e, exit plane %.6e\n",
                     s.inletMomentumFlux,s.wallAxialForce,s.bodyAxialForce,s.ambientAxialForce,s.deviceThrust,s.exitPlaneThrust);
+        std::printf("  coil: force on the coil from the plasma and wall currents %.6e N (minus the open ends' cross stress; the body line less the wall's share)\n",f.coilForce);
         std::printf("  integrals [N s]: inlet %.6e, outlet %.6e, wall %.6e, coil %.6e\n",s.integrals.inletMomentum,s.integrals.outletMomentum,s.integrals.wallAxial,s.integrals.bodyAxial);
         std::printf("  budgets: mass %.2e, energy %.2e, momentum %.2e; mass flow in %.6e out %.6e kg/s\n",s.massBalanceError,s.energyBalanceError,s.momentumBalanceError,s.inletMassFlow,s.outletMassFlow);
         std::printf("  field: |b1| max %.4e T, |b0| max %.4e T, min beta %.3e, div B %.2e, magnetic %.4e J, interaction (coil) %.6e J, Joule %.4e J\n",
