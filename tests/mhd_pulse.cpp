@@ -57,7 +57,10 @@ int main(int argc,char** argv) {
         }
         return e;
     };
-    const double start=content(),pulseStart=pulseContent(),w0=m.field().interactionEnergy;
+    const auto totalContent=[&]{
+        double e=0;for(std::size_t q=0;q<mesh.cells.size();++q) e+=m.state()[q][3]*mesh.cells[q].volume;return e;
+    };
+    const double start=content(),pulseStart=pulseContent(),backgroundStart=totalContent()-pulseStart,w0=m.field().interactionEnergy;
     double w=w0,expelledPulse=0,expelledBackground=0,pf1=0;
     ledger::PulseAccumulator accumulator,pulseShare,backgroundShare;
     std::printf("background %.3e kg/m^3 at %.3e Pa; coil centre field %.3e T; dual energy %s\n",rhoBackground,pBackground,coilField,dual?"on":"off");
@@ -130,10 +133,25 @@ int main(int argc,char** argv) {
                     pulseStorage,p.ledger.thrust,p.ledger.massFlow,p.ledger.massFlow/pulse.mass,p.ledger.availablePower,p.pulseEnergy,p.coilIn,p.coilOut,
                     p.ledger.efficiency,p.coupling,ledger::table(p.ledger).c_str());
     }
-    {const auto& b=backgroundShare.totals();
-     std::printf("background's share (beside the pulse's, never added to it): mass %.4e kg, impulse %.4e N s, energy out %.4e J "
-                 "(thermal %.4e, axial kinetic %.4e, transverse %.4e)\n",b.mass,b.momentum+b.pressure,b.thermal+b.bound+b.unmixed+b.axialKinetic+b.transverse,
-                 b.thermal,b.axialKinetic,b.transverse);}
+    const auto& b=backgroundShare.totals();
+    const double backgroundOut=b.thermal+b.bound+b.unmixed+b.axialKinetic+b.transverse;
+    std::printf("background's share (beside the pulse's, never added to it): mass %.4e kg, impulse %.4e N s, energy out %.4e J "
+                "(thermal %.4e, axial kinetic %.4e, transverse %.4e)\n",b.mass,b.momentum+b.pressure,backgroundOut,b.thermal,b.axialKinetic,b.transverse);
+    if(pulseShare.totals().mass>0) {
+        // MHD.md section 26: the pulse is supplied at t0, so storage is its energy still inside at t1 (its share of E, the
+        // frozen ionization not yet out, W's change); PF4 reports the residual beside the background's energy gain G.
+        const double pulseEnd=pulseContent(),backgroundEnd=totalContent()-pulseEnd;
+        const double frozenOut=pulse.frozenIonization(pulseShare.totals().mass);
+        const double amended=pulseEnd+(pulse.ionization-frozenOut)+(w1-w0);
+        const auto p=pulseShare.result(pulse.energy(),amended,frozenOut);
+        const double gain=backgroundOut+backgroundEnd-backgroundStart,e=p.ledger.availablePower;
+        std::printf("pulse ledger, storage amended (MHD.md section 26): the pulse's share of E at t0 %.4e J (against E_th + E_dir %.4e J), at t1 %.4e J; "
+                    "frozen ionization inside %.4e J; storage %.4e J\n%s\n",pulseStart,pulse.thermal+pulse.directed,pulseEnd,pulse.ionization-frozenOut,
+                    amended,ledger::table(p.ledger).c_str());
+        std::printf("PF4 (reported): residual %.4e J (%.4g of E); the background's energy gain G %.4e J (%.4g of E: out %.4e, its share of E %.4e at t0, %.4e at t1); "
+                    "residual less G %.4e J (%.4g of E); the pulse's share at t0 less E_th + E_dir %.4e J\n",p.ledger.residual,p.ledger.residual/e,gain,gain/e,
+                    backgroundOut,backgroundStart,backgroundEnd,p.ledger.residual-gain,(p.ledger.residual-gain)/e,pulseStart-(pulse.thermal+pulse.directed));
+    }
     std::printf("%s\n",applicability.c_str());
     return 0;
 }
