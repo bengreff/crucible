@@ -1,0 +1,10 @@
+nvidia-smi 22:00:59: 11 %, 2220 MiB
+==WARNING== Note: Running with unmodified GPU clocks. If not controlled otherwise, profiling results may be inconsistent.
+==PROF== Connected to process 37867 (/home/greff/crucible_n29_gpu/build/crucible_gpu_bench_fma)
+==ERROR== ERR_NVGPUCTRPERM - The user does not have permission to access NVIDIA GPU Performance Counters on the target device 0. For instructions on enabling permissions and to get more information see https://developer.nvidia.com/ERR_NVGPUCTRPERM
+gpu 512x128 (65536 cells) on NVIDIA GeForce RTX 4070 Ti SUPER, sm_89, 66 SMs, 16375 MiB, device memory 69.6 MiB (1113 B per cell)
+gpu 512x128 rep 0: 2 steps, mean dt 6.9475e-09 s, wall/step 1.4997e-02 s, cell updates/s 4.3699e+06
+device rejected 0
+==PROF== Disconnected from process 37867
+exit 1
+nvidia-smi 22:01:02: 12 %, 2220 MiB

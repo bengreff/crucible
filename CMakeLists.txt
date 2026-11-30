@@ -269,4 +269,7 @@ if(CRUCIBLE_GPU)
     add_executable(crucible_gpu_bench_${variant} gpu/gpu_bench.cpp)
     target_link_libraries(crucible_gpu_bench_${variant} PRIVATE crucible_gpu_${variant} crucible_thermo)
   endforeach()
+  # The card's achieved FP64 rate (GPU_PORT.md), and the kernels' register and spill report in the build log.
+  add_executable(crucible_gpu_fp64_peak gpu/fp64_peak.cu)
+  target_compile_options(crucible_gpu_fma PRIVATE $<$<COMPILE_LANGUAGE:CUDA>:--resource-usage>)
 endif()

@@ -2,6 +2,35 @@
 
 SPEED_PLAN.md section 5, item 1: the one-level gas step in CUDA, FP64, with a measured cell-updates-per-second figure on backhouse's RTX 4070 Ti SUPER. Labels as in SPEED_PLAN.md: **measured**, **derived**, **guessed**, **spec**.
 
+## Verdict
+
+- **The inviscid core of the explicit gas step is on the device and matches the CPU `Flow`** to 3.6e-15 after 100 steps with FMA off (bit for bit through step 10 on 256x64) and to 8.0e-15 with FMA on, against a pre-registered bound of 1e-11 (check G1, measured).
+- **Provisional rate (shared card and loaded CPU): 3.0e7 cell updates per second** in FP64 on 2.07M cells (FMA build, measured; 2.35e7 with FMA off). This is the inviscid step only. Each missing term (below) will lower it. Ben's instruction at about 22:05: timings tonight are unreliable because the machines are busy, so this one figure stays provisional, and SPEED_PLAN.md's verdict is not rewritten from it.
+- Against `Flow::step` on the same case, mesh and state, at backhouse load average 34 to 39 on 28 threads (the CPU figures are therefore low): about 50 times one CPU thread and about 19 times four at 262k cells (measured both sides); about 66 and 25 at 2.07M cells (derived, with the CPU's 262k-cell rates). The plan guessed 50 to 400 against four threads, for the full step.
+- Not yet measured: the FP64 instruction count. Nsight Compute is refused the counters on this driver (ERR_NVGPUCTRPERM: on Windows, counter access is admin-only until "Allow access to the GPU performance counters to all users" is set in the NVIDIA Control Panel, which is Ben's call). The bound below comes from the achieved FP64 peak instead.
+
+## What is on the device, and what is not yet
+
+On the device (gpu/device_solver.cu, each kernel a port of the `Flow` function it names, with the same operations in the same order):
+- `Flow::refresh` (normalised mass fractions, the admissibility test, `Medium::temperature`'s safeguarded Newton with the lowest-range logic, the frozen sound speed, the primitives);
+- `Flow::stableDt` without transport (a device-wide minimum by `atomicMin` on the bits of the positive doubles);
+- `Flow::axialSlopes` and `Flow::radialProfiles` (limited slopes, one-sided at the plate, exit and wall rows, r^2 curvature on the axis row, the pressure source);
+- `Flow::radialFace` and `Flow::axialFace` with `hllc`, `faceThermal`, the slip side wall, the Chamber outlet (including the non-reflecting option and ambient backflow), and `Flow::supplyFace` on the injector rings (run on a second stream beside the other faces);
+- `Flow::gather`, `rhs`'s finish, `firstStage` and `secondStage`'s updates, their admissibility checks, `Flow::step`'s up-to-14 halvings and its landing on the supplies' schedule events.
+
+Not yet on the device, and refused by `gpu::unsupported` (gpu/device_flow.cpp):
+- molecular transport (properties, least-squares gradients, viscous, heat and species fluxes, the diffusive step bound);
+- SST (eddy viscosity, k and omega transport, the Strang-split sources);
+- wall functions;
+- Table A's lookup (the chemistry stays a host step);
+- the igniter, open-area supplies, the low-Mach options, temperature reconstruction, the bounded-enthalpy options, Nozzle and other cases, species counts other than 1 and 10 (the kernels are templated on the count).
+
+Not on the device and not refused: the budgets (`Measurements`' boundary rates and their integrals; they do not touch the state), body force, heating and `Flow::exchange` (a caller must not set them), AMR regions, checkpoints and the implicit step.
+
+On the CPU, the viscous and SST step costs 3.1 times the inviscid per update (Mac, tests/step_cost.cpp, 5 October 2026, measured: 2.36e5 against 7.29e5 updates per second, frozen, one thread). If the device kept that ratio, the full step would run at about 1e7 per second (guessed).
+
+Code: gpu/device_solver.hpp and .cu (the device step behind a plain-array `Setup`, so the .cu sees no core header), gpu/device_flow.hpp and .cpp (a `Flow`'s mesh, medium, definition and state as a `Setup`; core/ is unchanged), gpu/gpu_bench.cpp (G1 and the benchmark), gpu/fp64_peak.cu (the achieved FP64 rate), gpu/bench.sh (the benchmark to rerun on a quiet machine). CMake: `-DCRUCIBLE_GPU=ON -DCMAKE_CUDA_COMPILER=/usr/local/cuda/bin/nvcc` (default OFF); two builds of the kernels, `crucible_gpu_bench_fma` (nvcc's default contraction) and `crucible_gpu_bench_nofma` (`-fmad=false`).
+
 ## Check G1: the device step against the CPU `Flow` (pre-registered before the device code was built or run)
 
 Written and committed on 29 November 2026 at about 21:55 CST, before any device code existed.
@@ -27,3 +56,68 @@ A face flux error of 1e-14 relative moves the first column's cells by about CFL 
 - `nvidia-smi --query-gpu=utilization.gpu,memory.used --format=csv` recorded immediately before and after every timing run.
 - The CPU side: the same case, mesh and state, `Flow::step` (the existing code) on 1 and 4 threads on backhouse.
 - Device memory kept under 4 GB.
+
+## Check G1: the result (measured, 29 November, about 21:56 CST)
+
+**PASS** on both meshes and both builds (gpu_port/g1_2026-11-29.txt). D(n) is the largest field-scaled difference; "identical" the fraction of cells whose 14 conserved values are bitwise the CPU's.
+
+| build | mesh | D(1) | D(10) | D(100) | bound at 100 | time difference at 100 | identical at 10, 100 |
+|---|---|---|---|---|---|---|---|
+| FMA off | 128x32 | 0 | 3.3e-16 | 3.6e-15 | 1e-11 | 0 | 99.85%, 88.8% |
+| FMA off | 256x64 | 0 | 0 | 2.7e-15 | 1e-11 | 0 | 100%, 94.0% |
+| FMA on | 128x32 | 2.6e-16 | 2.0e-15 | 7.4e-15 | 1e-11 | 1.6e-16 | 0.8%, 0% |
+| FMA on | 256x64 | 3.6e-16 | 1.8e-15 | 8.0e-15 | 1e-11 | 0 | 1.4%, 0% |
+
+- With FMA off the first differences appear between steps 10 and 50, a few cells at a time, as the pre-registration expected from `pow` and the supply face's bisection. No step was rejected on either side.
+- The measured differences sit three to four orders of magnitude inside the bound and grow about linearly in n (about 2e-15 at 50 steps, 3e-15 to 8e-15 at 100), as an additive round-off would.
+- One deviation from the registered case: the supply opens at t = 0 with no ramp (ramp 0), not a 1e-9 s ramp, so that the first step is not a 1e-9 s landing on the ramp's end. Both sides run the same definition, so the comparison is unaffected.
+
+## The benchmark (measured; provisional, shared card and loaded CPU)
+
+Protocol as registered above: FMA build unless stated, 5 untimed steps, then 3 timed repetitions, timed by wall clock around whole steps (each step synchronises 3 times). Raw outputs: gpu_port/bench_gpu_2026-11-29.txt, bench_cpu_2026-11-29.txt, profile_2026-11-29.txt.
+
+**The card was shared.** `nvidia-smi` before and after each run read 11 to 50% use and 2,220 MiB held by another job (50% before our first run, then 11 to 20% through the rest). Our runs held at most 2.2 GB. The device figures are therefore lower bounds on the card's rate for this code. **The CPU was loaded**: load average 34 to 39 on 28 threads during the CPU runs, so the CPU figures are low and the ratios high-biased.
+
+| mesh | cells | device memory | GPU, FMA [updates/s] | GPU, FMA off | wall per step (FMA) | CPU 1 thread | CPU 4 threads | GPU / 1 thread | GPU / 4 threads |
+|---|---|---|---|---|---|---|---|---|---|
+| 128x32 | 4,096 | 4.4 MiB | 1.47e6 to 1.64e6 | 1.28e6 to 1.34e6 | 2.5 to 2.8 ms | | | | |
+| 256x64 | 16,384 | 17.4 MiB | 5.5e6 to 6.1e6 | 4.8e6 to 5.1e6 | 2.7 to 3.0 ms | 4.18e5 | 6.76e5 | 13 to 15 | 8 to 9 |
+| 512x128 | 65,536 | 70 MiB | 1.29e7 to 1.35e7 | 1.09e7 to 1.14e7 | 4.9 to 5.1 ms | 4.25e5 | 1.00e6 | 30 to 32 | 13 |
+| 1024x256 | 262,144 | 278 MiB | 2.21e7 to 2.29e7 | 1.74e7 to 1.80e7 | 11.5 to 11.9 ms | 4.50e5 | 1.19e6 | 49 to 51 | 19 |
+| 2048x512 | 1,048,576 | 1,112 MiB | 2.81e7 to 2.90e7 | 2.23e7 to 2.27e7 | 36 to 37 ms | | | 62 to 64 (derived) | 24 (derived) |
+| 2880x720 | 2,073,600 | 2,200 MiB | 2.96e7 to 2.98e7 | 2.34e7 to 2.36e7 | 70 ms | | | 66 (derived) | 25 (derived) |
+
+- The CPU rows are `Flow::step` (the existing code) on the same case, mesh and state. tests/step_cost.cpp's frozen path adds a third refresh per step (`ReactingFlow::step` calls `stableDt` before `Flow::step`), so its figures would sit a little lower. The derived ratios use the CPU's 262k-cell rates; the CPU's rate per update is nearly flat in mesh size (4.2e5 to 4.5e5 on one thread from 16k to 262k cells).
+- The device rate saturates above about 1M cells. Up to about 16k cells a floor of about 2.5 ms per step holds, set by the injector rings' supply-face solves: up to about 47 bisection halvings, each a Newton solve over 10 species, one thread per ring, about 0.75 ms per stage in the serialised profile. On the second stream they overlap the other faces at large meshes (4% of the serialised time at 1M cells, 38% at 65k).
+- Where the time goes at 1M cells (serialised profile, measured): refresh 26% (3 per step, as on the CPU), radial faces 22%, axial faces 21%, slopes 18%, update 8%, injector faces 4%, stable step 2%.
+- 4 GB of device memory holds about 3.6M cells at the measured 1,112 B per cell (derived); the 16 GB card about 14M.
+
+**FP64 flops per update** (the counters being refused, derived from rates):
+- The card's achieved FP64 rate, measured once at 22:03 by gpu/fp64_peak.cu on the shared card (independent DFMA chains): 4.66e11 to 4.87e11 flops per second, 68 to 70% of the 0.69e12 spec (gpu_port/fp64_peak_2026-11-29.txt).
+- At 2.97e7 updates per second the step can contain at most 4.87e11 / 2.97e7 = **16,400 FP64 flops per update** (derived upper bound, reached only if the FP64 units ran at that peak throughout). The plan's guessed 5,000 to 20,000 brackets it; a measured count needs the counters.
+- Memory traffic does not bind: the kernels read and write about 540 to 650 doubles per update (derived from the arrays each reads and writes once), 4.3 to 5.2 kB, or 128 to 155 GB/s at the measured rate, 19 to 23% of the 672 GB/s spec. So the FP64 units or their latency bind, as the plan guessed.
+- Occupancy is a lever not yet pulled: the face and refresh kernels use 112 to 138 registers per thread, and the face kernels keep both sides' 10 mass fractions in a 352-byte stack frame (`--resource-usage` in the build log); no spills.
+
+**What the provisional rate allows in 20 minutes.** The bar as Ben restated it tonight: one full engine run plus evaluation in well under an hour on one desktop with one consumer GPU (backhouse class, CUDA; the Mac runs the same code slower on CPU). When the hour and resolution conflict, resolution gives and its error is stated in the band.
+- 20 minutes at 2.97e7 is 3.6e10 cell updates (derived). The central run at today's resolution needs 2e11 to 3e11 (SPEED_PLAN.md section 2), so the inviscid device step alone holds 12 to 18% of it.
+- An explicit 2-D step's updates scale as cells^1.5 (the step shrinks with the cell size). The mesh that fits in 20 minutes therefore has 24 to 32% of today's 384,568 cell updates per base step (93,000 to 123,000), each cell 1.8 to 2.0 times larger in each direction (derived, inviscid rate).
+- At the guessed full-step rate of about 1e7 (the CPU's viscous-to-inviscid cost ratio carried over), 20 minutes is 1.2e10 updates and the cells must be 2.6 to 3.0 times larger in each direction (guessed).
+- With D (two finer levels, 7 to 9) and B (CFL 0.8, 2), if both pass their accuracy tests, the run at today's resolution needs 1.1e10 to 2.1e10 updates: 6 to 12 minutes at the inviscid rate, 19 to 36 minutes at the guessed full-step rate (derived from guesses). The chemistry and the spray must leave the CPU's critical path for either (SPEED_PLAN.md section 4).
+
+## Design for the rest
+
+**Data layout.** One allocation per level: each field a structure of arrays (component c of cell q at c N + q), species as their own components, axial and radial face arrays apart (fluxes, then the transported species), the mesh's geometry as flat arrays, the species' NASA coefficients and the supplies in constant memory. Kernels run one thread per cell or per face, every cell and face computed alone and summed per cell in the serial order, as `Flow` does for its threads, so a device step can be checked bit for bit with FMA off (G1's method). Next layout steps: keep a face's 10 mass fractions in registers (select by index, not by pointer, to drop the stack frame); fuse refresh into the slopes kernel's reads; skip the first stage's repeated refresh once a bitwise check is not needed (one refresh in three).
+
+**The missing terms, in order**, each with a short pre-registered check against the CPU `Flow` as G1:
+1. Molecular transport: `transportProperties` (Wilke viscosity, conductivity, mixture-averaged D_km: O(n^2) per cell, one thread per cell), the least-squares gradients over the 4-neighbour stencil (per cell, the inverse matrix precomputed on the host as `prepareTransport` does), the viscous, heat and species-diffusion face fluxes (one thread per face), the diffusive step bound.
+2. SST: the eddy viscosity and sources per cell (the Strang halves around the step are per-cell kernels), k and omega carried like the species.
+3. Wall functions: one thread per wall face (`wallLaw` is a scalar Newton), then the prescription of the first cells.
+4. Table A: a per-cell lookup kernel over the table in global memory (read-only cache), after the step.
+
+**AMR on the device.** Each level is a device `Solver` over its own arrays. The regions (`within_`, `faces_`, `columns_`) become device index lists, and the kernels take q from the list instead of the thread index (the CPU's `eachCell` over a list). Fill (prolongation into the ghost cells, restriction of the covered ones) is a kernel over the filled cells, each reading its parent or its four children. Reflux is the face integrals `recordFaceIntegrals` sums, accumulated on the device per coarse-fine face and applied by a kernel over the coarse cells beside them. Regrid is rare (under 1% of the CPU's wall): a tagging kernel writes one byte per cell, the host builds the new regions from the downloaded flags as `Amr` does now, and a mapping kernel fills the new level from the old. The subcycling loop stays on the host, as `Amr`'s, launching each level's kernels; its synchronisations are the admissibility flags per stage.
+
+**The sequential LU-SGS smoother** (the implicit step). On a structured (i, j) mesh its lower sweep at (i, j) reads only (i-1, j) and (i, j-1), and the upper sweep the mirror. A wavefront ordering (all cells with i + j = const at once) therefore performs exactly the CPU's operations in the CPU's order: bit-for-bit checkable as G1, but with nz + nr - 1 wavefronts of at most min(nz, nr) cells (2,559 of at most 512 cells on 2048x512), which underfills the card. If its occupancy limits it, red-black symmetric Gauss-Seidel (two colours on the 5-point stencil, all cells of a colour at once) keeps LU-SGS's scalar diagonal with full parallelism, at some cost in convergence per sweep, to be measured against the wavefront on the same steps. Recommendation: the wavefront first (exact), red-black second (a measured choice).
+
+## To rerun on a quiet machine
+
+`gpu/bench.sh <build dir> <output file>` runs the same sizes, steps and repetitions on both builds, then the CPU at 1 and 4 threads and the FP64 peak, with `nvidia-smi` and `uptime` before and after each run. Each GPU line reads `gpu <nz>x<nr> rep <r>: <steps> steps, mean dt <s>, wall/step <s>, cell updates/s <rate>`; each CPU line `cpu <nz>x<nr> (<cells> cells) threads <t>: <steps> steps, mean dt <s>, wall/step <s>, cell updates/s <rate>`. About 4 minutes of wall, at most 2.2 GB of device memory. Run it with the card idle (`nvidia-smi` listing no other process) and backhouse's load average under 4, then replace this section's table.

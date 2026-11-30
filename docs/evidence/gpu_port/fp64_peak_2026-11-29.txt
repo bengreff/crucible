@@ -1,0 +1,8 @@
+build exit 0
+nvidia-smi 22:03:57: 48 %, 2221 MiB
+fp64 peak rep 0 on NVIDIA GeForce RTX 4070 Ti SUPER: 18.203 ms, 4.8665e+11 FP64 flops/s (DFMA, 2 flops each)
+fp64 peak rep 1 on NVIDIA GeForce RTX 4070 Ti SUPER: 19.029 ms, 4.6552e+11 FP64 flops/s (DFMA, 2 flops each)
+fp64 peak rep 2 on NVIDIA GeForce RTX 4070 Ti SUPER: 18.220 ms, 4.8619e+11 FP64 flops/s (DFMA, 2 flops each)
+fp64 peak rep 3 on NVIDIA GeForce RTX 4070 Ti SUPER: 18.933 ms, 4.6787e+11 FP64 flops/s (DFMA, 2 flops each)
+fp64 peak rep 4 on NVIDIA GeForce RTX 4070 Ti SUPER: 18.242 ms, 4.8562e+11 FP64 flops/s (DFMA, 2 flops each)
+nvidia-smi 22:03:58: 12 %, 2221 MiB

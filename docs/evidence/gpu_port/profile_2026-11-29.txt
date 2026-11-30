@@ -1,0 +1,25 @@
+nvidia-smi 22:00:53: 47 %, 2220 MiB
+gpu 2048x512 (1048576 cells) on NVIDIA GeForce RTX 4070 Ti SUPER, sm_89, 66 SMs, 16375 MiB, device memory 1112.4 MiB (1112 B per cell)
+gpu 2048x512 rep 0: 20 steps, mean dt 1.7341e-09 s, wall/step 3.6546e-02 s, cell updates/s 2.8692e+07
+profile over 20 steps (serialised, each kernel group timed alone):
+  axial faces: 154.155 ms over 40 launches (21.1802%)
+  injector face: 30.0876 ms over 40 launches (4.13391%)
+  radial faces: 157.662 ms over 40 launches (21.662%)
+  refresh: 187.215 ms over 60 launches (25.7225%)
+  slopes: 128.958 ms over 40 launches (17.7183%)
+  stable step: 12.4053 ms over 20 launches (1.70444%)
+  update: 57.3425 ms over 40 launches (7.87861%)
+device rejected 0
+nvidia-smi 22:00:57: 12 %, 2220 MiB
+gpu 512x128 (65536 cells) on NVIDIA GeForce RTX 4070 Ti SUPER, sm_89, 66 SMs, 16375 MiB, device memory 69.6 MiB (1113 B per cell)
+gpu 512x128 rep 0: 50 steps, mean dt 6.8393e-09 s, wall/step 4.8697e-03 s, cell updates/s 1.3458e+07
+profile over 50 steps (serialised, each kernel group timed alone):
+  axial faces: 23.8267 ms over 100 launches (12.2806%)
+  injector face: 73.3762 ms over 100 launches (37.819%)
+  radial faces: 25.7023 ms over 100 launches (13.2473%)
+  refresh: 30.8164 ms over 150 launches (15.8831%)
+  slopes: 27.9852 ms over 100 launches (14.4239%)
+  stable step: 2.10566 ms over 50 launches (1.08528%)
+  update: 10.207 ms over 100 launches (5.26081%)
+device rejected 0
+nvidia-smi 22:00:59: 12 %, 2220 MiB
