@@ -57,6 +57,16 @@ A face flux error of 1e-14 relative moves the first column's cells by about CFL 
 - The CPU side: the same case, mesh and state, `Flow::step` (the existing code) on 1 and 4 threads on backhouse.
 - Device memory kept under 4 GB.
 
+## Check G2: molecular transport on the device (pre-registered before its device code was written or run)
+
+Written and committed on 29 November 2026 at about 22:15 CST.
+
+**The case.** G1's case and initial state with h2o2.yaml's mixture-averaged transport (`thermo::transportFits`), no-slip walls, the side wall and the plate isothermal at 600 K (tests/step_cost.cpp's viscous configuration without SST), no turbulence. Mesh 128x32 only (one small run per build; no sweeps, Ben's instruction tonight).
+
+**On the device for G2**: `Medium::transport` per cell (Wilke viscosity, the mean conductivity, mixture-averaged D_km, mole fractions), `Flow::transportGradients` over the four-neighbour least-squares stencil (the stencil and its inverse matrices computed on the host with `prepareTransport`'s arithmetic, `neighbours()` copied into gpu/device_flow.cpp), `transportFluxes`' laminar face fluxes (stress, conduction, species diffusion with the correction flux and its enthalpy flux; the isothermal walls; the zero-gradient outlet; no flux at the supply rings), the cell sums with the hoop stress, and the diffusive bound in the stable step.
+
+**The comparison and the bound**: as G1 (D(n), the time difference, n = 1, 10, 100, 100 free steps, both builds). Besides G1's sources, `log` now enters every cell's properties (CUDA's within 1 ulp, glibc's correctly rounded in nearly all cases): a 1-ulp change in a property moves a diffusive flux by about 1e-16 relative, again additive over the steps. **PASS if D(n) ≤ 1e-13 × n and the time difference ≤ 1e-13 × n at n = 1, 10 and 100**, for both builds.
+
 ## Check G1: the result (measured, 29 November, about 21:56 CST)
 
 **PASS** on both meshes and both builds (gpu_port/g1_2026-11-29.txt). D(n) is the largest field-scaled difference; "identical" the fraction of cells whose 14 conserved values are bitwise the CPU's.
