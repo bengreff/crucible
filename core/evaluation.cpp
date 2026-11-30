@@ -226,7 +226,8 @@ Result evaluate(const Totals& start,const std::vector<Record>& window,const Setu
         ledger::Contribution c;
         q.settling.se=std::nan("");
         if(settling(series,central,setup.judge,c,&q.settling)) q.band.contributions.push_back(c);
-        else q.slots.insert(q.slots.begin(),{ledger::Source::Settling,"batch means (not judged: the window is too short for its batches)"});
+        else q.slots.insert(q.slots.begin(),std::make_pair(ledger::Source::Settling,
+                                                           std::string("batch means (not judged: the window is too short for its batches)")));
         out.quantities.push_back(std::move(q));
     };
     const double g0=ledger::kStandardGravity;
