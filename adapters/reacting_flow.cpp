@@ -34,7 +34,7 @@ struct ReactingFlow::Worker {
   long partial = 0;
   // The chemistry skip's tallies of one reaction call.
   long skipped = 0, integrated = 0, cold = 0;
-  long routeInert = 0, routePairCap = 0;
+  long routeInert = 0, routePairCap = 0, routePairOutside = 0;
   std::array<long, 2> routePair{}, routePairSubsteps{};
   double routePairSeconds = 0;
   std::array<ReactingFlow::Fallback, kFallbackReasons> fallback{};
@@ -302,7 +302,7 @@ void ReactingFlow::react(double dt) {
     w->frozenWeight.fill(0);
     w->fallback.fill(Fallback{});
     w->hOnly.fill(0);
-    w->routeInert = w->routePairCap = 0;
+    w->routeInert = w->routePairCap = w->routePairOutside = 0;
     w->routePair.fill(0), w->routePairSubsteps.fill(0);
     w->routePairSeconds = 0;
     std::fill(w->frozenNode.begin(), w->frozenNode.end(), 0);
@@ -397,7 +397,7 @@ void ReactingFlow::react(double dt) {
           const auto res = pair_[p]->advance(eCell, rho, flow_.temperature(q), y.data(), dt);
           worker.routePairSeconds += std::chrono::duration<double>(std::chrono::steady_clock::now() - clock2).count();
           if (!res.ok) {
-            ++worker.routePairCap;
+            ++worker.routePairCap, worker.routePairOutside += res.outside;
             break;
           }
           ++worker.routePair[p];
@@ -478,7 +478,7 @@ void ReactingFlow::react(double dt) {
     stats_.coldCells += w->cold;
     stats_.integratedCells += w->integrated;
     stats_.routeInert += w->routeInert;
-    stats_.routePairCap += w->routePairCap;
+    stats_.routePairCap += w->routePairCap, stats_.routePairOutside += w->routePairOutside;
     for (std::size_t p = 0; p < 2; ++p) stats_.routePair[p] += w->routePair[p], stats_.routePairSubsteps[p] += w->routePairSubsteps[p];
     stats_.routePairSeconds += w->routePairSeconds;
     for (std::size_t r = 0; r < kFallbackReasons; ++r) stats_.fallback[r].add(w->fallback[r]);
@@ -527,9 +527,9 @@ std::string ReactingFlow::fallbackReport(int level, const char* indent) const {
   if (routes_) {
     std::snprintf(line, sizeof line,
                   "%s  routes (TABLE_ALL.md): inert %ld; pair H2/H %ld (%ld sub-steps), O2/O %ld (%ld sub-steps), %.3f thread-s; "
-                  "pair sent to CVODES %ld\n",
+                  "pair sent to CVODES %ld (%ld by the domain)\n",
                   indent, st.routeInert, st.routePair[0], st.routePairSubsteps[0], st.routePair[1], st.routePairSubsteps[1],
-                  st.routePairSeconds, st.routePairCap);
+                  st.routePairSeconds, st.routePairCap, st.routePairOutside);
     out += line;
   }
   for (std::size_t r = 0; r < kFallbackReasons; ++r) {

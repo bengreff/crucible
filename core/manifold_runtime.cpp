@@ -477,14 +477,16 @@ PairRuntime::Result PairRuntime::advance(double e, double rho, double t, double*
   };
   // The exact solution over h with G and K_c frozen: x^2 + beta x - q = 0 at equilibrium, beta = 1/(2 K_c),
   // q = A/(2 K_c); delta = x - x_eq obeys d delta/dt = -2 G delta (delta + d), d the roots' distance.
+  double s = 0;  // the last solve's relaxation exponent 2 G d h
   auto solve = [&](double x0, double g, double lnK, double h) {
     const double inv = std::exp(-lnK);
     const double beta = 0.5 * inv, q = 0.5 * atoms * inv;
     const double d = std::sqrt(beta * beta + 4 * q);
+    s = 0;
     if (!(d > 0)) return x0;
     const double xeq = 2 * q / (beta + d);
     const double d0 = x0 - xeq;
-    const double s = 2 * g * d * h;
+    s = 2 * g * d * h;
     const double delta = d0 == 0 ? 0.0 : d * d0 * std::exp(-s) / (d + d0 * -std::expm1(-s));
     return std::clamp(xeq + delta, 0.0, atoms);
   };
@@ -514,12 +516,16 @@ PairRuntime::Result PairRuntime::advance(double e, double rho, double t, double*
     place(xp);
     const double tp = temperatureOf(temp);
     // The sub-step's size against its limits: T by kSubstepT of T, X by 1% of A.
-    const double ratio = std::max(std::fabs(tp - temp) / (kSubstepT * temp), std::fabs(xp - x) / (0.01 * atoms));
+    const double ratio = std::max(std::fabs(tp - temp) / (substepT_ * temp), std::fabs(xp - x) / (0.01 * atoms));
     if (!(ratio <= 1)) {
       h *= std::isfinite(ratio) ? std::max(0.1, 0.9 / ratio) : 0.25;
       continue;
     }
-    const double tm = 0.5 * (temp + tp), xm = 0.5 * (x + xp);
+    // The corrector's coefficients at theta of the way from the start to the prediction: for a relaxation at rate
+    // s/h toward a target that moves linearly, the exact end value is the target at theta = 1/(1 - e^-s) - 1/s, which
+    // is 1/2 at s -> 0 (the midpoint) and tends to 1 when stiff, where the end state is the equilibrium at the end T.
+    const double theta = s < 1e-4 ? 0.5 + s / 12 : 1 / -std::expm1(-s) - 1 / s;
+    const double tm = temp + theta * (tp - temp), xm = x + theta * (xp - x);
     if (!(tm >= tLo_ && tm <= tHi_)) return fail();
     x = solve(x, rate(tm, xm), lnKc(tm), h);
     place(x);
@@ -527,6 +533,11 @@ PairRuntime::Result PairRuntime::advance(double e, double rho, double t, double*
     if (!(temp >= tLo_ && temp <= tHi_)) return fail();
     remaining -= h;
     h *= ratio > 0 ? std::min(2.0, 0.9 / ratio) : 2.0;
+  }
+  // Route P's domain (TABLE_ALL.md, "Route P's domain"): a step that moves T by more than kDomainDeltaT is refused.
+  if (!(std::fabs(temp - t) <= kDomainDeltaT)) {
+    r.outside = true;
+    return fail();
   }
   r.ok = true;
   r.t = temp;

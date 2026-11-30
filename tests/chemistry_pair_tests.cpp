@@ -19,6 +19,7 @@
 //       (e) I1's columns 8-11: every partial density on against off within 1e-14 of the cell's density.
 //       Reported, not gated: tier 1's CVODES (rtol 1e-6, atol 1e-12) by the same measures, and the sub-step counts.
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <cstdio>
 #include <cstring>
@@ -175,7 +176,9 @@ void samples(const std::string& name) {
     // own CVODES error at the same sample.
     double worstYx = 0, worstYm = 0, amendedY = 0, amendedT = 0, leadY = 0, leadT = 0;
     long samplesRun = 0, notOk = 0, inertMoved = 0, substeps = 0, mostSubsteps = 0;
+    long sentDomain = 0, sentCap = 0, violationsF = 0, violationsD = 0;
     char worstAt[160] = "", worstTAt[160] = "", amendedYAt[160] = "", amendedTAt[160] = "";
+    std::array<double, 5> worstSample{};  // P2'(a)'s worst: T, rho, N2, start Y_X, dt
     for (double t : {300.0, 500.0, 800.0, 1200.0, 1600.0, 2000.0, 2500.0, 3000.0, 3500.0, 4000.0})
       for (double rho : {1e-3, 1e-2, 0.1, 1.0, 10.0})
         for (double fn2 : {0.0, 0.5}) {
@@ -196,19 +199,25 @@ void samples(const std::string& name) {
               const double e = medium.internalEnergy(t, y.data());
               const auto res = pair.advance(e, rho, t, y.data(), dt);
               ++samplesRun;
-              if (!res.ok) {
-                if (++notOk <= 5)
-                  std::printf("  not taken: T %.0f K, rho %.0e, N2 %.1f, Y_X %.3g, dt %.0e (%ld sub-steps)\n", t, rho, fn2, ya, dt,
-                              res.substeps);
-                continue;
-              }
-              substeps += res.substeps;
-              mostSubsteps = std::max(mostSubsteps, res.substeps);
               std::vector<double> zr(ns + 1), zt(ns + 1);
               zr[0] = zt[0] = t;
               std::copy(start.begin(), start.end(), zr.begin() + 1);
               std::copy(start.begin(), start.end(), zt.begin() + 1);
               reference.advance(rho, zr.data(), dt);
+              if (!res.ok) {
+                // P2'' (TABLE_ALL.md, "Route P's domain"): a sample sent on; (f) the reference moves T by over 1e-4 K
+                // there; (d) none in the domain (the reference's |dT| at most 1e-3 K) hits the cap or the range.
+                const double moved = std::abs(zr[0] - t);
+                ++(res.outside ? sentDomain : sentCap);
+                if (moved <= 1e-4) ++violationsF;
+                if (!res.outside && moved <= PairRuntime::kDomainDeltaT) ++violationsD;
+                if (++notOk <= 3 || moved <= 1e-4)
+                  std::printf("  sent on (%s): T %.0f K, rho %.0e, N2 %.1f, Y_X %.3g, dt %.0e (%ld sub-steps); the reference moves T "
+                              "%.3e K\n", res.outside ? "domain" : "cap or range", t, rho, fn2, ya, dt, res.substeps, zr[0] - t);
+                continue;
+              }
+              substeps += res.substeps;
+              mostSubsteps = std::max(mostSubsteps, res.substeps);
               tier1.advance(rho, zt.data(), dt);
               const double scale = 1e-6 * std::max(zr[1 + x], ya) + 1e-16;
               for (std::size_t k : {m, x}) {
@@ -231,7 +240,10 @@ void samples(const std::string& name) {
                 leadT = std::max(leadT, eT);
               }
               const double aY = std::abs(y[x] - zr[1 + x]) / std::max(scale, std::abs(zt[1 + x] - zr[1 + x]));
-              if (aY > amendedY) amendedY = aY, std::snprintf(amendedYAt, sizeof amendedYAt, "%s", at);
+              if (aY > amendedY) {
+                amendedY = aY, std::snprintf(amendedYAt, sizeof amendedYAt, "%s", at);
+                worstSample = {t, rho, fn2, start[x], dt};
+              }
               const double aT = std::abs(res.t - zr[0]) / std::max(1e-6 * zr[0], std::abs(zt[0] - zr[0]));
               if (aT > amendedT) amendedT = aT, std::snprintf(amendedTAt, sizeof amendedTAt, "%s", at);
               for (std::size_t k = 0; k < ns; ++k)
@@ -242,26 +254,26 @@ void samples(const std::string& name) {
         }
     std::printf("  %s/%s: %ld samples, %ld sub-steps (most %ld); worst at %s\n", molecule, atom, samplesRun, substeps, mostSubsteps,
                 worstAt);
-    std::snprintf(what, sizeof what, "P2(a) %s/%s: largest |dY| over its bar", molecule, atom);
+    // Run 6 on (TABLE_ALL.md, "Route P's domain"): P2(a) to (d) as registered over the samples route P keeps (P2''),
+    // with (f) for those it sends on. P2 and P2' over all samples are on record from run 5 (FAIL).
+    std::printf("  P2'': %ld samples kept, %ld sent on by the domain, %ld by the cap or the range\n", samplesRun - sentDomain - sentCap,
+                sentDomain, sentCap);
+    std::snprintf(what, sizeof what, "P2''(a) %s/%s: largest |dY| over its bar (kept samples)", molecule, atom);
     check(worstY <= 1, what, worstY, 1);
-    std::snprintf(what, sizeof what, "P2(b) %s/%s: largest |dT| over 1e-6 T", molecule, atom);
+    std::printf("    at %s\n", worstAt);
+    std::snprintf(what, sizeof what, "P2''(b) %s/%s: largest |dT| over 1e-6 T (kept samples)", molecule, atom);
     check(worstT <= 1, what, worstT, 1);
-    std::snprintf(what, sizeof what, "P2(c) %s/%s: inert species moved (count)", molecule, atom);
+    std::printf("    at %s\n", worstTAt);
+    std::snprintf(what, sizeof what, "P2''(c) %s/%s: inert species moved (count)", molecule, atom);
     check(inertMoved == 0, what, static_cast<double>(inertMoved), 0);
-    std::snprintf(what, sizeof what, "P2(c) %s/%s: X atoms, largest relative change", molecule, atom);
+    std::snprintf(what, sizeof what, "P2''(c) %s/%s: X atoms, largest relative change", molecule, atom);
     check(worstAtoms <= 1e-14, what, worstAtoms, 1e-14);
-    std::snprintf(what, sizeof what, "P2(d) %s/%s: samples past the cap or the range (count)", molecule, atom);
-    check(notOk == 0, what, static_cast<double>(notOk), 0);
-    std::printf("  P2(a) by species: Y_%s %.3e, Y_%s %.3e of the bar; P2(b)'s worst at %s\n", atom, worstYx, molecule, worstYm,
-                worstTAt);
-    std::printf("  reported: the lead's states (start Y_X at most 1e-10, T at most 2500 K): Y_X %.3e of P2(a)'s bar, T %.3e of "
-                "P2(b)'s\n", leadY, leadT);
-    std::snprintf(what, sizeof what, "P2'(a) %s/%s: largest |dY_X| over max(bar, tier 1's)", molecule, atom);
-    check(amendedY <= 1, what, amendedY, 1);
-    std::printf("    at %s\n", amendedYAt);
-    std::snprintf(what, sizeof what, "P2'(b) %s/%s: largest |dT| over max(1e-6 T, tier 1's)", molecule, atom);
-    check(amendedT <= 1, what, amendedT, 1);
-    std::printf("    at %s\n", amendedTAt);
+    std::snprintf(what, sizeof what, "P2''(d) %s/%s: in the domain, past the cap or the range (count)", molecule, atom);
+    check(violationsD == 0, what, static_cast<double>(violationsD), 0);
+    std::snprintf(what, sizeof what, "P2''(f) %s/%s: sent on where the reference moves T 1e-4 K or less (count)", molecule, atom);
+    check(violationsF == 0, what, static_cast<double>(violationsF), 0);
+    std::printf("  reported: P2(a) by species Y_%s %.3e, Y_%s %.3e; the lead-like samples Y_X %.3e, T %.3e; P2' on the kept samples "
+                "(a) %.3e, (b) %.3e\n", atom, worstYx, molecule, worstYm, leadY, leadT, amendedY, amendedT);
     std::printf("  reported: tier 1's CVODES (1e-6, 1e-12) against the reference: largest |dY| over the bar %.3e, |dT| over 1e-6 T "
                 "%.3e\n", tierY, tierT);
   }

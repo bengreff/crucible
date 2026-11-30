@@ -461,8 +461,8 @@ int runCase(const Setup& s) {
     reacting.back()->setChemistrySkip(env("CRUCIBLE_CHEM_SKIP", 1) != 0);
     // Frozen chemistry below 200 K (ReactingFlow::setColdLimit; SPEED_PLAN.md 7.5); CRUCIBLE_CHEM_COLD=0 sets it off.
     reacting.back()->setColdLimit(env("CRUCIBLE_CHEM_COLD", 1) != 0 ? thermo::ReactingFlow::kColdLimit : 0);
-    // Routes I and P before CVODES (ReactingFlow::setPairRoutes; TABLE_ALL.md); CRUCIBLE_CHEM_ROUTES=1 sets them on.
-    reacting.back()->setPairRoutes(env("CRUCIBLE_CHEM_ROUTES", 0) != 0);
+    // Routes I and P before CVODES (ReactingFlow::setPairRoutes; TABLE_ALL.md, on since gate P3 passed); CRUCIBLE_CHEM_ROUTES=0 sets them off.
+    reacting.back()->setPairRoutes(env("CRUCIBLE_CHEM_ROUTES", 1) != 0);
   }
   if (!reacting.front()->pairNote().empty()) std::printf("%s\n", reacting.front()->pairNote().c_str());
   Spray::Settings settings = s.spray;

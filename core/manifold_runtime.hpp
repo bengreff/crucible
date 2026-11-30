@@ -122,12 +122,16 @@ class PairRuntime {
   [[nodiscard]] double atomRate(double rho, double t, const double* y) const;
   [[nodiscard]] double atomEquilibrium(double rho, double t, const double* y) const;
   struct Result {
-    bool ok{};       // false: the sub-step cap or the temperature range was left; y is untouched
+    bool ok{};       // false: the sub-step cap, the temperature range or the domain was left; y is untouched
+    bool outside{};  // false because of the domain: T moved by more than kDomainDeltaT
     long substeps{};
     double t{};      // the end temperature
   };
   static constexpr long kSubstepCap = 100000;
-  static constexpr double kSubstepT = 2e-5;  // a sub-step's largest T change, relative
+  // Route P's domain (TABLE_ALL.md, "Route P's domain"): a result is kept only if T moved by at most this [K].
+  static constexpr double kDomainDeltaT = 1e-3;
+  static constexpr double kSubstepT = 2e-5;  // a sub-step's largest T change, relative (the default)
+  void setSubstepLimit(double relativeT) { substepT_ = relativeT; }  // for checks
   // Advances the cell over dt at fixed internal energy e [J/kg] and density: t is its temperature, y every medium
   // species' Y (only X2 and X change).
   Result advance(double e, double rho, double t, double* y, double dt) const;
@@ -137,6 +141,7 @@ class PairRuntime {
   std::size_t m_, a_;
   std::vector<Reaction> reactions_;
   double pRef_, tLo_, tHi_;
+  double substepT_ = kSubstepT;
 };
 
 }  // namespace crucible

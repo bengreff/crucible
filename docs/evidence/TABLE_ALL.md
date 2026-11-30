@@ -223,3 +223,40 @@ b0: as a0 (base mesh, lead 0 to 1 ms), with `CRUCIBLE_CHEM_ROUTES=1`, at 2 threa
   - (f) the samples sent on: in each, the reference's own |T_end − T_start| must exceed 1e-4 K, so the rule refuses only states whose chemistry moves the gas.
   - (g) P3 rerun on the final binary: CVODES updates in the lead 0 on the base mesh and at 1 level, and the series within 1e-5 of a0 and a1.
 - P2 and P2' stay on record as FAIL over all samples.
+
+### Run 6: P2'' (route P's domain; 22:22 CST, RAM disk)
+
+| Gate | h2o2.yaml H2/H, O2/O | h2o2_highT H2/H, O2/O | Verdict |
+|---|---|---|---|
+| I1, P1, P2(e) | as before | as before | pass |
+| Samples kept / sent on by the domain / by the cap or range | 597 / 1,135 / 68; 825 / 951 / 24 | 597 / 1,097 / 106; 829 / 948 / 23 | |
+| P2''(a), X | 0.056 and 0.089 of the bar | 0.056 and 0.084 | |
+| P2''(a), X2 | **4.4** and **3.3** times the bar | **5.3** and **3.3** | **FAIL as worded** |
+| P2''(b) | 2.5e-6 and 1.9e-6 of the bar | 2.5e-6 and 1.9e-6 | pass |
+| P2''(c) | atoms to 4.4e-16; no inert species moved | the same | pass |
+| P2''(d), in the domain past the cap or range | 0 | 0 | pass |
+| P2''(f), sent on where the reference moves T 1e-4 K or less | 0 | 0 | pass |
+| Reported: P2' on the kept samples, (a) and (b) | 1.5e-3 and 2.5e-6; 0.089 and 1.9e-6 | 1.5e-3 and 2.5e-6; 0.084 and 1.9e-6 | |
+| Reported: the lead-like kept samples, Y_X and T | 0.056 and 2.8e-9 of the bars; 0.089 and 3.3e-8 | 0.056 and 1.5e-9; 0.084 and 3.2e-8 | |
+
+**P2''(a) fails on X2 alone, at double precision's resolution.**
+- The worst X2 samples (Y_H2 at 1,200 K, start Y_H 0; Y_O2 at 1,200 K, start Y_O 1e-15) have Y_X near 1e-12 or below, so the bar there is its floor, about 1e-16.
+- Their errors are 3.3 to 5.3e-16 absolute in a Y_X2 near 1, which is 1.5 to 2.4 units in the last place of 1.0 (2.2e-16). Route P conserves the X atoms exactly (P2''(c)), and X itself is within 0.09 of its bar.
+- So the bar's 1e-16 floor sits below what a double resolves in Y_X2 ≈ 1. That is the same miss of wording as run 1's (the X2 bar below the reference's resolution), and the fail stays on record.
+
+**What route P is, then (measured):**
+- Inside its domain (T moved by at most 1e-3 K), it matches CVODES at rtol 1e-10 in X to within 0.09 of P2's bar and in T to within 2.5e-6 of it. X2 matches to the last two or three bits.
+- Outside its domain, the cells go to CVODES. Every sample it sent on had chemistry that moves T by more than 1e-4 K (P2''(f)).
+
+### P3(g): the lead rerun on the final binary (md5 a43d7817; RAM disk)
+
+**b0f** (base mesh, 0 to 1 ms, 2 threads):
+- **0 CVODES updates.** Route I took 242,305 and route P 527,973. No cell was sent on, by the cap, the range or the domain.
+- The series is within 6.6e-12 of a0 (bar 1e-5), and budgets (a) and (c) are 1.55e-14. **Pass.**
+
+**b1f** (1 level, 0 to 1 ms, 2 threads):
+- **0 CVODES updates at both levels.** Level 0: route I 649,161, route P 595,439. Level 1: route I 764,164, route P 2,843,444. None was sent on.
+- Against a1, the series' largest difference is 7.7e-13 (outlet flow) and the rest are 2.3e-15 to 1.4e-13 (bar 1e-5). Budgets are 4.1e-15. **Pass.**
+- The update totals equal a1's exactly at both levels: 8,313,008 and 32,821,424.
+
+**P3, the verdict:** (a), (b) and (c) pass on both meshes on the final binary, and on the first binary before it (b0, b1). (d) is a script, unlaunched. Tier 1 now has the routes on by default (`CRUCIBLE_CHEM_ROUTES`, default 1; 0 turns them off), as section 2 stated it would once P3 passed.

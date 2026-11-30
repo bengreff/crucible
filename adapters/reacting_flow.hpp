@@ -94,7 +94,7 @@ class ReactingFlow {
     // setPairRoutes (TABLE_ALL.md): updates taken by route I, by route P for H2/H and O2/O with their sub-steps and
     // thread time [s], and route P's cells sent on to CVODES (its sub-step cap or temperature range). Not
     // checkpointed: counted since this process started.
-    long routeInert = 0, routePairCap = 0;
+    long routeInert = 0, routePairCap = 0, routePairOutside = 0;
     std::array<long, 2> routePair{}, routePairSubsteps{};
     double routePairSeconds = 0;
   };
