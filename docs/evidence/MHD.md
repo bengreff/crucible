@@ -285,3 +285,19 @@ The induced b_theta falls toward zero with refinement, first order in its larges
 - **K-regression.** With `emf` = Upwind: A and A2 bit for bit (no field at all: every EMF is zero either way), F and G unchanged to their bars (u = 0: every EMF zero), C's divergence at most 1e-13, E's budgets at most 1e-12, I2's numbers reported. The default switches to Upwind only if K passes and the regression holds.
 
 Check I's redesign (the lead's item 2) is already I2 (section 16): registered and run at 23:01, the old I kept on record as mis-designed.
+
+**K's result** (backhouse, 23:06 CST, one thread; measured). L1 error of psi1 over its norm, and the induced magnetic energy at t = 1 over its initial value:
+
+| nr | Mean: L1, energy | Upwind: L1, energy |
+|---|---|---|
+| 16 | 1.11, 0.396 | 0.805, 0.259 |
+| 32 | 0.427, 0.557 | 0.481, 0.398 |
+| 64 | 0.148, 0.781 | 0.225, 0.638 |
+
+| Check (Upwind) | Measured | Bar | Verdict |
+|---|---|---|---|
+| K L1 order 32 to 64 | 1.09 (Mean: 1.53, reported) | 1.4 | FAIL |
+| K energy kept at nr 64, abs(ratio - 1) | 0.36 (Mean: 0.22, reported) | 0.05 | FAIL |
+| K largest divergence | 4.8e-17 | 1e-13 | PASS |
+
+What it says: on this ring, carried along the axis, the upwinded EMF is more dissipative than the plain mean and less accurate (its L1 error is larger at 32 and 64 and falls at order 1.09 against the mean's 1.53). Both lose much of the ring's magnetic energy (the ring's 1/e radius 0.1 spans 6.4 cells at nr = 64, and its field, the derivative of the Gaussian, is narrower), so the 5% bar was optimistic for either; the mean's loss is the minmod reconstruction's at this resolution (inferred, not separated). The implementation was checked by hand to reduce to the one-dimensional face EMF for grid-aligned flow in each direction (derived), but it was not checked against Gardiner and Stone's own field-loop numbers, which use oblique advection on a Cartesian grid. As registered, the default stays the plain mean, and the upwinded EMF stays an option that did not earn adoption. The order and smoothness failures of B, D and D2(b) are not the EMF's (section 17, first paragraph) and are unchanged.
