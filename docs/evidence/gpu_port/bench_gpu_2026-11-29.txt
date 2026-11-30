@@ -1,0 +1,98 @@
+uptime:  21:57:11 up  3:55,  1 user,  load average: 34.20, 35.16, 25.44
+nvidia-smi 21:57:11: 50 %, 2220 MiB
+gpu 128x32 (4096 cells) on NVIDIA GeForce RTX 4070 Ti SUPER, sm_89, 66 SMs, 16375 MiB, device memory 4.4 MiB (1118 B per cell)
+gpu 128x32 rep 0: 1000 steps, mean dt 2.6587e-08 s, wall/step 2.5049e-03 s, cell updates/s 1.6352e+06
+gpu 128x32 rep 1: 1000 steps, mean dt 2.6953e-08 s, wall/step 2.7833e-03 s, cell updates/s 1.4716e+06
+gpu 128x32 rep 2: 1000 steps, mean dt 2.7364e-08 s, wall/step 2.7735e-03 s, cell updates/s 1.4769e+06
+device rejected 0
+exit 0
+nvidia-smi 21:57:20: 12 %, 2220 MiB
+nvidia-smi 21:57:21: 12 %, 2220 MiB
+gpu 256x64 (16384 cells) on NVIDIA GeForce RTX 4070 Ti SUPER, sm_89, 66 SMs, 16375 MiB, device memory 17.4 MiB (1115 B per cell)
+gpu 256x64 rep 0: 1000 steps, mean dt 1.3188e-08 s, wall/step 2.9730e-03 s, cell updates/s 5.5110e+06
+gpu 256x64 rep 1: 1000 steps, mean dt 1.3374e-08 s, wall/step 2.7632e-03 s, cell updates/s 5.9293e+06
+gpu 256x64 rep 2: 1000 steps, mean dt 1.3391e-08 s, wall/step 2.6715e-03 s, cell updates/s 6.1328e+06
+device rejected 0
+exit 0
+nvidia-smi 21:57:30: 12 %, 2220 MiB
+nvidia-smi 21:57:31: 12 %, 2220 MiB
+gpu 512x128 (65536 cells) on NVIDIA GeForce RTX 4070 Ti SUPER, sm_89, 66 SMs, 16375 MiB, device memory 69.6 MiB (1113 B per cell)
+gpu 512x128 rep 0: 500 steps, mean dt 6.4379e-09 s, wall/step 4.8528e-03 s, cell updates/s 1.3505e+07
+gpu 512x128 rep 1: 500 steps, mean dt 6.5402e-09 s, wall/step 5.0796e-03 s, cell updates/s 1.2902e+07
+gpu 512x128 rep 2: 500 steps, mean dt 6.6956e-09 s, wall/step 4.9274e-03 s, cell updates/s 1.3300e+07
+device rejected 0
+exit 0
+nvidia-smi 21:57:40: 12 %, 2220 MiB
+nvidia-smi 21:57:40: 11 %, 2220 MiB
+gpu 1024x256 (262144 cells) on NVIDIA GeForce RTX 4070 Ti SUPER, sm_89, 66 SMs, 16375 MiB, device memory 278.2 MiB (1113 B per cell)
+gpu 1024x256 rep 0: 200 steps, mean dt 3.3771e-09 s, wall/step 1.1873e-02 s, cell updates/s 2.2078e+07
+gpu 1024x256 rep 1: 200 steps, mean dt 3.2382e-09 s, wall/step 1.1459e-02 s, cell updates/s 2.2877e+07
+gpu 1024x256 rep 2: 200 steps, mean dt 3.1692e-09 s, wall/step 1.1657e-02 s, cell updates/s 2.2488e+07
+device rejected 0
+exit 0
+nvidia-smi 21:57:49: 12 %, 2220 MiB
+nvidia-smi 21:57:50: 12 %, 2220 MiB
+gpu 2048x512 (1048576 cells) on NVIDIA GeForce RTX 4070 Ti SUPER, sm_89, 66 SMs, 16375 MiB, device memory 1112.4 MiB (1112 B per cell)
+gpu 2048x512 rep 0: 100 steps, mean dt 1.7244e-09 s, wall/step 3.7383e-02 s, cell updates/s 2.8050e+07
+gpu 2048x512 rep 1: 100 steps, mean dt 1.6997e-09 s, wall/step 3.6324e-02 s, cell updates/s 2.8867e+07
+gpu 2048x512 rep 2: 100 steps, mean dt 1.6760e-09 s, wall/step 3.6173e-02 s, cell updates/s 2.8988e+07
+device rejected 0
+exit 0
+nvidia-smi 21:58:03: 12 %, 2220 MiB
+nvidia-smi 21:58:03: 12 %, 2220 MiB
+gpu 2880x720 (2073600 cells) on NVIDIA GeForce RTX 4070 Ti SUPER, sm_89, 66 SMs, 16375 MiB, device memory 2199.5 MiB (1112 B per cell)
+gpu 2880x720 rep 0: 50 steps, mean dt 1.2320e-09 s, wall/step 6.9839e-02 s, cell updates/s 2.9691e+07
+gpu 2880x720 rep 1: 50 steps, mean dt 1.2259e-09 s, wall/step 7.0090e-02 s, cell updates/s 2.9585e+07
+gpu 2880x720 rep 2: 50 steps, mean dt 1.2196e-09 s, wall/step 6.9572e-02 s, cell updates/s 2.9805e+07
+device rejected 0
+exit 0
+nvidia-smi 21:58:17: 12 %, 2220 MiB
+nvidia-smi 21:58:18: 12 %, 2220 MiB
+gpu 128x32 (4096 cells) on NVIDIA GeForce RTX 4070 Ti SUPER, sm_89, 66 SMs, 16375 MiB, device memory 4.4 MiB (1118 B per cell)
+gpu 128x32 rep 0: 1000 steps, mean dt 2.6587e-08 s, wall/step 3.0811e-03 s, cell updates/s 1.3294e+06
+gpu 128x32 rep 1: 1000 steps, mean dt 2.6953e-08 s, wall/step 3.1945e-03 s, cell updates/s 1.2822e+06
+gpu 128x32 rep 2: 1000 steps, mean dt 2.7364e-08 s, wall/step 3.0515e-03 s, cell updates/s 1.3423e+06
+device rejected 0
+exit 0
+nvidia-smi 21:58:28: 20 %, 2220 MiB
+nvidia-smi 21:58:29: 12 %, 2220 MiB
+gpu 256x64 (16384 cells) on NVIDIA GeForce RTX 4070 Ti SUPER, sm_89, 66 SMs, 16375 MiB, device memory 17.4 MiB (1115 B per cell)
+gpu 256x64 rep 0: 1000 steps, mean dt 1.3188e-08 s, wall/step 3.4344e-03 s, cell updates/s 4.7705e+06
+gpu 256x64 rep 1: 1000 steps, mean dt 1.3374e-08 s, wall/step 3.2345e-03 s, cell updates/s 5.0655e+06
+gpu 256x64 rep 2: 1000 steps, mean dt 1.3391e-08 s, wall/step 3.2896e-03 s, cell updates/s 4.9806e+06
+device rejected 0
+exit 0
+nvidia-smi 21:58:40: 11 %, 2220 MiB
+nvidia-smi 21:58:40: 12 %, 2220 MiB
+gpu 512x128 (65536 cells) on NVIDIA GeForce RTX 4070 Ti SUPER, sm_89, 66 SMs, 16375 MiB, device memory 69.6 MiB (1113 B per cell)
+gpu 512x128 rep 0: 500 steps, mean dt 6.4379e-09 s, wall/step 6.0385e-03 s, cell updates/s 1.0853e+07
+gpu 512x128 rep 1: 500 steps, mean dt 6.5402e-09 s, wall/step 5.8899e-03 s, cell updates/s 1.1127e+07
+gpu 512x128 rep 2: 500 steps, mean dt 6.6956e-09 s, wall/step 5.7648e-03 s, cell updates/s 1.1368e+07
+device rejected 0
+exit 0
+nvidia-smi 21:58:51: 12 %, 2220 MiB
+nvidia-smi 21:58:51: 12 %, 2220 MiB
+gpu 1024x256 (262144 cells) on NVIDIA GeForce RTX 4070 Ti SUPER, sm_89, 66 SMs, 16375 MiB, device memory 278.2 MiB (1113 B per cell)
+gpu 1024x256 rep 0: 200 steps, mean dt 3.3771e-09 s, wall/step 1.4569e-02 s, cell updates/s 1.7994e+07
+gpu 1024x256 rep 1: 200 steps, mean dt 3.2382e-09 s, wall/step 1.4613e-02 s, cell updates/s 1.7939e+07
+gpu 1024x256 rep 2: 200 steps, mean dt 3.1692e-09 s, wall/step 1.5101e-02 s, cell updates/s 1.7360e+07
+device rejected 0
+exit 0
+nvidia-smi 21:59:02: 11 %, 2220 MiB
+nvidia-smi 21:59:02: 11 %, 2220 MiB
+gpu 2048x512 (1048576 cells) on NVIDIA GeForce RTX 4070 Ti SUPER, sm_89, 66 SMs, 16375 MiB, device memory 1112.4 MiB (1112 B per cell)
+gpu 2048x512 rep 0: 100 steps, mean dt 1.7244e-09 s, wall/step 4.6277e-02 s, cell updates/s 2.2659e+07
+gpu 2048x512 rep 1: 100 steps, mean dt 1.6997e-09 s, wall/step 4.6734e-02 s, cell updates/s 2.2437e+07
+gpu 2048x512 rep 2: 100 steps, mean dt 1.6760e-09 s, wall/step 4.7067e-02 s, cell updates/s 2.2278e+07
+device rejected 0
+exit 0
+nvidia-smi 21:59:19: 12 %, 2220 MiB
+nvidia-smi 21:59:20: 12 %, 2220 MiB
+gpu 2880x720 (2073600 cells) on NVIDIA GeForce RTX 4070 Ti SUPER, sm_89, 66 SMs, 16375 MiB, device memory 2199.5 MiB (1112 B per cell)
+gpu 2880x720 rep 0: 50 steps, mean dt 1.2320e-09 s, wall/step 8.8177e-02 s, cell updates/s 2.3516e+07
+gpu 2880x720 rep 1: 50 steps, mean dt 1.2259e-09 s, wall/step 8.8026e-02 s, cell updates/s 2.3557e+07
+gpu 2880x720 rep 2: 50 steps, mean dt 1.2196e-09 s, wall/step 8.8576e-02 s, cell updates/s 2.3410e+07
+device rejected 0
+exit 0
+nvidia-smi 21:59:36: 12 %, 2220 MiB
+uptime:  21:59:37 up  3:58,  1 user,  load average: 39.12, 37.27, 27.68

@@ -1,0 +1,13 @@
+uptime:  21:59:37 up  3:58,  1 user,  load average: 39.12, 37.27, 27.68
+cpu 256x64 (16384 cells) threads 1: 50 steps, mean dt 1.3529e-08 s, wall/step 3.9176e-02 s, cell updates/s 4.1822e+05
+exit 0 uptime:  21:59:39 up  3:58,  1 user,  load average: 39.19, 37.31, 27.75
+cpu 256x64 (16384 cells) threads 4: 50 steps, mean dt 1.3529e-08 s, wall/step 2.4230e-02 s, cell updates/s 6.7618e+05
+exit 0 uptime:  21:59:40 up  3:58,  1 user,  load average: 39.19, 37.31, 27.75
+cpu 512x128 (65536 cells) threads 1: 20 steps, mean dt 6.9080e-09 s, wall/step 1.5430e-01 s, cell updates/s 4.2474e+05
+exit 0 uptime:  21:59:44 up  3:58,  1 user,  load average: 39.18, 37.34, 27.81
+cpu 512x128 (65536 cells) threads 4: 20 steps, mean dt 6.9080e-09 s, wall/step 6.5243e-02 s, cell updates/s 1.0045e+06
+exit 0 uptime:  21:59:45 up  3:58,  1 user,  load average: 39.18, 37.34, 27.81
+cpu 1024x256 (262144 cells) threads 1: 6 steps, mean dt 3.4711e-09 s, wall/step 5.8205e-01 s, cell updates/s 4.5038e+05
+exit 0 uptime:  21:59:50 up  3:58,  1 user,  load average: 38.76, 37.28, 27.84
+cpu 1024x256 (262144 cells) threads 4: 6 steps, mean dt 3.4711e-09 s, wall/step 2.1947e-01 s, cell updates/s 1.1944e+06
+exit 0 uptime:  21:59:52 up  3:58,  1 user,  load average: 38.76, 37.28, 27.84
