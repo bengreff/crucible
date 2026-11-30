@@ -13,8 +13,11 @@ Brief: SPEED_PLAN.md section 5, item 6: samples from BDF2's interpolant, k and o
 
 - b10 (base, cap 10 us, to 10 ms): runner pid 32328, done-file `runs/b10/done`.
 - b40 (base, cap 40 us, to 10 ms): runner pid 32330, done-file `runs/b40/done`.
-- lane1.sh, pid 34228 (done-file `runs/lane1_done`): waits for b10, b40; then G1 (`gate.sh`, result `runs/gate/result.txt`), K1 (`k1.sh`, `runs/k1/`), n10, R1 (r1a, r1b killed at sample 130 and resumed), the base control (r1c, r1d).
-- lane2.sh, pid 34230 (done-file `runs/lane2_done`): G2 (g2b, g2n), n40 (with STATE_OUT, beside lane 1's n10), n40x, R2 (r2b; K in `runs/r2_K.txt`).
+- lane1.sh and lane2.sh (pids 34228, 34230) were stopped by PID at 21:59 while still waiting, for the amendment (S2 on n10x, n40x); no new-binary run had started.
+- lane1b.sh, pid 37065 (done-file `runs/lane1_done`): waits for b10, b40; then G1 (`gate.sh`, result `runs/gate/result.txt`), K1 (`k1.sh`, `runs/k1/`), n10x, n10, R1 (r1a, r1b killed at sample 130 and resumed), the base control (r1c, r1d).
+- lane2b.sh, pid 37067 (done-file `runs/lane2_done`): G2 (g2b, g2n), n40 (with STATE_OUT, beside lane 1's n10x), n40x, R2 (r2b; K in `runs/r2_K.txt`).
+- 22:03, the lead (relaying Ben): no benchmarking, one run at a time, -j 4 builds. lane1b and lane2b stopped by PID (37065, 37067; lane 2 had run only G2's two 0.5 ms runs, lane 1 was inside G1's gate.sh, which went on). **lane3.sh, pid 43085** (done-file `runs/lane3_done`) now runs everything after the gate, one at a time: K1, n10x, n40, n40x, R1 (r1a, r1b), its base control (r1c, r1d), R2 (r2b). n10 dropped. The timing run is `docs/evidence/implicit_tier1/timing.sh`, not launched.
+- 22:00: rebased onto main (1a98cdb plus the tables worker's 08d6f32); no conflicts. The backhouse trees are my commits over 3f42ed4, so the checks judge this work's diff alone.
 - Each run: `runs/<name>/{<name>.log, pid, done}`; `run_t1.sh` holds the settings.
 
 ## Next

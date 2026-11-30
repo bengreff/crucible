@@ -72,6 +72,17 @@ SPEED_PLAN.md section 5, item 6, and lever I's open items (7.4). Worker "implici
 - **M:** the "before" is b10; n10x is the same run bit for bit if S2(a) passes, and runs concurrently with n40, so its wall is the before under the same load. Reported: b10, n10x, n40, n40x.
 - The lanes waiting to launch the new-binary runs were stopped by PID (34228, 34230) and relaunched with n10x added; no new-binary run had started.
 
+### Second amendment, 29 November, about 22:05 CST (the lead, relaying Ben: no benchmarking tonight; before any new-binary tier-1 run)
+
+- **M is not measured in wall time tonight.** backhouse's load is 34 to 42 from five workers, so walls are not comparable. M reports only the load-independent counts over [0.5, 5] and [0.5, 10] ms: accepted steps, steps redone, inner iterations per step (from the progress lines) and the number of p0 evaluations (the step ends, with passing steps). Judged: nothing (a measurement).
+- **The timing run is prepared, not launched:** `docs/evidence/implicit_tier1/timing.sh`, with its criteria in *The timing run* below.
+- **One run at a time, one thread; only the runs a check needs.** n10 (reported only) is dropped. The base control of R1 stays (four 2 ms runs, under a minute each at the measured pace).
+
+### The timing run (prepared, not launched; for a quiet machine)
+
+- b10 (base, cap 10 μs) and n40 (new, cap 40 μs), each alone on an otherwise idle backhouse (1-minute load under 2 before each launch, checked by the script), one thread, to 10 ms, then the pair repeated in the other order.
+- Reported: the wall over [0.5, 5] and [0.5, 10] ms from the progress lines, and the speed-up b10 / n40 per window, each as the mean of the two orders with both values shown. Not judged; the step and iteration counts must equal tonight's (the runs are deterministic), else the timing is void.
+
 ### Item 5 (if time remains)
 
 Not pre-registered tonight unless reached; its criteria go here before it is built.
