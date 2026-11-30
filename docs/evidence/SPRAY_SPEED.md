@@ -287,6 +287,31 @@ sub-step with the Zeno fix exactly):
 - The gain, reported: the probe's counts (sub-steps and rates() calls a parcel, the most sub-steps of one parcel in one
   move) over the 12 base steps from 21.18 ms, against section 1's.
 
+### 7.1 F6 passes, but it does not test the implicit end state (measured 23:05; part 2's log, committed with 7.3)
+
+- F6 PASSES as registered. All 36 runs are **identical bit for bit** to the old sub-steps, so the implicit branch never ran:
+  - in F3's cold gas, the drops started at 90 and 100 K and never came within the gap the gate allows;
+  - in the hot H2 gases they vaporised or were not stiff enough (x under 8).
+  S1(a) is identical too (1,393 sub-steps in both), as its drops are not stiff at its step either.
+- So F6 is a valid check that the change leaves non-stiff and far-from-equilibrium drops alone. It is **not** evidence for
+  the implicit path's accuracy. That needs drops that are both stiff at the base step and near their quasi-steady state.
+  Section 1's probe shows such drops are the cost in tier 1: under 1 um, near the face, in cold O2-rich gas.
+
+### 7.2 Check F7: the implicit end state where it runs (pre-registered: written and committed before it is built or run)
+
+- **Gases** (4 x 2 cells at rest): F3's O2/H2 (O2 0.27, H2 0.73 by moles, 579,378.25 Pa, 183.932 K), and F5's (the stalled
+  cell's: O2 0.30223, H2 0.69777 by moles, 735,936.3 Pa, 172.358 K).
+- **Drops:** d0 0.15, 0.2, 0.3, 0.5 and 1 um. Each starts at its own wet bulb in that gas: the bisection on Q - mdot L
+  with the model's own rates, as S1(a) does. At rest, one-way, breakup and dispersion off.
+- Each advanced over 20 steps of 1.26 us by both methods (`implicitHeating` true and false).
+- **Pass** (F6's bands, unchanged):
+  - no throw;
+  - vaporised in the same or an adjacent step;
+  - while both hold the drop, mass within 1e-2 of the initial and T within 0.5 K at every step's end;
+  - energy budget at most 1e-12.
+- **Void, not pass,** if no run differs between the two methods (the branch did not run). Reported: the sub-steps by each
+  method per gas, and the runs that differ.
+
 ## 8. Threading the parcel loop: already parallel (read from the code; shares measured in section 1)
 
 - The parcel loop (`Spray::move`, every `moveParcel`), `applyLoads`' rates() and `exchangeDt`'s rates() all run on the
