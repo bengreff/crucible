@@ -6,6 +6,7 @@ SPEED_PLAN.md section 5, item 1: the one-level gas step in CUDA, FP64, with a me
 
 - **The inviscid core of the explicit gas step is on the device and matches the CPU `Flow`** to 3.6e-15 after 100 steps with FMA off (bit for bit through step 10 on 256x64) and to 8.0e-15 with FMA on, against a pre-registered bound of 1e-11 (check G1, measured).
 - **Molecular transport is on the device too** (laminar: mixture-averaged properties, least-squares gradients, stress, conduction and species diffusion, isothermal no-slip walls) and matches the CPU bit for bit in every cell for all 100 steps with FMA off, and to 7.0e-15 with FMA on, against the same bound (check G2, measured on the RAM disk after backhouse's disk went read-only at 22:10).
+- **SST-2003 is on the device too** (wall-resolved: k and omega carried and diffused, the eddy viscosity with F1 and F2, the turbulent stress, conduction and species flux, the Strang-split MPRK22 sources): D(100) = 1.4e-15 with FMA off and 1.2e-14 with FMA on, over the bulk, the species, rho k and rho omega, against the same bound (check G3, measured).
 - **Provisional rate (shared card and loaded CPU): 3.0e7 cell updates per second** in FP64 on 2.07M cells (FMA build, measured; 2.35e7 with FMA off). This is the inviscid step only. Each missing term (below) will lower it. Ben's instruction at about 22:05: timings tonight are unreliable because the machines are busy, so this one figure stays provisional, and SPEED_PLAN.md's verdict is not rewritten from it.
 - Against `Flow::step` on the same case, mesh and state, at backhouse load average 34 to 39 on 28 threads (the CPU figures are therefore low): about 50 times one CPU thread and about 19 times four at 262k cells (measured both sides); about 66 and 25 at 2.07M cells (derived, with the CPU's 262k-cell rates). The plan guessed 50 to 400 against four threads, for the full step.
 - Not yet measured: the FP64 instruction count. Nsight Compute is refused the counters on this driver (ERR_NVGPUCTRPERM: on Windows, counter access is admin-only until "Allow access to the GPU performance counters to all users" is set in the NVIDIA Control Panel, which is Ben's call). The bound below comes from the achieved FP64 peak instead.
@@ -19,11 +20,10 @@ On the device (gpu/device_solver.cu, each kernel a port of the `Flow` function i
 - `Flow::radialFace` and `Flow::axialFace` with `hllc`, `faceThermal`, the slip side wall, the Chamber outlet (including the non-reflecting option and ambient backflow), and `Flow::supplyFace` on the injector rings (run on a second stream beside the other faces);
 - `Flow::gather`, `rhs`'s finish, `firstStage` and `secondStage`'s updates, their admissibility checks, `Flow::step`'s up-to-14 halvings and its landing on the supplies' schedule events.
 
-Also on the device since G2: `Medium::transport`, `Flow::transportProperties` (no turbulence), `Flow::transportGradients`, `transportFluxes`' laminar faces and cell sums with the hoop stress.
+Also on the device since G2: `Medium::transport`, `Flow::transportProperties`, `Flow::transportGradients`, `transportFluxes`' faces and cell sums with the hoop stress. Since G3: `Flow::eddyViscosity` (F1, F2, mu_t, the eddy conductivity and diffusivities, the frozen source coefficients), `Flow::turbulenceSource` (MPRK22), the Strang halves of `firstStage` and `secondStage` with their admissibility checks, the rho k clip, the wall omega of the no-slip cells, k and omega in the reconstruction, the faces, the supply face and the outlet's ambient backflow.
 
 Not yet on the device, and refused by `gpu::unsupported` (gpu/device_flow.cpp):
-- SST (eddy viscosity, k and omega transport, the Strang-split sources);
-- wall functions;
+- wall functions; SST's property corrections and consistent flux; SST with slip walls;
 - Table A's lookup (the chemistry stays a host step);
 - with transport: the unity-Lewis discriminator; slip walls with transport are ported but not yet checked;
 - the igniter, open-area supplies, the low-Mach options, temperature reconstruction, the bounded-enthalpy options, Nozzle and other cases, species counts other than 1 and 10 (the kernels are templated on the count).
@@ -79,6 +79,19 @@ Written and committed on 29 November 2026 at about 22:17 CST.
 **On the device for G3**: k and omega carried by the mass flux like the species (reconstructed, upwinded, the supply's k and omega fluxes, ambient k and omega drawn in at the exit), k inside the energy and the admissibility test, the eddy viscosity and its diffusivities (`Flow::eddyViscosity` with F1 and F2), the turbulent stress, conduction and species flux, the k and omega diffusion, the wall omega of the no-slip cells, the hoop stress with mu_t and 2/3 rho k, the eddy terms of the stable step, and the Strang halves of the sources (`Flow::turbulenceSource`, MPRK22) with the clip of negative rho k.
 
 **The bound**: as G1 and G2. `tanh` (F1, F2) joins the library functions whose last ulp may differ; its result enters the sources and the diffusivities linearly, so a 1-ulp difference moves them by about 1e-16 relative, again additive. **PASS if D(n) ≤ 1e-13 × n and the time difference ≤ 1e-13 × n at n = 1, 10 and 100**, for both builds, with D(n) now also over rho k and rho omega (each scaled by its own largest value).
+
+## Check G3: the result (measured, 29 November, about 22:25 CST, RAM-disk build)
+
+**PASS** (gpu_port/g3_2026-11-29.txt), 128x32, 100 free steps. D now runs over the bulk, the species, rho k and rho omega (each scaled by its own largest value); "identical" counts the cells equal in all 16 values (a lower bound).
+
+| build | D(1) | D(10) | D(100) | of which rho k, rho omega at 100 | bound at 100 | time difference at 100 | identical at 10, 100 |
+|---|---|---|---|---|---|---|---|
+| FMA off | 0 | 1.2e-16 | 1.4e-15 | 1.3e-15, 1.1e-15 | 1e-11 | 0 | 99.9%, 61% |
+| FMA on | 5.0e-16 | 2.0e-15 | 1.2e-14 | 1.2e-14, 2.9e-15 | 1e-11 | 1.6e-16 | 0.3%, 0% |
+
+- SST is active on both sides: its eddy terms move the first step from G2's 2.772052e-8 s to 2.755474e-8 s. And with omega about rho k / (10 mu), of order 1e7 per second here, the sources change rho omega by a few percent per step (derived), so a device step without them could not agree to 1e-16.
+- With FMA off the first differences (1.2e-16 in rho omega at step 10) are where `tanh` (F1, F2) and `log` (the properties) can differ in their last ulp, as registered.
+- G1 and G2 at 128x32 reran on the same build and reproduced their lines exactly, so templating the kernels on the turbulence count left the laminar and inviscid paths unchanged.
 
 ## Check G2: the result (measured, 29 November, about 22:14 CST, RAM-disk build)
 
