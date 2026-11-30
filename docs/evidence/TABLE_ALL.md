@@ -344,3 +344,12 @@ Each is endothermic by 230 to 500 kJ/mol (derived from the heats of formation), 
   - (b) the route C columns' partial densities within 1e-13 of the density of the routes-off (CVODES) result;
   - (c) the 600 K columns bit for bit on against off.
 - **C3**, if H0 shows the class: the replay (`table_dump_replay`'s CVODES side) on H0's dumped states of the class. Every state route C would take moves under CVODES by at most 1e-13 in every Y over its dt.
+
+**Route C's bound amended before any build or run (22:55 CST).**
+- *Found reading the code against the chemistry:* the check puts every other reactive species at its trace of 1e-14, and the traces convert into heavier species.
+  - H + O2 + M → HO2 makes 33 kg of HO2 for each kg of H.
+  - O and OH reach HO2 through H (O + H2 → OH + H, then OH + H2 → H2O + H).
+- *So the worst case moves Y_HO2 by about* 3.3e-13 (from H) + 0.4e-13 (from O) + 0.2e-13 (from OH) ≈ 4e-13, and Y_O2 by about as much (derived). That is over the stated 1e-13, so the check would turn route C off because of the traces it admits, not because of the cold gas's chemistry.
+- *The bound is now 1e-12* in every Y (`kColdMixY`): tier 1's own CVODES atol, below which the integrator it replaces does not resolve a change. That leaves 2.5 times over the derived worst case.
+- *The T bound stays at 1e-8 K:* the heat of converting the H trace (205 kJ/mol) is at most about 2e-9 K (derived).
+- C2(b)'s duct bar (1e-13 of the density, with traces of 1e-15) and the rest stand. C3's bar becomes 1e-12 with the check's.
