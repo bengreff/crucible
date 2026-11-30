@@ -1,0 +1,28 @@
+Sun Nov 29 22:32:41 CST 2026
+505e2bc99e0a3b8fe66bc730f522f215  /dev/shm/n29_runfail/fx/adapters/reaction.cpp
+329266f5d4d1f6a8d56a8eda6d134391  /dev/shm/n29_runfail/fx/tests/transport_tests.cpp
+527001859d3c36e74032f3e3705a1bfe  /dev/shm/n29_runfail/fx/core/medium.cpp
+3a540ad26e3af759c60058daecd4b45b  /dev/shm/n29_runfail/fx/core/medium.hpp
+built 22:33:02
+check 5 exit 0
+5. Below the fits' floor (tier 1's medium, fits from 60 K)
+  5a. finite and positive (points failing, of 16,000)        0.000e+00 (limit 0.0e+00)  ok
+  5b. nothing rises as T falls (points failing)              0.000e+00 (limit 0.0e+00)  ok
+  5c. mu, lambda / at 60 K within [(T/60)^1.5, 1] (failing)  0.000e+00 (limit 0.0e+00)  ok
+  H2 at 5.8553 K: viscosity 8.360195e-07 Pa s (the rule's 8.360195e-07; the polynomial at 5.8553 K gives 6.611052e-14)
+  5d. pure H2 and O2 against the rule's form, 11 temperatures 2.220e-16 (limit 1.0e-12)  ok
+  5e. at and above the floor: bit for bit as before (states differing) 0.000e+00 (limit 0.0e+00)  ok
+  5e compared 7515 states from 60 to 3500 K
+  5f. floor recorded: tier 1's 60 K, the default fits' none (the default's) 0.000e+00 (limit 0.0e+00)  ok
+0 failures
+reaction_tests exit 0 22:33:02
+mixture-averaged transport (h2o2.yaml)
+  viscosity max rel. difference        1.0436e-14  (tol 1.0e-12) ok
+  conductivity max rel. difference     9.2815e-14  (tol 1.0e-12) ok
+  D_km max rel. difference (see note)   1.4544e-14  (tol 1.0e-12) ok
+mixture-averaged transport (gri30.yaml)
+  viscosity max rel. difference        1.1102e-14  (tol 1.0e-12) ok
+  conductivity max rel. difference     6.4060e-14  (tol 1.0e-12) ok
+  D_km max rel. difference (see note)   3.2641e-14  (tol 1.0e-12) ok
+0 failures
+Sun Nov 29 22:33:02 CST 2026

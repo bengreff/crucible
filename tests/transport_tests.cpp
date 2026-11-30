@@ -248,6 +248,34 @@ void belowFloor() {
     }
   }
   check(worst <= 1e-12, "5d. pure H2 and O2 against the rule's form, 11 temperatures", worst, 1e-12);
+  // 5e, 5f (added 29 November 2026, about 22:31 CST, after reaction_tests failed against Cantera at 250 K with the default
+  // fits, whose phase starts at 300 K): at and above the floor the fix changes nothing, bit for bit, against the
+  // same fits with the floor removed (the evaluation before the fix); and fits over the mechanism's own range
+  // record no floor, so they are evaluated as before everywhere.
+  auto unfixedFits = fits;
+  unfixedFits.floor = 0;
+  auto unfixed = source.medium();
+  unfixed.setTransport(unfixedFits);
+  std::vector<double> dOld(n);
+  long differing = 0, compared = 0;
+  for (const char* fill : {"H2:1", "O2:1", "H2:0.73,O2:0.27", "H2:0.5,N2:0.5", "H2O:1,H2:0.3,O2:0.1,OH:0.01"}) {
+    const auto y = source.massFractions(fill);
+    for (double pressure : {1e3, 1e5, 3e6})
+      for (int i = 0; i <= 500; ++i) {
+        const double t = floor * std::exp(std::log(3500.0 / floor) * i / 500);
+        const auto a = medium.transport(t, pressure, y.data(), d.data(), work), b = unfixed.transport(t, pressure, y.data(), dOld.data(), work);
+        bool same = a.viscosity == b.viscosity && a.conductivity == b.conductivity;
+        for (std::size_t k = 0; k < n; ++k) same = same && d[k] == dOld[k];
+        ++compared;
+        if (!same) ++differing;
+      }
+  }
+  check(differing == 0, "5e. at and above the floor: bit for bit as before (states differing)", static_cast<double>(differing),
+        0);
+  std::printf("  5e compared %ld states from 60 to 3500 K\n", compared);
+  const double defaultFloor = thermo::transportFits("h2o2.yaml").floor;
+  check(fits.floor == floor && defaultFloor == 0, "5f. floor recorded: tier 1's 60 K, the default fits' none (the default's)",
+        defaultFloor, 0);
 }
 }  // namespace
 

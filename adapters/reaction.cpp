@@ -185,7 +185,12 @@ TransportFits transportFits(const std::string& mechanism, double minTemperature)
   if (transport.CKMode()) throw std::runtime_error("CHEMKIN-mode transport fits are not supported");
   const std::size_t n = solution->thermo()->nSpecies();
   TransportFits fits;
-  fits.floor = solution->thermo()->minTemp();  // Cantera fits from the phase's lowest temperature
+  // Cantera fits on 50 temperatures from the phase's lowest to its highest (GasTransport.cpp). The floor is
+  // recorded only where the caller named the fits' lowest temperature. Fits over the mechanism's own range
+  // record none: they are evaluated exactly as Cantera's MixTransport evaluates them, including its own
+  // extrapolation between the species' limits (200 K) and the phase's (300 K for h2o2 and gri30), which
+  // reaction_tests holds to 1e-12 at 250 K.
+  fits.floor = minTemperature > 0 ? solution->thermo()->minTemp() : 0;
   fits.viscosity.resize(n);
   fits.conductivity.resize(n);
   for (std::size_t k = 0; k < n; ++k) {

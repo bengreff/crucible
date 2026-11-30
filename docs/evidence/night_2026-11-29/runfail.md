@@ -98,6 +98,52 @@ before. At and above the floor nothing changes, bit for bit.
 - The other ctests that use a medium (transport 1 to 4, turbulence, core, chemistry_skip) keep their verdicts; their
   values can change only where a case goes below its fits' floor.
 
+### A regression from the fix, found by the tables worker and corrected (22:31 to 22:33 CST)
+
+- **What broke.** With f2296f5, `crucible_reaction_tests` failed its six "mixture-averaged transport" checks: Medium
+  against Cantera's own MixTransport to 1e-12, at 8.7% (viscosity), 11% (conductivity) and 9.8% (D_km), on h2o2 and
+  gri30 (the tables worker's numbers). I had run transport, turbulence, core, chemistry_skip and tier 1's selftest
+  on the fix, and not reaction_tests. My miss.
+- **Why.** That check uses the default fits, `thermo::transportFits(mechanism)`, and includes states at 250 K.
+  f2296f5 recorded the phase's lower limit as the floor for every set of fits. For h2o2.yaml and gri30.yaml that is
+  300 K (AR and N2 start there; the other species at 200 K), so the hold acted from 300 K down, and Cantera does
+  not hold: it evaluates its polynomial at 250 K.
+- **Which is right** (the lead's question). The recorded floor is true: Cantera fits its polynomials on 50
+  temperatures spaced evenly from the phase's lowest to its highest (read in Cantera 3.2's `GasTransport.cpp`,
+  lines 497 to 509 and 633 to 642, on backhouse). So the 250 K states were always extrapolations, 50 K below the
+  default fits' range.
+- **The decision, mine, for Ben's review.** The hold is kept only where the caller named the fits' lowest
+  temperature (`transportFits(mechanism, 60)`: tier 1, the spray's cases, mascotte). Fits over the mechanism's own
+  range record no floor and are evaluated exactly as before, everywhere. Reasons:
+  - The hold is a cure for a polynomial a decade outside its range (the zero at 5.853 K from fits starting at 60 K).
+    Just under a floor it is the worse of the two: at 250 K it sits 9 to 11% from Cantera's polynomial, which is
+    only 50 K outside its range there (the tables worker's numbers; which of the two is nearer kinetic theory at
+    250 K was not computed).
+  - Applying it to the default fits would move every case with gas between 200 and 300 K on those fits, with C1's
+    300 K supply on the edge, and would need dated amendments to checks that hold Medium to Cantera. No case asked
+    for that and nothing known is wrong there.
+  - The cold cases all take fits from 60 K by the project's own convention since the 23 October spray NaN.
+  - **Left open, stated:** a case on the default fits that goes far below 300 K is unprotected, as it was before
+    tonight. A better rule for both (continue each polynomial below its floor as the power law it has there, which
+    is smooth at the floor and cannot cross zero) was thought of and not built: it would change check 5 (d), which
+    is registered on the hold.
+  - **An observation for later, not acted on:** with 50 points spaced evenly in T from 60 to 6000 K (derived: 121 K
+    apart), the fits from 60 K have one point below 181 K. Their quality between 60 and 181 K is not pinned by
+    data there (not measured tonight).
+- **The correction** (`adapters/reaction.cpp`, one line): `fits.floor = minTemperature > 0 ? phase minimum : 0`.
+- **Checks added beside check 5** (written at about 22:31 CST, after the failure was reported and before the
+  correction was built; the run's copy of the test carried "22:36" in that comment, a guess, corrected since with no
+  change of code): **5e**, at and above the floor the transport equals, bit for bit, the same fits
+  with the floor removed (the evaluation before the fix), on 7,515 states from 60 to 3500 K (five gases, three
+  pressures); **5f**, tier 1's fits record 60 K and the default fits record none.
+- **Measured** (backhouse, RAM disk, 22:33 CST; `runfail/rt_reaction_and_floor.out`; the tree is main at the
+  period-mean pre-registration plus this correction): check 5 (a) to (f) all pass, 5e with 0 of 7,515 states
+  differing; `crucible_reaction_tests` exits 0 with 0 failures, its transport lines at 1.0e-14, 9.3e-14 and 1.5e-14
+  (h2o2) and 1.1e-14, 6.4e-14 and 3.3e-14 (gri30) against 1e-12.
+- Tier 1 is unaffected by the correction: its fits still record 60 K (5f), so check 5 (a) to (d), R1 and the fixed
+  binary's behaviour stand. R1 was not rerun.
+- For the gpu worker's device copy: hold only when the fits carry a floor above 0; the default fits carry none.
+
 ## Task 2: the i10s stall. Handed to the spray worker (the lead, about 22:02); my findings agree with theirs
 
 The lead: spray found the same loop (their `spray.md`, 1a98cdb: sub-steps of 9.1e-22 s) and owns `core/spray.cpp`. My
