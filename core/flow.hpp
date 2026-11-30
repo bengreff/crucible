@@ -282,6 +282,11 @@ struct FieldSnapshot {
     double appliedTotalPressure{};
     std::uint64_t appliedControlSequence{}, generation{};
 };
+// Positive density, finite values, and internal energy above the composition's floor (per unit mass): the gas step's
+// admissibility test of a bulk state, shared with the MHD step (docs/evidence/MHD.md, section 10, step 2).
+bool admissibleBulk(const Conserved& u, double floor);
+// Mass fractions from partial densities: negatives clipped, then normalised; throws if no species mass remains.
+void normaliseFractions(const double* partial, std::size_t n, double* y);
 Conserved conservative(Primitive w, double internalEnergy);
 // Calorically perfect forms (one species, constant cp).
 Conserved conservative(Primitive w, Gas gas);
@@ -497,6 +502,28 @@ public:
     };
     double implicitStep(double dt, const ImplicitControl& control);
     [[nodiscard]] const ImplicitStats& implicitStats() const { return implicitStats_; }
+    // Made public for the MHD step (docs/evidence/MHD.md, section 10, steps 2, 5 and 6), unchanged: a face side's
+    // Thermal at its composition (y is normalised in place), the boundary models of the inlet and the outlet, and the
+    // exchange rates of one right-hand side.
+    Thermal faceThermal(const Primitive& w, double* y) const;
+    Primitive inlet(Primitive inside) const;
+    // ambientInflow is set when a Chamber exit draws ambient gas in (subsonic backflow).
+    // inside: the reconstructed face state of the last cell; cell: that cell's own state.
+    Primitive outlet(Primitive inside, const double* y, const Primitive& cell, bool& ambientInflow) const;
+    // Exchange rates of one right-hand-side evaluation, combined with the RK weights.
+    struct BoundaryRates {
+        double mass{}, energy{}, inlet{}, outlet{}, inletMomentum{}, outletMomentum{}, wallAxial{}, bodyAxial{}, heat{}, wallHeat{};
+        double correction{};  // the integral of Phi_k dV (Turbulence::propertyCorrections)
+        double plateHeat{};   // wallHeat's part through the injector face (i = 0)
+        // The total energy the inlet brings and the outlet takes: energy's parts through the end faces that are not
+        // walls, convective and viscous (conduction, species enthalpies, viscous and turbulent work), each positive
+        // along +z. So energy = inletEnergy - outletEnergy + heat (the igniter) + wallHeat + body work + heating.
+        double inletEnergy{}, outletEnergy{};
+        [[nodiscard]] double netMomentum() const { return inletMomentum-outletMomentum+wallAxial+bodyAxial; }
+        [[nodiscard]] double grossMomentum() const;
+        static BoundaryRates average(const BoundaryRates& a, const BoundaryRates& b);
+        void accumulate(const BoundaryRates& rates, double dt);  // this += dt rates, field by field
+    };
     // The step the time error chose for the next step (0 without a time tolerance or a history).
     [[nodiscard]] double implicitSuggestedDt() const { return implicitSuggestedDt_; }
 private:
@@ -519,20 +546,6 @@ private:
     std::vector<double> boundedExcess_;
     std::vector<double> probeStage_, probeAttempt_;
     void probeConvective();
-    // Exchange rates of one right-hand-side evaluation, combined with the RK weights.
-    struct BoundaryRates {
-        double mass{}, energy{}, inlet{}, outlet{}, inletMomentum{}, outletMomentum{}, wallAxial{}, bodyAxial{}, heat{}, wallHeat{};
-        double correction{};  // the integral of Phi_k dV (Turbulence::propertyCorrections)
-        double plateHeat{};   // wallHeat's part through the injector face (i = 0)
-        // The total energy the inlet brings and the outlet takes: energy's parts through the end faces that are not
-        // walls, convective and viscous (conduction, species enthalpies, viscous and turbulent work), each positive
-        // along +z. So energy = inletEnergy - outletEnergy + heat (the igniter) + wallHeat + body work + heating.
-        double inletEnergy{}, outletEnergy{};
-        [[nodiscard]] double netMomentum() const { return inletMomentum-outletMomentum+wallAxial+bodyAxial; }
-        [[nodiscard]] double grossMomentum() const;
-        static BoundaryRates average(const BoundaryRates& a, const BoundaryRates& b);
-        void accumulate(const BoundaryRates& rates, double dt);  // this += dt rates, field by field
-    };
     Definition definition_;
     Mesh mesh_;
     Medium medium_;
@@ -689,7 +702,6 @@ private:
     [[nodiscard]] double turbulentEnergy(const Conserved& u, const std::vector<double>& turbulence, std::size_t q) const {
         return nt_?turbulence[q*nt_]/u[0]:0.0;
     }
-    Thermal faceThermal(const Primitive& w, double* y) const;
     // A cell's reconstructed variables: (rho, u_z, u_r, p), or (T, u_z, u_r, p) under temperatureReconstruction;
     // toFace turns a reconstructed face state back into (rho, u_z, u_r, p), normalising y.
     [[nodiscard]] Conserved reconstructionValues(std::size_t q) const;
@@ -703,10 +715,6 @@ private:
     // state's density from static enthalpy h at its composition y (normalised in place; unchanged if h has no T).
     [[nodiscard]] bool excessExtremum(std::size_t q) const;
     void enthalpyFace(Primitive& w, double h, double* y) const;
-    Primitive inlet(Primitive inside) const;
-    // ambientInflow is set when a Chamber exit draws ambient gas in (subsonic backflow).
-    // inside: the reconstructed face state of the last cell; cell: that cell's own state.
-    Primitive outlet(Primitive inside, const double* y, const Primitive& cell, bool& ambientInflow) const;
     std::vector<double> ambient_;  // Chamber: ambient composition (then ambient k and omega)
     // Molecular transport (core/transport.cpp): cell viscosity, conductivity, mixture diffusion
     // coefficients and mole fractions; least-squares gradients of u_z, u_r, T and the mole fractions
