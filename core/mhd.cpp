@@ -232,7 +232,8 @@ void Mhd::reconstruct() {
                 for(int k:{0,3}) slope[k]=std::clamp(slope[k],-c[k],c[k]);
             } else {
                 const V8 l=pack(cells_[m.index(i-1,j)]),r=pack(cells_[m.index(i+1,j)]);
-                for(int k=0;k<kVars;++k) slope[k]=minmod(c[k]-l[k],r[k]-c[k]);
+                if(definition_.unlimitedAxialSlopes) for(int k=0;k<kVars;++k) slope[k]=0.5*(r[k]-l[k]);
+                else for(int k=0;k<kVars;++k) slope[k]=minmod(c[k]-l[k],r[k]-c[k]);
             }
         }
         V8 lo=c,hi=c;
@@ -579,12 +580,14 @@ ledger::Inputs Mhd::ledgerInputs(double storage) const {
     const auto& m=mesh_;
     ledger::Inputs in;
     const double h0=ledger::zeroEnthalpy(medium_,y_.data());
-    // Power in: the energy flux booked at the inflow face less its dead-state enthalpy (one working gas).
+    // Power in: the inflow's total enthalpy flow, with its bound part (MhdDefinition::boundEnthalpy), less its
+    // dead-state enthalpy (one working gas; h0 is the medium's h at 0 K, boundEnthalpy above the dead state).
     double inflowEnergy=0;
+    const double bound=definition_.boundEnthalpy;
     if(definition_.inflow.enabled) {
         const auto& f=definition_.inflow;
         const double t=f.p/(f.rho*gasR_);
-        const double h=medium_.enthalpy(t,y_.data())+0.5*(sq(f.uz)+sq(f.ur)+sq(f.ut));
+        const double h=medium_.enthalpy(t,y_.data())+0.5*(sq(f.uz)+sq(f.ur)+sq(f.ut))+bound;
         inflowEnergy=last_.inlet*h;
     }
     in.availablePower=inflowEnergy-last_.inlet*h0;
@@ -595,6 +598,7 @@ ledger::Inputs Mhd::ledgerInputs(double storage) const {
         ledger::Element e;
         e.massFlow=w.rho*w.uz*area;e.axialVelocity=w.uz;e.transverseSpeed=std::hypot(w.ur,w.ut);e.pressureForce=w.p*area;
         e.thermalEnthalpy=medium_.enthalpy(temperature_[q],y_.data())-h0;
+        e.boundEnthalpy=bound;
         in.elements.push_back(e);
     }
     return in;

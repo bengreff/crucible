@@ -42,6 +42,12 @@ struct MhdDefinition {
     // A fixed supersonic inflow state at z = 0 carrying no induced poloidal field (an unmagnetized source; the applied
     // field threads it). The exit is transmissive (supersonic outflow).
     struct Inflow { bool enabled{false}; double rho{}, uz{}, ur{}, ut{}, p{}, bTheta{}; } inflow;
+    // The working medium's enthalpy at 0 K above its dead state [J/kg] (MHD.md section 11): the ionization (and
+    // dissociation) energy a medium of ion-electron pairs does not carry in its own h. Frozen composition: the
+    // shared ledger's bound line is then mdot times this. Fully ionized hydrogen against H2: 1.516e9 (derived).
+    double boundEnthalpy{0};
+    // Test only (MHD.md, check D2): central axial slopes at interior columns without the limiter. Not a supported scheme.
+    bool unlimitedAxialSlopes{false};
 };
 // Coulomb logarithm and transverse Spitzer resistivity [ohm m] (NRL Plasma Formulary 2019, p. 34), n_e in m^-3, T_e in eV.
 double coulombLogarithm(double electronDensity, double electronTemperature, double charge);

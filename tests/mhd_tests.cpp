@@ -1,5 +1,5 @@
 // Checks of the MHD step, as pre-registered in docs/evidence/MHD.md, section 5. Run one at a time by name:
-// crucible_mhd_tests a0|a|b|c|d|e|f|g|s (no argument: the quick ones, a0 a f s).
+// crucible_mhd_tests a0|a|b|b2|c|d|d2|e|f|g|s (no argument: the quick ones, a0 a f s).
 #include "core/flow.hpp"
 #include "core/medium.hpp"
 #include "core/mhd.hpp"
@@ -150,7 +150,7 @@ Definition slab(int nz,double gamma) {
     return d;
 }
 // Brio-Wu at time 0.1; rho, u_z, p, b_theta of row 1 per column.
-std::vector<std::array<double,4>> brioWu(int nz) {
+std::vector<std::array<double,4>> brioWu(int nz,bool judge=true) {
     MhdDefinition md;md.gas=slab(nz,2.0);Mhd m(md);
     std::vector<Primitive> cells(m.mesh().cells.size());std::vector<double> bt(cells.size());
     for(int i=0;i<nz;++i) for(int j=0;j<2;++j) {
@@ -162,7 +162,7 @@ std::vector<std::array<double,4>> brioWu(int nz) {
     const auto s=m.measurements();const auto fl=m.field();
     std::printf("B nz %d: steps %llu, mass %.2e, energy %.2e, fallbacks %llu\n",nz,static_cast<unsigned long long>(s.steps),
                 s.massBalanceError,s.energyBalanceError,static_cast<unsigned long long>(fl.fallbacks));
-    if(nz==800) {
+    if(nz==800 && judge) {
         check(std::abs(s.massBalanceError)<=1e-12,"B mass balance error at nz 800",std::abs(s.massBalanceError),1e-12);
         check(std::abs(s.energyBalanceError)<=1e-12,"B energy balance error at nz 800",std::abs(s.energyBalanceError),1e-12);
     }
@@ -202,8 +202,8 @@ void b() {
 
 // D: the Alfven pulse. Returns b_theta of row 1 and the pulse's centroid at t = 0.4.
 struct Pulse { std::vector<double> bt; double centroid0{},centroid{},l1{}; };
-Pulse alfven(int nz,bool applied) {
-    MhdDefinition md;md.gas=slab(nz,5.0/3);
+Pulse alfven(int nz,bool applied,bool unlimited=false) {
+    MhdDefinition md;md.gas=slab(nz,5.0/3);md.unlimitedAxialSlopes=unlimited;
     if(applied) { md.applied.flux=[](double,double r){return kRoot*r*r/2;};md.applied.field=[](double,double){return std::array<double,2>{kRoot,0};}; }
     Mhd m(md);
     const double eps=1e-3;
@@ -270,6 +270,61 @@ void g() {
     check(std::abs(r[2].joule)<=1e-2,"G Joule integral over magnetic loss - 1 at nr 64",std::abs(r[2].joule),1e-2);
 }
 
+// B2 (MHD.md section 9): plateaus found in the reference by the registered flatness rule.
+void b2() {
+    const auto ref=brioWu(3200,false),c=brioWu(800,false);
+    const int n=3200;
+    std::array<double,4> range{};
+    for(int k=0;k<4;++k) { double lo=1e300,hi=-1e300;for(const auto& v:ref) { lo=std::min(lo,v[k]);hi=std::max(hi,v[k]); } range[k]=hi-lo; }
+    auto flat=[&](int i) {
+        if(i<=0 || i>=n-1) return true;
+        for(int k=0;k<4;++k) if(std::abs(ref[i+1][k]-ref[i][k])>1e-3*range[k] || std::abs(ref[i][k]-ref[i-1][k])>1e-3*range[k]) return false;
+        return true;
+    };
+    std::vector<std::array<int,2>> runs;
+    for(int i=0;i<n;) {
+        if(!flat(i)) { ++i;continue; }
+        int j=i;while(j<n && flat(j)) ++j;
+        if(j-i>=64 && i>0 && j<n) runs.push_back({i,j});  // at least 0.02 long, not touching an end
+        i=j;
+    }
+    check(runs.size()>=2,"B2 interior plateaus found in the reference (at least 2)",static_cast<double>(runs.size()),2);
+    const char* names[4]={"rho","u_z","p","b_theta"};
+    for(const auto& r:runs) {
+        const double z0=r[0]/3200.0,z1=r[1]/3200.0,a=z0+0.25*(z1-z0),b=z0+0.75*(z1-z0);
+        std::printf("B2 plateau z %.5f to %.5f; judged over %.5f to %.5f\n",z0,z1,a,b);
+        for(int k=0;k<4;++k) {
+            double sr=0,sc=0;int nr=0,nc=0;
+            for(int i=0;i<n;++i) { const double z=(i+0.5)/n;if(z>=a && z<=b) { sr+=ref[i][k];++nr; } }
+            for(int i=0;i<800;++i) { const double z=(i+0.5)/800;if(z>=a && z<=b) { sc+=c[i][k];++nc; } }
+            if(nr==0 || nc==0) { check(false,"B2 plateau has no cells to judge",0,0);continue; }
+            const double mr=sr/nr,mc=sc/nc,scale=(k==1 || k==3)&&std::abs(mr)<0.1?1.0:std::abs(mr);
+            char label[96];std::snprintf(label,sizeof label,"B2 %s mean on z %.3f to %.3f (ref %.5g)",names[k],a,b,mr);
+            check(std::abs(mc-mr)/scale<=0.01,label,std::abs(mc-mr)/scale,0.01);
+        }
+    }
+}
+// D2 (MHD.md section 9): the pulse's L1 order with unlimited axial slopes, and the minmod pair 400 to 800.
+void d2() {
+    std::vector<double> open,limited;Pulse fine;
+    for(int nz:{100,200,400,800}) {
+        const auto p=alfven(nz,false,true);open.push_back(p.l1);
+        std::printf("D2 unlimited nz %d: centroid %.6f -> %.6f, L1 %.4e of eps\n",nz,p.centroid0,p.centroid,p.l1);
+        if(nz==800) fine=p;
+    }
+    for(int nz:{400,800}) {
+        const auto p=alfven(nz,false,false);limited.push_back(p.l1);
+        std::printf("D2 minmod nz %d: L1 %.4e of eps\n",nz,p.l1);
+    }
+    const double o1=std::log2(open[1]/open[2]),o2=std::log2(open[2]/open[3]);
+    check(o1>=1.9,"D2(a) unlimited L1 b_theta order, 200 to 400",o1,1.9);
+    check(o2>=1.9,"D2(a) unlimited L1 b_theta order, 400 to 800",o2,1.9);
+    const double speed=(fine.centroid-fine.centroid0)/0.4;
+    check(std::abs(speed-1)<=0.005,"D2(a) unlimited centroid speed over v_A - 1 at nz 800",std::abs(speed-1),0.005);
+    const double o3=std::log2(limited[0]/limited[1]);
+    check(o3>=1.4 && o3<=1.6,"D2(b) minmod L1 b_theta order, 400 to 800 (in [1.4, 1.6])",o3,1.4);
+}
+
 // S: Spitzer against the Formulary's hand values.
 void s() {
     const double hi=spitzerResistivity(1e20,100,1),lo=spitzerResistivity(1e20,1,1);
@@ -287,7 +342,7 @@ int main(int argc,char** argv) {
         try {
             if(name=="a0") a0(); else if(name=="a") a(); else if(name=="b") b(); else if(name=="c") c();
             else if(name=="d") dcheck(); else if(name=="e") e(); else if(name=="f") f(); else if(name=="g") g();
-            else if(name=="s") s(); else { std::printf("unknown check %s\n",name.c_str());++failures; }
+            else if(name=="s") s(); else if(name=="b2") b2(); else if(name=="d2") d2(); else { std::printf("unknown check %s\n",name.c_str());++failures; }
         } catch(const std::exception& x) { std::printf("FAIL %s threw: %s\n",name.c_str(),x.what());++failures; }
     }
     std::printf("%d failed\n",failures);

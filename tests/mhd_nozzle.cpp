@@ -32,6 +32,8 @@ int main(int argc,char** argv) {
     MhdDefinition md;md.gas=d;md.applied=appliedField(coil);
     md.resistivity=Resistivity::Spitzer;md.ionCharge=1;md.ionMass=ionMass;
     md.inflow={true,rho,uz,0,0,p,0};
+    // Ionization plus half the H2 dissociation per atom, 15.837 eV per 1.6735e-27 kg (MHD.md section 11, derived).
+    md.boundEnthalpy=15.837*1.602176634e-19/1.6735e-27;
     Mhd m(md);
     m.setInitialState(std::vector<Primitive>(m.mesh().cells.size(),Primitive{rho,uz,0,p}),
                       std::vector<double>(m.mesh().cells.size(),0.0),std::vector<double>(m.mesh().cells.size(),0.0),{});
