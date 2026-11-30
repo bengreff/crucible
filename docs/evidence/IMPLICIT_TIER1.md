@@ -309,3 +309,24 @@ Builds at -j 4, no warnings: part 2 (this branch on main 8b3a6cb) tier 1 md5 1bd
 - So in the inner loop's own norm the turbulence still changes far faster than the bulk (1.25e-3 against 3.4e-6), and it is not a floor: it is 14 times the inner tolerance (derived). With check P's failure, the stall's cause is not the norm. What the two runs do show is that rho k and rho omega, as the step's transport increments measure them, vary over a 40 μs step far more than the bulk. Whether that variation is the turbulence's real time scale (then a turbulence-limited step is right, and costs about 2.5 times the steps) or the split sources' interplay with the transport increment is not settled tonight.
 - The work, total inner iterations over [0.5, 10] ms (accepted plus rejected attempts, derived from the lines at 0.5 and 10 ms): p40 10,021; pK 18,119.
 - Item 2 stays off by default.
+
+### Check I, fewer inner iterations: I3 (Anderson) PASSES; I1, I2 and I4 do not reach the 20% bar
+
+Work = inner iterations over [0.5, 10] ms, accepted plus rejected attempts, from each run's lines at 0.5 and 10 ms (derived); n40x's settings on the part-2 build; the series against m40 over [0.5, 10] ms (bars RMS 3e-3, largest 2e-2).
+
+| Run | Work | Against p40's 10,021 | Steps to 10 ms | Series against m40: worst RMS / worst largest | Budget (a) | Check I |
+|---|---|---|---|---|---|---|
+| p40 (all off) | 10,021 | 1 | 2,117 | identical | 9.5e-14 | (baseline) |
+| pI1, pseudo-CFL schedule to 1e3 | 8,312 | 0.829 | 2,095 | 3.3e-5 / 4.3e-4 (mdot) | 9.5e-14 | **no gain** (17% cut; (b), (c) met) |
+| pI2, second-order first iterate | 9,660 | 0.964 | 2,088 | 5.3e-5 (q_wall) / 5.2e-4 (mdot) | 7.5e-14 | **no gain** (4% cut; (b), (c) met) |
+| **pI3, Anderson, depth 4** | **6,687** | **0.667** | 2,083 | 5.1e-5 / 6.2e-4 (mdot) | 1.2e-13 | **PASS** (33% cut) |
+| pI4, the turbulence's own damping at 1 | 10,021 | 1 | 2,117 | identical to m40 | 9.5e-14 | **no gain** (0%) |
+| pI4b, the same over-relaxed at 1.5 (reported) | 8,376 | 0.836 | 2,110 | 1.1e-4 / 9.4e-4 (mdot) | 8.7e-14 | (reported) |
+
+- **pI4 is m40 to the bit:** with a relaxation of 1 the separate damping gives the joint damping's numbers wherever no damping binds (derived from the code), so in this run the damping never bound. The slow turbulence convergence is therefore not the damping's: it is LU-SGS's contraction on rho k and rho omega.
+- **Anderson cuts the work a third** at no visible cost to the series. Its mix applies to every transported field; I1 and I1 with I3 together were not run.
+- All five reached 10 ms with no non-finite sample in the window.
+
+### R3, the restart with the second-order first iterate: PASS
+
+- pI2 (with `CRUCIBLE_STATE_OUT`) against r3b, killed at sample 380 (k 329) and resumed at 2 threads from 3.53092 ms (353 samples, 1,926 base steps): the state files identical (2,062,592 bytes, the increment before the last in them), the series identical, the end lines identical.
