@@ -1,0 +1,17 @@
+crucible_energetic_tests (field part), backhouse RAM disk /dev/shm/n29_antimatter, gcc 13 Release, 0 warnings, 29 November 2026 22:41 CST
+PASS C0 K(0.5)                                                      2.220e-16 (bar 1.0e-14)
+PASS C0 E(0.5)                                                      2.220e-16 (bar 1.0e-14)
+PASS C0 Legendre's relation, worst of 200 m                         1.776e-15 (bar 1.0e-13)
+PASS C1 loop B_z at r = 0 against the closed form                   0.000e+00 (bar 1.0e-14)
+PASS C1 loop B_z at r = 1e-7 a (elliptic path)                      7.550e-15 (bar 1.0e-12)
+PASS C1 loop B_r at r = 1e-7 a against -(r/2) dB_z/dz               1.912e-14 (bar 1.0e-10)
+PASS C1 solenoid on the axis, N = 400 loops                         3.297e-06 (bar 1.0e-04)
+PASS C1 solenoid error ratio, N = 100 over 200                      4.0001 (bar 3.50 to 4.50)
+PASS C2 B_r = -dA/dz, worst of 1,000 points, of |B|                 6.662e-09 (bar 1.0e-07)
+PASS C2 B_z = (1/r) d(r A)/dr, worst of 1,000 points                7.155e-09 (bar 1.0e-07)
+PASS C3 div B, worst of 1,000 points, of |B| / a                    1.208e-08 (bar 1.0e-07)
+PASS C4 dipole limit at R = 100 a, 30 degrees                       1.014e-04 (bar 1.0e-03)
+PASS C4 error ratio, R = 100 a over 200 a                           3.9999 (bar 3.50 to 4.50)
+C5 force on loop 2 4.187052830e+05 N, on loop 1 -4.187052830e+05 N
+PASS C5 the two loops' forces equal and opposite                    1.390e-16 (bar 1.0e-12)
+0 failed

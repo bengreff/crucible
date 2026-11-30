@@ -70,4 +70,19 @@ The band follows LEDGER.md section 5: discretization (Omega dt halved; the parti
 
 ## 6. Results
 
-(entered as measured)
+**C0 to C5: PASS** (29 November 2026, 22:41 CST, backhouse, gcc 13 Release, 0 warnings, tree on the RAM disk /dev/shm/n29_antimatter; all measured; output in antimatter/field_checks_2026-11-29.txt).
+
+| Check | Measured | Bar |
+|---|---|---|
+| C0 K(0.5), E(0.5) | 2.2e-16, 2.2e-16 | 1e-14 |
+| C0 Legendre's relation, worst of 200 m | 1.8e-15 | 1e-13 |
+| C1 loop B_z at r = 0 | 0 | 1e-14 |
+| C1 loop B_z at r = 1e-7 a (elliptic path) | 7.6e-15 | 1e-12 |
+| C1 loop B_r at r = 1e-7 a against the paraxial value | 1.9e-14 | 1e-10 |
+| C1 solenoid, N = 400 loops | 3.3e-6 | 1e-4 |
+| C1 solenoid error ratio, N = 100 over 200 | 4.0001 | 3.5 to 4.5 |
+| C2 B_r = -dA/dz, B_z = (1/r) d(r A)/dr, worst of 1,000 | 6.7e-9, 7.2e-9 | 1e-7 |
+| C3 div B, worst of 1,000 | 1.2e-8 | 1e-7 |
+| C4 dipole limit at 100 a | 1.0e-4 | 1e-3 |
+| C4 error ratio, 100 a over 200 a | 3.9999 | 3.5 to 4.5 |
+| C5 two loops' forces, equal and opposite (4.187e5 N, repelling) | 1.4e-16 | 1e-12 |
