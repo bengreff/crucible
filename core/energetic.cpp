@@ -140,7 +140,8 @@ bool Population::deposit(Particle& p,double dt) {
     bool stop=u/kC<stopping.floorBetaGamma;
     double loss=k0,scale=0;
     if(!stop) {
-        loss=betheStopping(p.mass,p.charge,u,zOverA,excitation)*rho*dt*u/g;
+        // Never a gain: the bracket stays positive above the floor for these atoms (ANTIMATTER.md, section 8).
+        loss=std::fmax(0.0,betheStopping(p.mass,p.charge,u,zOverA,excitation)*rho*dt*u/g);
         if(!(loss<k0)) { stop=true;loss=k0; }
         else {
             if(loss>stopping.coarseFraction*k0) ++tally_.coarseLosses;
