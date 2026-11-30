@@ -78,12 +78,14 @@ class ReactionSource {
   // state and returns the equilibrium.
   void equilibrateUV(double rho, double* z);
   // Isothermal constant-(T, v) equilibrium at T = z[0] (built tables).
-  void equilibrateTV(double rho, double* z);
+  // solver: Cantera's equilibrium solver ("auto" as before; the Table A builder retries a failed node with "gibbs", then
+  // "vcs": fix A1, docs/evidence/TABLE_ALL.md).
+  void equilibrateTV(double rho, double* z, const char* solver = "auto");
 
  private:
   struct Impl;
   std::unique_ptr<Impl> impl_;
-  void equilibrate(double rho, double* z, const char* constraints);
+  void equilibrate(double rho, double* z, const char* constraints, const char* solver = "auto");
 };
 
 // Cantera's mixture-averaged transport fits for the mechanism's species, for the core's own
@@ -136,6 +138,7 @@ class ReactionStep {
   void advance(double rho, double* z, double dt, const Mixing& mixing, const std::vector<std::size_t>& species,
                int samples = 1, const Observer& observe = {});
   long steps() const;  // internal steps taken by the last advance
+  int lastRetries() const { return lastRetries_; }  // follow()'s first-step retries in its last call (fix 3)
 
   // One uninterrupted CVODES integration at fixed density (CVodeReInit from z, CVodeSetStopTime(tEnd),
   // then CVode(..., CV_ONE_STEP) repeatedly), showing the observer every internal step reached. Stops
@@ -148,6 +151,7 @@ class ReactionStep {
  private:
   struct Impl;
   std::unique_ptr<Impl> impl_;
+  int lastRetries_ = 0;
 };
 
 }  // namespace crucible::thermo

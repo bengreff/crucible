@@ -51,6 +51,7 @@
 #include "cantera/base/global.h"
 #include "cantera/core.h"
 #include "core/equilibrium_table.hpp"
+#include "tools/platform.hpp"
 
 using namespace crucible;
 
@@ -330,13 +331,13 @@ int main(int argc, char** argv) {
   const std::size_t lines = nf * nRho;
   std::mutex report;
   double worstElement = 0, worstSum = 0, worstRaw = 0;
-  std::size_t failures = 0;
+  std::size_t failures = 0, retries = 0;
   const auto clock0 = std::chrono::steady_clock::now();
   auto run = [&]() {
     thermo::ReactionSource source(mechanism);
     std::vector<double> zstate(ns + 1), y(ns);
     double element = 0, sum = 0, raw = 0;
-    std::size_t failed = 0;
+    std::size_t failed = 0, retried = 0;
     // Element errors of y against the node's (H, O), and sum Y - 1.
     auto errors = [&](const double* y, const double target[2], double err[2]) {
       double total = 0;
@@ -356,14 +357,30 @@ int main(int argc, char** argv) {
       for (int k = 0; k < nT; ++k) {
         const double t = table.temperature(k);
         double* v = table.values.data() + table.node(i, k, l) * nv;
-        try {
-          zstate[0] = t;
-          std::copy(y.begin(), y.end(), zstate.begin() + 1);
-          source.equilibrateTV(rho, zstate.data());
-        } catch (const std::exception& ex) {
+        // Fix A1 (docs/evidence/TABLE_ALL.md, "The builders' corners on Linux"): a node the default solver fails is
+        // retried from the same start with Cantera's gibbs, then vcs solver; a node it solves is unchanged.
+        // Fix A1' (after A1a's first run, where gibbs and vcs solved none from the previous node's state): each solver is
+        // tried from the previous node's equilibrium, then from the complete-combustion products.
+        bool solved = false;
+        std::string why;
+        const auto fresh = products(s, ns, target[0], target[1], 0);
+        for (int attempt = 0; attempt < 6 && !solved; ++attempt) {
+          const char* solver = attempt % 3 == 0 ? "auto" : attempt % 3 == 1 ? "gibbs" : "vcs";
+          const auto& start = attempt < 3 ? y : fresh;
+          try {
+            zstate[0] = t;
+            std::copy(start.begin(), start.end(), zstate.begin() + 1);
+            source.equilibrateTV(rho, zstate.data(), solver);
+            solved = true;
+            if (attempt > 0) ++retried;
+          } catch (const std::exception& ex) {
+            why = ex.what();
+          }
+        }
+        if (!solved) {
           ++failed;
           std::lock_guard<std::mutex> lock(report);
-          std::fprintf(stderr, "node f %.4f T %.1f rho_r %.3e failed: %s\n", f, t, rho, ex.what());
+          std::fprintf(stderr, "node f %.4f T %.1f rho_r %.3e failed: %s\n", f, t, rho, why.c_str());
           y = products(s, ns, target[0], target[1], 0);
           continue;
         }
@@ -397,6 +414,7 @@ int main(int argc, char** argv) {
     worstSum = std::max(worstSum, sum);
     worstRaw = std::max(worstRaw, raw);
     failures += failed;
+    retries += retried;
   };
   std::vector<std::thread> pool;
   for (int w = 0; w < threads; ++w) pool.emplace_back(run);
@@ -411,10 +429,10 @@ int main(int argc, char** argv) {
                 "Table A built %s by crucible_build_equilibrium_table from %s, Cantera %s; f %zu nodes (%d lean, %d "
                 "rich uniform, node at f_st %.6f, %zu clustered at it and the ends from spacing %.2g), T %d over [%.0f, %.0f] K, ln rho_r %d over "
                 "[%.3g, %.3g] kg/m3; %zu inert species; %zu nodes in %.0f s on %d threads; node element error %.2e from Cantera, %.2e after the "
-                "projection, |sum Y - 1| %.2e, failures %zu",
+                "projection, |sum Y - 1| %.2e, failures %zu (%zu solved by gibbs or vcs, fix A1); built on %s",
                 date, mechanism.c_str(), Cantera::version().c_str(), table.f.size(), fLean, fRich, s.hInWater, clustered, fCluster,
                 nT, minT, maxT, nRho, rhoMin, rhoMax, table.inert.size(), nf * nT * nRho, wall, threads,
-                worstRaw, worstElement, worstSum, failures);
+                worstRaw, worstElement, worstSum, failures, retries, crucible::tools::platform().c_str());
   table.provenance = text;
   std::printf("%s\n", text);
   std::printf("criterion 1 (nodes): element error %.2e, |sum Y - 1| %.2e (limit 1e-12): %s\n", worstElement, worstSum,

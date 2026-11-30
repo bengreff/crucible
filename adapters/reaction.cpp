@@ -368,9 +368,9 @@ void ReactionSource::jacobian(double rho, const double* z, double* jac, double* 
 }
 
 void ReactionSource::equilibrateUV(double rho, double* z) { equilibrate(rho, z, "UV"); }
-void ReactionSource::equilibrateTV(double rho, double* z) { equilibrate(rho, z, "TV"); }
+void ReactionSource::equilibrateTV(double rho, double* z, const char* solver) { equilibrate(rho, z, "TV", solver); }
 
-void ReactionSource::equilibrate(double rho, double* z, const char* constraints) {
+void ReactionSource::equilibrate(double rho, double* z, const char* constraints, const char* solver) {
   // Equilibrium depends only on the elements; integrator round-off negatives (~1e-20)
   // are clipped so the solver starts from an admissible composition.
   auto& gas = *impl_->gas;
@@ -403,7 +403,7 @@ void ReactionSource::equilibrate(double rho, double* z, const char* constraints)
   for (std::size_t k = 0; k < ns; ++k)
     if (frozen[k]) { frozenMass += y[k]; active[k] = 0; }
   impl_->set(z[0], rho, active.data());
-  gas.equilibrate(constraints);
+  gas.equilibrate(constraints, solver);
   z[0] = gas.temperature();
   gas.getMassFractions(active.data());
   for (std::size_t k = 0; k < ns; ++k) z[k + 1] = frozen[k] ? y[k] : active[k] * (1 - frozenMass);
@@ -558,9 +558,35 @@ double ReactionStep::follow(double rho, double* z, double tEnd, const StepObserv
   realtype t = 0.0;
   constexpr long kMaxInternalSteps = 2000000;
   long taken = 0;
+  // Fix 3 (docs/evidence/TABLE_ALL.md, "The builders' corners on Linux"): a first step that fails CVODES's error
+  // test (CV_ERR_FAILURE) is retaken from the same start with a given initial step, 1e-12, 1e-15, then 1e-18 s.
+  // A start whose first step succeeds takes no retry and is unchanged.
+  // Fix 3' (after F3a's first run failed with all three): on down to 1e-27 s, with 20 error-test failures allowed per
+  // step while retrying (CVODES's default 7), both set back after.
+  constexpr double kFirstSteps[] = {1e-12, 1e-15, 1e-18, 1e-21, 1e-24, 1e-27};
+  constexpr int kRetries = 6;
+  int retry = 0;
+  lastRetries_ = 0;
+  auto restore = [&] {
+    CVodeSetInitStep(s.cvode, 0.0);  // later integrations estimate their own
+    CVodeSetMaxErrTestFails(s.cvode, 7);
+  };
   for (;;) {
     const int flag = CVode(s.cvode, tEnd, s.z, &t, CV_ONE_STEP);
-    if (flag < 0) throw std::runtime_error("CVODES failed with flag " + std::to_string(flag));
+    if (flag == CV_ERR_FAILURE && taken == 0 && retry < kRetries) {
+      for (sunindextype i = 0; i < s.n; ++i) NV_Ith_S(s.z, i) = z[i];
+      if (CVodeReInit(s.cvode, 0.0, s.z) != CV_SUCCESS) throw std::runtime_error("CVODES reinit failed");
+      CVodeSetInitStep(s.cvode, kFirstSteps[retry++]);
+      CVodeSetMaxErrTestFails(s.cvode, 20);
+      lastRetries_ = retry;
+      t = 0.0;
+      continue;
+    }
+    if (retry > 0 && taken == 0 && flag >= 0) restore();
+    if (flag < 0) {
+      if (retry > 0) restore();
+      throw std::runtime_error("CVODES failed with flag " + std::to_string(flag) + (retry ? " after " + std::to_string(retry) + " first-step retries" : ""));
+    }
     if (++taken > kMaxInternalSteps) throw std::runtime_error("ReactionStep::follow exceeded its internal step cap");
     const bool keepGoing = observe ? observe(t, NV_DATA_S(s.z)) : true;
     if (!keepGoing || flag == CV_TSTOP_RETURN || t >= tEnd) break;

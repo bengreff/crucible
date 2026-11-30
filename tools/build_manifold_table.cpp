@@ -58,6 +58,7 @@
 #include "cantera/base/global.h"
 #include "cantera/core.h"
 #include "core/manifold_table.hpp"
+#include "tools/platform.hpp"
 
 using namespace crucible;
 
@@ -256,6 +257,7 @@ struct NodeOutcome {
   bool degenerate = false, zeroSpan = false, outside = false;
   double rawElementError = 0, projectedElementError = 0, sumError = 0;
   int branchesIntegrated = 0;
+  int firstStepRetries = 0;  // fix 3 (TABLE_ALL.md): ReactionStep::follow's first-step retries
   double branchTimeSumMs = 0, branchTimeWorstMs = 0;
   double c0 = 0, cEq = 0, cCp = 0, tEq = 0;
   std::string failure;  // the exception's text when integratorFailure
@@ -517,6 +519,7 @@ NodeOutcome buildNode(thermo::ReactionSource& source, thermo::ReactionStep& step
       result.branchTimeSumMs += ms;
       result.branchTimeWorstMs = std::max(result.branchTimeWorstMs, ms);
       ++result.branchesIntegrated;
+      result.firstStepRetries += step.lastRetries();
       return steps;
     };
 
@@ -989,6 +992,7 @@ int main(int argc, char** argv) {
     double worstRaw = 0, worstProjected = 0, worstSum = 0;
     std::array<std::size_t, 4> worstProjectedLoc{};
     std::size_t branchCount = 0;
+    std::size_t firstStepRetries = 0;
     double branchTimeSumMs = 0, branchTimeWorstMs = 0;
     // E2 and E3 (s only).
     double e2QDT = 0, e2QDY = 0, e2QDTLast = 0, e2QDYLast = 0, e2MidDT = 0, e2MidDY = 0;
@@ -1067,6 +1071,7 @@ int main(int argc, char** argv) {
         if (r.projectedElementError > ts.worstProjected) { ts.worstProjected = r.projectedElementError; ts.worstProjectedLoc = {i, j, k, l}; }
         ts.worstSum = std::max(ts.worstSum, r.sumError);
         ts.branchCount += static_cast<std::size_t>(r.branchesIntegrated);
+        ts.firstStepRetries += static_cast<std::size_t>(r.firstStepRetries);
         ts.branchTimeSumMs += r.branchTimeSumMs;
         ts.branchTimeWorstMs = std::max(ts.branchTimeWorstMs, r.branchTimeWorstMs);
         if (r.hasE2) {
@@ -1105,6 +1110,7 @@ int main(int argc, char** argv) {
       if (ts.worstProjected > merged.worstProjected) { merged.worstProjected = ts.worstProjected; merged.worstProjectedLoc = ts.worstProjectedLoc; }
       merged.worstSum = std::max(merged.worstSum, ts.worstSum);
       merged.branchCount += ts.branchCount;
+      merged.firstStepRetries += ts.firstStepRetries;
       merged.branchTimeSumMs += ts.branchTimeSumMs;
       merged.branchTimeWorstMs = std::max(merged.branchTimeWorstMs, ts.branchTimeWorstMs);
       if (ts.e2QDT > merged.e2QDT) { merged.e2QDT = ts.e2QDT; merged.e2QDTLoc = ts.e2QDTLoc; }
@@ -1257,11 +1263,12 @@ int main(int argc, char** argv) {
                 "Table B built %s by crucible_build_manifold_table from %s, Cantera %s; f_H %zu nodes %s, Z_N {%s}, "
                 "eta %d over [0,1], ln rho %d over [%.3g, %.3g] kg/m3; progress variable %s; "
                 "%zu nodes in %.0f s on %d threads; node element error %.2e raw, %.2e after projection, |sum Y - 1| %.2e; "
-                "gates: 2a %s, 2b %s, 2c %s, criterion 1 %s%s",
+                "gates: 2a %s, 2b %s, 2c %s, criterion 1 %s%s; first-step retries %zu (fix 3); built on %s",
                 date, mechanism.c_str(), Cantera::version().c_str(), nFH, fHStr.c_str(), zStr.c_str(), nEta, nLnRho,
                 rhoMin, rhoMax, chosen >= 0 ? candidateNames[chosen] : candidateNames[candidates.back()], totalNodes, buildWall, threads,
                 stats.worstRaw, stats.worstProjected, stats.worstSum, gate2a ? "pass" : "FAIL", gate2b ? "pass" : "FAIL",
-                gate2c ? "pass" : "FAIL", criterion1 ? "pass" : "FAIL", allGatesPass ? "" : " -- GATE FAILURE");
+                gate2c ? "pass" : "FAIL", criterion1 ? "pass" : "FAIL", allGatesPass ? "" : " -- GATE FAILURE",
+                stats.firstStepRetries, crucible::tools::platform().c_str());
   table.provenance = text;
   {
     auto solution = Cantera::newSolution(mechanism, "", "none");

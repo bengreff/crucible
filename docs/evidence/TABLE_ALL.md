@@ -482,3 +482,31 @@ The lead (23:16): the engine's workstation is backhouse, so its tables must buil
 - The rich mixing layer is mostly partly burnt gas mixed with fresh H2, which lies on no single reactor trajectory. TABLE_B.md's probe (4) found that in October, below about 70% burnt.
 - **Recommendation** (for the lead, not decided here): the hot window's 98.8% is not a table's job. The cover that also serves the GPU is a per-cell stiff integrator of our own: Rosenbrock or BDF on the 10-species mechanism, with our own rate and Jacobian code checked against Cantera's as route P's rates were. It would replace CVODES there, on the device as on the CPU.
 - The N gate's 2 dense nodes, and whether 2(c) should cover nodes no RL10 state can reach, are gate questions for the lead.
+
+### Fixes 3 and A1 measured (23:19 to 23:23 CST; RAM disk; Linux x86_64, gcc 13.3.0)
+
+**First runs (as stated at 23:20), both FAIL:**
+- F3a: the 2 nodes still failed, "after 3 first-step retries". F3b: 40 integrator failures, against 41 before.
+  - *Derived afterwards:* with atol 1e-30 and stiffness near 1e13 /s, a radical growing from zero passes CVODES's first error test only near h = 1e-24 s. CVODES gives up after its 7 error-test failures, before reaching that from 1e-18 s.
+- A1a: 297 failures, none solved by gibbs or vcs from the same start, which was the previous T node's equilibrium (essentially pure water, its radicals clipped).
+- A1b, reported on that table: 10,000 random states, |ΔT| median 0.116 K, 99th percentile 1.068 K, max 4.96 K. Criterion 2(a) passes (5 October: 99th percentile 1.06 K on 1e5 states).
+
+**The changes after the first runs (implementation; gates unchanged):**
+- **fix 3':** the first-step retries go on to 1e-21, 1e-24 and 1e-27 s, with 20 error-test failures allowed per step while retrying (CVODES's default is 7), both set back after.
+- **fix A1':** each of auto, gibbs and vcs is tried from the previous node's equilibrium, then from the complete-combustion products.
+
+**Second runs:**
+
+| Gate | Result | Verdict |
+|---|---|---|
+| **F3a**, rl10_s's 5-node build on Linux | 2(c) 0 integrator failures (2 first-step retries). Every gate passes, and the table is written (md5 a7260407). 988 rows identical, every column, to tonight's Linux build; the 2 others are the formerly failing nodes, now integrated (2(b) 0.0032 and 0.0035 K). | **pass** |
+| **F3b**, cover 1's widened build | 2(c) 0 integrator failures (53 retries). E2, 2(b) and criterion 1 pass. 2(a) still FAILs, on the N gate alone, at 2 nodes: f_H 0.7, η 0.1, rho 80, Z_N 0 and 0.3 (T_eq 986 and 984 K); no turn-back over 1e-9. | FAIL (the N gate) |
+| **A1a**, Table A on Linux | 0 failed nodes; 541 nodes needed a retry; criterion 1 passes. Table md5 c016b72e. | **pass** |
+| A1b, reported | the check on 10,000 states, as for the first run's table: 99th percentile 1.068 K, max 4.96 K | |
+| **P1t** | both provenance lines end "built on Linux x86_64, gcc 13.3.0" | **pass** |
+
+- **A1's "a node that converged before is unchanged" holds only for nodes whose start did not change.** In the first run, the node after a failed one started from the products. Now its predecessor converges, so it starts from that equilibrium, fails under auto, and is retried. That is why 541 nodes retry where 297 failed. Their values come by a different path, within the solvers' tolerance, and A1b measures the whole.
+- **What this gives the project (measured):**
+  - Table A and rl10_s now both build on backhouse with every gate passing.
+  - The Mac's tables stay the ones in use. Whether tier 1 moves to the Linux-built rl10_s (it carries TABLE_B.md's deferred 23 October fixes, and its 11 dense nodes finished) is the lead's call.
+- **Cover 1 is down to one gate question:** the N gate at 2 nodes at rho 80 kg/m³, about 985 K (hundreds of MPa), which no RL10 state reaches. Even with them settled, the replay above says cover 1 would place only 60% of the hot window's rich gas and miss 3 K on a third of what it places. The next cover is the per-cell stiff integrator recommended above.
