@@ -20,7 +20,7 @@ e3)
   ;;
 smoke)
   # After the guard commit: rebuild the driver, rerun the selftest and P2 (E1, E3b, E5 on the new binary), then a
-  # development run on the base plus one level with the LOX open from 0.2 ms to 0.6 ms: the composite's rings and the
+  # development run on the base plus one level with the LOX open from 0.2 ms to 0.3 ms (before the igniter at 0.4 ms; a run to 0.6 ms took over 9 minutes on one thread and was stopped): the composite's rings and the
   # injected liquid's power in, which no registered check reaches before a real t_s. Not a check: it must run and print.
   export CRUCIBLE_MANIFOLD_TABLE=/home/greff/crucible_p0/rl10_s.bin
   nice -n 10 cmake --build . -j 4 --target crucible_rl10_tier1 > $R/log/smoke_build.log 2>&1 || { echo BUILD FAILED; grep error $R/log/smoke_build.log | head; exit 1; }
@@ -31,7 +31,7 @@ smoke)
     nice -n 10 timeout 900 $D/build/crucible_rl10_tier1 run development > run.log 2>&1; echo "P2 again: exit $?" )
   grep -a -E "E3b|written|FAILED" $R/runs/p2b/run.log | cut -c1-200
   cmp <(grep -v -E '^meta.label' $R/runs/p2/e1s_DEVELOPMENT_evaluation.tsv) <(grep -v -E '^meta.label' $R/runs/p2b/e1s_DEVELOPMENT_evaluation.tsv) && echo "P2's evaluation file identical to the first run's"
-  ( cd $R/runs/lox && export CRUCIBLE_T1_LEVELS=1 CRUCIBLE_T1_THREADS=1 CRUCIBLE_T1_LEAD=2e-4 CRUCIBLE_T1_END=6e-4 CRUCIBLE_T1_SEED=1 CRUCIBLE_T1_OUT=lox &&
+  ( cd $R/runs/lox && export CRUCIBLE_T1_LEVELS=1 CRUCIBLE_T1_THREADS=1 CRUCIBLE_T1_LEAD=2e-4 CRUCIBLE_T1_END=3e-4 CRUCIBLE_T1_SEED=1 CRUCIBLE_T1_OUT=lox &&
     date && nice -n 10 timeout 1500 $D/build/crucible_rl10_tier1 run development > run.log 2>&1; echo "LOX smoke run: exit $?"; date )
   grep -a -A 24 "^The evaluation" $R/runs/lox/run.log | cut -c1-400
   grep -a -E "FAILED|NOT written|^end |error" $R/runs/lox/run.log | cut -c1-300
