@@ -146,3 +146,17 @@ Built and run on 29 November 2026, 23:12 to 23:15 CST, on backhouse's RAM disk (
 **The change.** The running totals sum over every level: the igniter's energy, the turbulence correction's energy, the clipped and prescribed rho k, and the gas's exchanged energy (the composite's Measurements leaves them at zero). The power in takes the igniter summed over the levels. The closure line adds the turbulence correction's energy as a booked source; it stays out of P_av (it is a model's energy, not a supply), so it falls in the ledger's residual. The evaluation prints beside it each source's mean power over the window: the correction, the clipped and the prescribed rho k, the igniter (level 0 and all levels), the exchanged energy as the gas booked it and as the liquid booked it.
 
 **E6, pass bars.** On P2's run (base alone, to 1 ms) and on the LOX smoke run (base plus one level, LOX open from 0.2 to 0.3 ms): |the closure line| at most 1e-9 of P_av. The bar is derived: the boundary integrals are plain sums over about 1e4 to 1e5 steps with terms up to about ten times P_av, about 1e-10 of P_av at round-off, and a tenfold margin. **Expected:** the correction's mean power on P2 about +158 W (from -2.4e-5 times P_av of 6.64 MW; derived), and on the LOX run about -20 W (+1.8e-6 times 10.9 MW), unless the gas's and the liquid's exchanged energies differ there; the printed sources say which.
+
+**E6: PASS** (29 November, 23:45 to 23:46 CST, backhouse RAM disk, gcc 13.3, 0 warnings, one thread; measured).
+
+| Run | Closure line over P_av | Bar | The turbulence correction's mean power | Expected |
+|---|---|---|---|---|
+| P2 (base alone, to 1 ms) | 5.6e-16 | 1e-9 | +157.6 W | about +158 W |
+| LOX smoke (base plus one level, LOX from 0.2 to 0.3 ms) | -4.3e-17 | 1e-9 | -19.58 W | about -20 W |
+
+- The omitted source was the turbulence correction's energy, as read; with it the closure falls from -2.4e-5 and +1.8e-6 to round-off.
+- The spray's exchange books the same on both sides: -28,769.62 W as the gas booked it and as the liquid booked it, apart by 7e-13 W (LOX run).
+- The clipped rho k is 0 in both windows. The prescribed rho k (1,892 W on P2, 749 W on the LOX run) is booked at fixed total energy and correctly stays out of the line.
+- The igniter is 0 W over both windows, so the summing of the igniter over the levels is a correction made by reading and is not yet exercised by a run.
+- E3b still passes bit for bit. E2's lines are unchanged.
+- E4 (`assemble_band.py --selftest`, L5's hand example through files) ran on backhouse's Python 3.12.3 at 23:13, 23:34 and 23:39 CST: all eleven lines PASS each time.
