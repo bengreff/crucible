@@ -657,6 +657,8 @@ int runCase(const Setup& s) {
                   st.integratedCells, st.coldCells);
     }
     std::printf("\n");
+    // The CVODES fallback by reason, since this process started (ReactingFlow::fallbackReport; TABLE_ALL.md).
+    for (int l = 0; l < amr.levels(); ++l) std::fputs(reacting[static_cast<std::size_t>(l)]->fallbackReport(l).c_str(), stdout);
     std::fflush(stdout);
   };
   auto dump = [&](const std::string& tag) {

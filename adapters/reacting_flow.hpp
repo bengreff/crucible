@@ -28,8 +28,37 @@ namespace crucible::thermo {
 // Frozen leaves composition unchanged.
 enum class Chemistry { FiniteRate, LocalEquilibrium, Frozen };
 
+// The CVODES fallback's reasons (ReactingFlow::fallbackReasonName; docs/evidence/TABLE_ALL.md): Table B's causes
+// (ManifoldRuntime::Cause, whose OutsideAxes is never used here), then OutsideAxes split by its axis.
+enum class FallbackReason : int {
+  HOnly = static_cast<int>(ManifoldRuntime::Cause::Count),  // f_H 1: no O present (H2, H and inerts)
+  OOnly,       // f_H 0: no H present
+  FHBelow,     // H and O present, f_H below the axis
+  FHAbove,     // H and O present, f_H above the axis
+  ZNOutside,
+  EtaBelow,
+  EtaAbove,
+  RhoOutside,
+  Count
+};
+inline constexpr std::size_t kFallbackReasons = static_cast<std::size_t>(FallbackReason::Count);
+
 class ReactingFlow {
  public:
+  // One fallback reason's tally: CVODES updates, their thread time [s], and the refused states' ranges.
+  struct Fallback {
+    long count = 0;
+    double seconds = 0;
+    double tMin = std::numeric_limits<double>::infinity(), tMax = -std::numeric_limits<double>::infinity();
+    double rhoMin = std::numeric_limits<double>::infinity(), rhoMax = -std::numeric_limits<double>::infinity();
+    double fhMin = std::numeric_limits<double>::infinity(), fhMax = -std::numeric_limits<double>::infinity();
+    double etaMin = std::numeric_limits<double>::infinity(), etaMax = -std::numeric_limits<double>::infinity();
+    double yHMin = std::numeric_limits<double>::infinity(), yHMax = -std::numeric_limits<double>::infinity();
+    void add(const Fallback& o);
+  };
+  // The H-only fallback's bins: Y_H by decade (0: at most 1e-14, then to 1e-12, 1e-10, 1e-8, 1e-6, above) and T
+  // (0: below 200 K, then to 500, 1000, 2000 K, above).
+  static constexpr std::size_t kHOnlyYBins = 6, kHOnlyTBins = 5;
   struct Stats {
     long steps = 0;
     long asymmetricSteps = 0;  // flow step came back shorter than planned (step rejection)
@@ -58,7 +87,14 @@ class ReactingFlow {
     long skippedCells = 0, integratedCells = 0;
     // Of the skipped, those left frozen below the cold limit (not checkpointed: counted since this process started).
     long coldCells = 0;
+    // With Table B, the integrated (CVODES) updates by FallbackReason, and the H-only ones binned by Y_H and T
+    // ([y * kHOnlyTBins + t]). Not checkpointed: counted since this process started.
+    std::array<Fallback, kFallbackReasons> fallback{};
+    std::array<long, kHOnlyYBins * kHOnlyTBins> hOnly{};
   };
+  static const char* fallbackReasonName(std::size_t reason);
+  // The fallback tally as text lines, each starting with indent; level names the AMR level.
+  std::string fallbackReport(int level, const char* indent = "  ") const;
   // Sets the flow's thread count (Flow::setThreads), whose pool then runs the reaction loops too;
   // it must not change while this object lives.
   ReactingFlow(Flow& flow, const std::string& mechanism, int threads, double rtol = 1e-8,
@@ -150,6 +186,7 @@ class ReactingFlow {
   std::array<std::size_t, 2> atom_{};
   bool skip_ = true;
   double coldLimit_ = 0;
+  std::size_t hIndex_ = 0;  // the H atom's medium index (the species count if none), for the fallback tally
   void reactTable();
   template <class Self, class Io> static void checkpoint(Self& self, Io& io);
 };

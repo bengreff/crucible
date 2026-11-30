@@ -34,6 +34,8 @@ struct ReactingFlow::Worker {
   long partial = 0;
   // The chemistry skip's tallies of one reaction call.
   long skipped = 0, integrated = 0, cold = 0;
+  std::array<ReactingFlow::Fallback, kFallbackReasons> fallback{};
+  std::array<long, ReactingFlow::kHOnlyYBins * ReactingFlow::kHOnlyTBins> hOnly{};
   std::array<long, 5> frozenWeight{};
   std::vector<long> frozenNode;
   ManifoldRuntime::Work manifold;
@@ -72,6 +74,7 @@ ReactingFlow::ReactingFlow(Flow& flow, const std::string& mechanism, int threads
     return k;
   };
   atom_.fill(mine.size());
+  hIndex_ = find("H");
   for (const auto& [molecule, atom, bit, atomBit, slot] :
        {std::tuple{"H2", "H", kFuel, kFuelAtom, 0}, std::tuple{"O2", "O", kOxidizer, kOxidizerAtom, 1}}) {
     const std::size_t m = find(molecule), a = find(atom);
@@ -259,6 +262,8 @@ void ReactingFlow::react(double dt) {
     w->partial = w->skipped = w->integrated = w->cold = 0;
     w->causes.fill(0);
     w->frozenWeight.fill(0);
+    w->fallback.fill(Fallback{});
+    w->hOnly.fill(0);
     std::fill(w->frozenNode.begin(), w->frozenNode.end(), 0);
   }
   const std::size_t nt = manifold_ ? flow_.turbulence().size() / cells : 0;
@@ -272,11 +277,14 @@ void ReactingFlow::react(double dt) {
       const std::size_t q = list ? (*list)[n] : n;
       const double rho = flow_.state()[q][0];
       auto y = flow_.massFractions(q);
+      auto cause = ManifoldRuntime::Cause::Count;  // Table B's, for the fallback tally
+      double e = 0;
       if (manifold_) {
         // Table B first; CVODES below for a cell it does not handle. e as reactTable takes it.
         const auto& u = flow_.state()[q];
-        const double e = (u[3] - (u[1] * u[1] + u[2] * u[2]) / (2 * rho)) / rho - (nt ? flow_.turbulence()[q * nt] / rho : 0.0);
+        e = (u[3] - (u[1] * u[1] + u[2] * u[2]) / (2 * rho)) / rho - (nt ? flow_.turbulence()[q * nt] / rho : 0.0);
         const auto placed = manifold_->advance(e, rho, flow_.temperature(q), y.data(), dt, worker.manifold);
+        cause = placed.cause;
         ++worker.causes[static_cast<std::size_t>(placed.cause)];
         ++stats_.manifoldCellCauses[q * kCauses + static_cast<std::size_t>(placed.cause)];  // one worker per cell
         if (placed.cause == ManifoldRuntime::Cause::FrozenCorner) {
@@ -319,10 +327,44 @@ void ReactingFlow::react(double dt) {
       if (!equilibrium) ++worker.integrated;
       worker.z[0] = flow_.temperature(q);
       std::copy(y.begin(), y.end(), worker.z.begin() + 1);
+      const bool tally = manifold_ && cause != ManifoldRuntime::Cause::Count;
+      const auto clock1 = tally ? std::chrono::steady_clock::now() : std::chrono::steady_clock::time_point{};
       try {
         if (equilibrium) worker.source.equilibrateUV(rho, worker.z.data());
         else if (closure_) worker.step.advance(rho, worker.z.data(), dt, {mixingTime_[q], segregation_[q]}, closureSpecies_);
         else worker.step.advance(rho, worker.z.data(), dt);
+        if (tally) {
+          // The fallback's reason and the refused state (docs/evidence/TABLE_ALL.md, step 1).
+          const auto co = manifold_->coordinates(e, y.data(), worker.manifold);
+          const auto& tb = manifold_->table();
+          std::size_t reason = static_cast<std::size_t>(cause);
+          if (cause == ManifoldRuntime::Cause::OutsideAxes) {
+            FallbackReason f = FallbackReason::RhoOutside;
+            if (co.fH == 1) f = FallbackReason::HOnly;
+            else if (co.fH == 0) f = FallbackReason::OOnly;
+            else if (co.fH < tb.fH.front()) f = FallbackReason::FHBelow;
+            else if (co.fH > tb.fH.back()) f = FallbackReason::FHAbove;
+            else if (co.zN < tb.zN.front() || co.zN > tb.zN.back()) f = FallbackReason::ZNOutside;
+            else if (co.eta < 0) f = FallbackReason::EtaBelow;
+            else if (co.eta > 1) f = FallbackReason::EtaAbove;
+            reason = static_cast<std::size_t>(f);
+          }
+          const double T = flow_.temperature(q);
+          const double yH = hIndex_ < ns ? y[hIndex_] : 0.0;
+          Fallback& fb = worker.fallback[reason];
+          ++fb.count;
+          fb.seconds += std::chrono::duration<double>(std::chrono::steady_clock::now() - clock1).count();
+          fb.tMin = std::min(fb.tMin, T), fb.tMax = std::max(fb.tMax, T);
+          fb.rhoMin = std::min(fb.rhoMin, rho), fb.rhoMax = std::max(fb.rhoMax, rho);
+          fb.fhMin = std::min(fb.fhMin, co.fH), fb.fhMax = std::max(fb.fhMax, co.fH);
+          fb.etaMin = std::min(fb.etaMin, co.eta), fb.etaMax = std::max(fb.etaMax, co.eta);
+          fb.yHMin = std::min(fb.yHMin, yH), fb.yHMax = std::max(fb.yHMax, yH);
+          if (reason == static_cast<std::size_t>(FallbackReason::HOnly)) {
+            const std::size_t yb = yH <= 1e-14 ? 0 : yH <= 1e-12 ? 1 : yH <= 1e-10 ? 2 : yH <= 1e-8 ? 3 : yH <= 1e-6 ? 4 : 5;
+            const std::size_t tbin = T < 200 ? 0 : T <= 500 ? 1 : T <= 1000 ? 2 : T <= 2000 ? 3 : 4;
+            ++worker.hOnly[yb * kHOnlyTBins + tbin];
+          }
+        }
       } catch (const std::runtime_error& e) {
         // The cell it failed at, for the record (SPEED_PLAN.md 7.3).
         char text[256];
@@ -351,7 +393,68 @@ void ReactingFlow::react(double dt) {
     stats_.skippedCells += w->skipped;
     stats_.coldCells += w->cold;
     stats_.integratedCells += w->integrated;
+    for (std::size_t r = 0; r < kFallbackReasons; ++r) stats_.fallback[r].add(w->fallback[r]);
+    for (std::size_t b = 0; b < w->hOnly.size(); ++b) stats_.hOnly[b] += w->hOnly[b];
   }
+}
+
+void ReactingFlow::Fallback::add(const Fallback& o) {
+  if (o.count == 0) return;
+  count += o.count;
+  seconds += o.seconds;
+  tMin = std::min(tMin, o.tMin), tMax = std::max(tMax, o.tMax);
+  rhoMin = std::min(rhoMin, o.rhoMin), rhoMax = std::max(rhoMax, o.rhoMax);
+  fhMin = std::min(fhMin, o.fhMin), fhMax = std::max(fhMax, o.fhMax);
+  etaMin = std::min(etaMin, o.etaMin), etaMax = std::max(etaMax, o.etaMax);
+  yHMin = std::min(yHMin, o.yHMin), yHMax = std::max(yHMax, o.yHMax);
+}
+
+const char* ReactingFlow::fallbackReasonName(std::size_t reason) {
+  if (reason < static_cast<std::size_t>(ManifoldRuntime::Cause::Count))
+    return ManifoldRuntime::causeName(static_cast<ManifoldRuntime::Cause>(reason));
+  switch (static_cast<FallbackReason>(reason)) {
+    case FallbackReason::HOnly: return "f_H 1 (no O: H2, H and inerts)";
+    case FallbackReason::OOnly: return "f_H 0 (no H)";
+    case FallbackReason::FHBelow: return "f_H below the axis";
+    case FallbackReason::FHAbove: return "f_H above the axis (O present)";
+    case FallbackReason::ZNOutside: return "Z_N outside the axis";
+    case FallbackReason::EtaBelow: return "eta below 0";
+    case FallbackReason::EtaAbove: return "eta above 1";
+    case FallbackReason::RhoOutside: return "rho outside the axis";
+    case FallbackReason::Count: break;
+  }
+  return "?";
+}
+
+std::string ReactingFlow::fallbackReport(int level, const char* indent) const {
+  std::string out;
+  char line[512];
+  const auto& st = stats_;
+  long total = 0;
+  double seconds = 0;
+  for (const auto& f : st.fallback) total += f.count, seconds += f.seconds;
+  std::snprintf(line, sizeof line, "%sfallback level %d: %ld CVODES updates, %.3f thread-s in CVODES; react() wall %.3f s\n", indent,
+                level, total, seconds, st.reactWall);
+  out += line;
+  for (std::size_t r = 0; r < kFallbackReasons; ++r) {
+    const auto& f = st.fallback[r];
+    if (f.count == 0) continue;
+    std::snprintf(line, sizeof line,
+                  "%s  %-34s %ld (%.3f thread-s): T %.4g to %.4g K, rho %.4g to %.4g, f_H %.6g to %.6g, eta %.4g to %.4g, Y_H %.3g to %.3g\n",
+                  indent, fallbackReasonName(r), f.count, f.seconds, f.tMin, f.tMax, f.rhoMin, f.rhoMax, f.fhMin, f.fhMax, f.etaMin,
+                  f.etaMax, f.yHMin, f.yHMax);
+    out += line;
+  }
+  if (st.fallback[static_cast<std::size_t>(FallbackReason::HOnly)].count > 0) {
+    out += indent;
+    out += "  f_H 1 by Y_H (rows: <=1e-14, to 1e-12, 1e-10, 1e-8, 1e-6, above) and T (columns: <200, to 500, 1000, 2000 K, above):";
+    for (std::size_t yb = 0; yb < kHOnlyYBins; ++yb) {
+      out += yb ? " |" : " ";
+      for (std::size_t tb = 0; tb < kHOnlyTBins; ++tb) out += " " + std::to_string(st.hOnly[yb * kHOnlyTBins + tb]);
+    }
+    out += "\n";
+  }
+  return out;
 }
 
 double ReactingFlow::step(double maxDt) {
