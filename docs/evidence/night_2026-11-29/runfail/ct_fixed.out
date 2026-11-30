@@ -1,0 +1,8 @@
+Sun Nov 29 22:19:52 CST 2026
+built 22:19:59
+tier1_selftest: exit 0 in 0 s; 0 FAIL lines; last: 0 check(s) failed
+transport: exit 1 in 210 s; 2 FAIL lines; last: 2 failures
+chemistry_skip: exit 0 in 0 s; 0 FAIL lines; last: 0 failures
+turbulence: exit 0 in 44 s; 0 FAIL lines; last: 0 failures
+core: exit 0 in 32 s; 0 FAIL lines; last: All core verification checks passed.
+Sun Nov 29 22:24:45 CST 2026

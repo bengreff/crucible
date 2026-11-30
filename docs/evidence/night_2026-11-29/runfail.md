@@ -1,10 +1,37 @@
 # runfail: the two run-level failures blocking window H (night of 29 November 2026)
 
-Worker "runfail". Tree on backhouse: `/home/greff/crucible_n29_runfail` (`src` a `git archive` of f381625, `bin` copies of
-`t1_f`, `t1_g`, `t1_h0` and the diagnostic build, `runs`, `log`). Scripts used are in `night_2026-11-29/runfail/`. All
-numbers measured on backhouse (gcc 13, one thread) unless labelled.
+Worker "runfail". All numbers measured on backhouse (gcc 13, one thread) unless labelled. Scripts and the small logs
+are in `night_2026-11-29/runfail/`.
 
-## Task 1: the explicit lead failure at 3.108 ms. Mechanism found; checks pre-registered (this commit); fix not yet built
+**Two disks.** Backhouse's Linux disk went read-only at 22:10 CST (not our doing; the lead's note).
+- **Before 22:10, on the old disk** (`/home/greff/crucible_n29_runfail`, still readable): the reproduction and
+  bisection (c0, d1, d2, d3), the gdb reads of the stalled i10s copy, and F4's two builds and runs.
+- **After 22:10, on the RAM disk** (`/dev/shm/n29_runfail`, gone if WSL restarts): check 5 unfixed and fixed, the
+  fixed tier 1 binary (`bin/t1_fx`, md5 1892d010), run R1 and the other checks on the fix. Their logs are copied
+  into `runfail/`.
+
+## Task 1: the explicit lead failure at 3.108 ms. FIXED (the transport fits held below their floor), tested
+
+**Result (measured, 22:15 to 22:20 CST).**
+- **Check 5** (`runfail/transport_floor_unfixed.log`, `transport_floor_fixed.log`): unfixed FAIL on all four parts
+  ((a) 11,490, (b) 7,068 and (c) 13,280 of 16,000 points; (d) 1.0 against 1e-12); fixed PASS ((a) to (c) 0 points,
+  (d) 2.2e-16). H2's viscosity at 5.8553 K is 8.36e-7 Pa s with the fix, where the polynomial gave 6.61e-14.
+  - One test correction after the first run, recorded in the test's header with the first results: (a) asked a pure
+    gas's own diffusion coefficient to be positive, and it is zero by its definition ((1 - Y_k) / sum). The rule
+    and (b) to (d) are as registered.
+- **R1** (`runfail/r1_progress.log`): e1s's settings on the fixed build from 0, cold limit on. **PASS**: exit 0 at
+  5.000 ms in 223 s, 17,300 base steps, 0 redone, no error; the gas budget at most 5.80e-14 at the ten progress
+  lines (limit 1e-11).
+  - What R1 does and does not show: the fix changes the trajectory, so passing 3.108 ms alone would not prove the
+    fault gone. Check 5 is the proof that the viscosity can no longer run to zero below 60 K; R1 shows the lead runs
+    with the rule in place.
+- **The other checks on the fix** (`runfail/ct.sh`, `ct_fixed.out`; one thread each, 22:20 to 22:25 CST): tier 1's
+  selftest 0 failed; chemistry_skip 0 failures; turbulence 0 failures (44 s); core "All core verification checks
+  passed" (32 s); transport 2 failures (210 s), both the long-standing ones with their old values (check 1's
+  radial momentum order 1.218 and 4b's 1.444 against 1.8, the same digits as `face_inlet/ctest_2026-10-22_backhouse.txt`),
+  and check 5 passing inside it. Those two cases are above 600 K, where the fix changes nothing.
+- **e1, e1h and i10k are no longer references** for any binary with this fix: the lead's trajectory changes wherever
+  the gas is under 60 K. Window L and window H need a new explicit reference (prepared below, not launched).
 
 **The switch (measured).** `runs/c0`: e1s's settings on `t1_f` with `CRUCIBLE_CHEM_COLD=0`, from 0 to 3.3 ms: exit 0,
 311 s, 0 cold updates. e1s (cold limit on) stopped at 3.108 ms.
@@ -107,16 +134,23 @@ advance to return in 30 s with at most 1,000 sub-steps and F3's bounds.
 
 ## On backhouse
 
-Nothing of mine is running (22:06 CST). Stopped by PID: the stalled copy `runs/i10s` (wrapper 3826, binary 3833).
-Finished: c0, d1, d2, d3 (each with a `done` file), the F4 builds and runs (`log/f4.done`).
+Nothing of mine is running (22:26 CST). Stopped by PID: the stalled copy `runs/i10s` (wrapper 3826, binary 3833).
+Finished on the old disk: c0, d1, d2, d3, the F4 builds and runs. Finished on the RAM disk: check 5 (twice each
+way), R1 (`runs/r1`, `done` reads exit 0), the other checks (`log/ct.done`).
 `CrucibleWSLKeepalive` was found `Ready` (not running) at about 21:41 with the distro just restarted; started with
 `schtasks /run /tn CrucibleWSLKeepalive` (tools/resume/README.md's own step).
 
 ## Prepared, not launched
-- The explicit reference on the fix, e1's settings from 0 to 20 ms (window L's and window H's reference): about 26
-  minutes on one thread. `runfail/d1.sh`'s environment with `CRUCIBLE_T1_END=20e-3` on the fixed binary.
+- **The explicit reference on the fix**, e1's settings from 0 to 20 ms (window L's reference, and the lead of window
+  H's): about 15 to 26 minutes on one thread (derived: R1 took 223 s to 5 ms alone on the box; e1 took 1,582 s to
+  20 ms under load on 5 November). To launch, with a tier 1 binary of this fix at `$R/bin/t1_fx`:
+  `bash $R/fx.sh run e1fx 20e-3` (`runfail/fx.sh`; e1s's and e1's environment, one thread, a checkpoint every 5
+  minutes, `done` file in `$R/runs/e1fx`). Pre-registered pass: exit 0 at 20 ms, the gas budget under 1e-11 at
+  every progress line, the lead's gate passing at t_L if the run is taken past it.
 
 ## Next
-1. Build check 5 unfixed (FAIL expected), then the fix (PASS), then R1 on the fixed tier 1 build.
-2. Then, from the lead: the driver's moving-window settle judge with a unit test on synthetic series; then the
-   periodMean port (PERIOD_MEAN.md, "Not fixed").
+1. From the lead: the periodMean port to tier 1's series and the AMR composite (PERIOD_MEAN.md, "Not fixed").
+2. From the lead: the outlet's total energy flow booked as a rate and an integral in `Measurements`, and the exit
+   column's rho k, for the shared ledger (docs/LEDGER.md, section 7, "Next (L4c)"), with a core test.
+3. The moving-window settle judge the lead also listed is already built (tier1_run_definition.md, "Built on 24
+   October"; R4 (d) to (g) in tier 1's selftest, 0 failed on the fixed build).

@@ -1,0 +1,84 @@
+launch 2026-11-29 22:15:43 CST, load 4.87, binary 1892d010, extra: 
+     one step: dt 1.436e-06 s, budgets mass -3.537e-16, energy 1.364e-15
+development: base 149 x 16 plus 0 levels (149 x 16 finest), 1 threads, to 5 ms, CFL 0.4; parcels 5e+05 per s per injector; throat station 33 (A_t 1.236549e-02 m2), p0 column 7 at z 75.5376 mm, face area 5.333988e-02 m2
+--- t 0.000 ms  [DEVELOPMENT (protocol §6): not the reported case]
+  0 base steps (0 redone), 0 regrids; wall 0 s, the spray's share 0.0%, p0's 0.5% (0 SP solves over 0 cells, 0 frozen); active cells
+  F_vac 0 N, Isp_vac 0 s (chamber flow) and 0 s (engine-inlet flow); outlet 0 kg/s
+  p0 nan Pa, face pressure 1000 Pa, c* nan m/s; hot-gas wall -0 W, face -0 W (gas to wall)
+  budgets: none before the first step
+  chemistry skipped / integrated (ReactingFlow::setChemistrySkip): level 0: 0 / 0 (0 cold since this process started)
+--- t 0.500 ms  [DEVELOPMENT (protocol §6): not the reported case]
+  1296 base steps (0 redone), 0 regrids; wall 17 s, the spray's share 0.0%, p0's 0.0% (4287 SP solves over 800 cells, 781 frozen); active cells
+  F_vac 3712.71 N, Isp_vac 22.653 s (chamber flow) and 22.6064 s (engine-inlet flow); outlet 0.00157568 kg/s
+  p0 96794.1 Pa, face pressure 32899.7 Pa, c* 759614 m/s; hot-gas wall -28837.2 W, face -54.1088 W (gas to wall)
+  budgets: (a) gas 6.73e-15, (b) liquid 0.00e+00, (c) whole system 6.73e-15 (limit 1e-11)
+  chemistry skipped / integrated (ReactingFlow::setChemistrySkip): level 0: 2974525 / 115139 (85 cold since this process started)
+  exchange bound: smallest inf s since the last line; 0 base steps shortened by it so far; 0 flashes so far, 0 kg flashed
+--- t 1.000 ms  [DEVELOPMENT (protocol §6): not the reported case]
+  2985 base steps (0 redone), 0 regrids; wall 44 s, the spray's share 0.0%, p0's 0.0% (8495 SP solves over 1600 cells, 1581 frozen); active cells
+  F_vac 5333.96 N, Isp_vac 32.545 s (chamber flow) and 32.478 s (engine-inlet flow); outlet 0.00328286 kg/s
+  p0 156906 Pa, face pressure 108365 Pa, c* 591015 m/s; hot-gas wall -98031.4 W, face -21.493 W (gas to wall)
+  budgets: (a) gas 7.25e-15, (b) liquid 0.00e+00, (c) whole system 7.25e-15 (limit 1e-11)
+  chemistry skipped / integrated (ReactingFlow::setChemistrySkip): level 0: 6345221 / 771019 (292 cold since this process started)
+  exchange bound: smallest inf s since the last line; 0 base steps shortened by it so far; 0 flashes so far, 0 kg flashed
+--- t 1.500 ms  [DEVELOPMENT (protocol §6): not the reported case]
+  4682 base steps (0 redone), 0 regrids; wall 69 s, the spray's share 0.0%, p0's 0.0% (12041 SP solves over 2400 cells, 2381 frozen); active cells
+  F_vac 5833.77 N, Isp_vac 35.5946 s (chamber flow) and 35.5213 s (engine-inlet flow); outlet 5.0359 kg/s
+  p0 194808 Pa, face pressure 146736 Pa, c* 478.344 m/s; hot-gas wall -145889 W, face -14.8223 W (gas to wall)
+  budgets: (a) gas 2.28e-14, (b) liquid 0.00e+00, (c) whole system 2.28e-14 (limit 1e-11)
+  chemistry skipped / integrated (ReactingFlow::setChemistrySkip): level 0: 9975474 / 1186414 (54929 cold since this process started)
+  exchange bound: smallest inf s since the last line; 0 base steps shortened by it so far; 0 flashes so far, 0 kg flashed
+--- t 2.000 ms  [DEVELOPMENT (protocol §6): not the reported case]
+  6474 base steps (0 redone), 0 regrids; wall 92 s, the spray's share 0.0%, p0's 0.0% (15471 SP solves over 3200 cells, 3181 frozen); active cells
+  F_vac 5517.62 N, Isp_vac 33.6656 s (chamber flow) and 33.5963 s (engine-inlet flow); outlet 5.47305 kg/s
+  p0 224135 Pa, face pressure 176287 Pa, c* 506.398 m/s; hot-gas wall -150599 W, face -13.0361 W (gas to wall)
+  budgets: (a) gas 3.52e-14, (b) liquid 0.00e+00, (c) whole system 3.52e-14 (limit 1e-11)
+  chemistry skipped / integrated (ReactingFlow::setChemistrySkip): level 0: 14132317 / 1301699 (178872 cold since this process started)
+  exchange bound: smallest inf s since the last line; 0 base steps shortened by it so far; 0 flashes so far, 0 kg flashed
+--- t 2.500 ms  [DEVELOPMENT (protocol §6): not the reported case]
+  8232 base steps (0 redone), 0 regrids; wall 114 s, the spray's share 0.0%, p0's 0.0% (18856 SP solves over 4000 cells, 3981 frozen); active cells
+  F_vac 5346.96 N, Isp_vac 32.6243 s (chamber flow) and 32.5572 s (engine-inlet flow); outlet 4.26413 kg/s
+  p0 244496 Pa, face pressure 199731 Pa, c* 709.01 m/s; hot-gas wall -172945 W, face -10.8961 W (gas to wall)
+  budgets: (a) gas 2.28e-14, (b) liquid 0.00e+00, (c) whole system 2.28e-14 (limit 1e-11)
+  chemistry skipped / integrated (ReactingFlow::setChemistrySkip): level 0: 18302395 / 1322693 (311966 cold since this process started)
+  exchange bound: smallest inf s since the last line; 0 base steps shortened by it so far; 0 flashes so far, 0 kg flashed
+--- t 3.000 ms  [DEVELOPMENT (protocol §6): not the reported case]
+  9982 base steps (0 redone), 0 regrids; wall 136 s, the spray's share 0.0%, p0's 0.0% (22193 SP solves over 4800 cells, 4781 frozen); active cells
+  F_vac 5240.18 N, Isp_vac 31.9728 s (chamber flow) and 31.907 s (engine-inlet flow); outlet 3.41831 kg/s
+  p0 258831 Pa, face pressure 217242 Pa, c* 936.304 m/s; hot-gas wall -191906 W, face -9.4442 W (gas to wall)
+  budgets: (a) gas 3.11e-14, (b) liquid 0.00e+00, (c) whole system 3.11e-14 (limit 1e-11)
+  chemistry skipped / integrated (ReactingFlow::setChemistrySkip): level 0: 22474395 / 1322693 (435020 cold since this process started)
+  exchange bound: smallest inf s since the last line; 0 base steps shortened by it so far; 0 flashes so far, 0 kg flashed
+--- t 3.500 ms  [DEVELOPMENT (protocol §6): not the reported case]
+  11767 base steps (0 redone), 0 regrids; wall 158 s, the spray's share 0.0%, p0's 0.0% (25543 SP solves over 5600 cells, 5581 frozen); active cells
+  F_vac 5264.11 N, Isp_vac 32.1188 s (chamber flow) and 32.0527 s (engine-inlet flow); outlet 2.227 kg/s
+  p0 268849 Pa, face pressure 229388 Pa, c* 1492.79 m/s; hot-gas wall -204918 W, face -8.54776 W (gas to wall)
+  budgets: (a) gas 5.18e-14, (b) liquid 0.00e+00, (c) whole system 5.18e-14 (limit 1e-11)
+  chemistry skipped / integrated (ReactingFlow::setChemistrySkip): level 0: 26729835 / 1322693 (555286 cold since this process started)
+  exchange bound: smallest inf s since the last line; 0 base steps shortened by it so far; 0 flashes so far, 0 kg flashed
+--- t 4.000 ms  [DEVELOPMENT (protocol §6): not the reported case]
+  13600 base steps (0 redone), 0 regrids; wall 179 s, the spray's share 0.0%, p0's 0.0% (28932 SP solves over 6400 cells, 6381 frozen); active cells
+  F_vac 5394.37 N, Isp_vac 32.9136 s (chamber flow) and 32.8459 s (engine-inlet flow); outlet 2.30984 kg/s
+  p0 276086 Pa, face pressure 237969 Pa, c* 1477.99 m/s; hot-gas wall -210736 W, face -7.98027 W (gas to wall)
+  budgets: (a) gas 4.56e-14, (b) liquid 0.00e+00, (c) whole system 4.56e-14 (limit 1e-11)
+  chemistry skipped / integrated (ReactingFlow::setChemistrySkip): level 0: 31099707 / 1322693 (651313 cold since this process started)
+  exchange bound: smallest inf s since the last line; 0 base steps shortened by it so far; 0 flashes so far, 0 kg flashed
+--- t 4.500 ms  [DEVELOPMENT (protocol §6): not the reported case]
+  15450 base steps (0 redone), 0 regrids; wall 201 s, the spray's share 0.0%, p0's 0.0% (32333 SP solves over 7200 cells, 7181 frozen); active cells
+  F_vac 5492.09 N, Isp_vac 33.5098 s (chamber flow) and 33.4408 s (engine-inlet flow); outlet 2.36962 kg/s
+  p0 281644 Pa, face pressure 244462 Pa, c* 1469.71 m/s; hot-gas wall -217437 W, face -7.57476 W (gas to wall)
+  budgets: (a) gas 8.29e-15, (b) liquid 0.00e+00, (c) whole system 8.29e-15 (limit 1e-11)
+  chemistry skipped / integrated (ReactingFlow::setChemistrySkip): level 0: 35510107 / 1322693 (728732 cold since this process started)
+  exchange bound: smallest inf s since the last line; 0 base steps shortened by it so far; 0 flashes so far, 0 kg flashed
+--- t 5.000 ms  [DEVELOPMENT (protocol §6): not the reported case]
+  17300 base steps (0 redone), 0 regrids; wall 223 s, the spray's share 0.0%, p0's 0.0% (35718 SP solves over 8000 cells, 7981 frozen); active cells
+  F_vac 5574.24 N, Isp_vac 34.011 s (chamber flow) and 33.9411 s (engine-inlet flow); outlet 2.43245 kg/s
+  p0 286189 Pa, face pressure 249713 Pa, c* 1454.86 m/s; hot-gas wall -231021 W, face -7.2562 W (gas to wall)
+  budgets: (a) gas 5.80e-14, (b) liquid 0.00e+00, (c) whole system 5.80e-14 (limit 1e-11)
+  chemistry skipped / integrated (ReactingFlow::setChemistrySkip): level 0: 39920507 / 1322693 (794123 cold since this process started)
+  exchange bound: smallest inf s since the last line; 0 base steps shortened by it so far; 0 flashes so far, 0 kg flashed
+end [DEVELOPMENT (protocol §6): not the reported case]: 500 samples, the grid to 0 s; face area to 0 at worst; 0 non-finite values; 7 samples with p0 or c* undefined (no forward flux); worst budgets (a) 5.80e-14, (b) 0.00e+00, (c) 5.80e-14; 0 base steps shortened by the exchange bound; 0 flashes, 0 kg flashed
+real 222.93
+exit 0
+9e89e5e99d846f1bb2bad9bf4fdbd9b3  /dev/shm/n29_runfail/runs/r1/e1s_DEVELOPMENT_series.csv
+502 /dev/shm/n29_runfail/runs/r1/e1s_DEVELOPMENT_series.csv
