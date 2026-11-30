@@ -1,0 +1,73 @@
+# The antimatter regime, milestone A: charged products in a coil's field
+
+Started 29 November 2026 (worker "antimatter"). TECHNICAL_PLAN.md, *Dated plan to January*, row A: annihilation products as particle populations in the shared engine, a relativistic pusher in the coil field, decay, escape, thrust from escaping momentum plus the coil's reaction, orbit checks, and a blind comparison with the published Geant4 antimatter-nozzle study (Keane and Zhang, arXiv:1205.2281, not opened).
+
+This file states the design and the checks before the code they judge (project rule). Results are entered in section 6 as they are measured, each labelled measured, derived or guessed.
+
+## 1. What is shared with the chemical regime, and what is not
+
+Shared (Ben, 29 November: "consistent assumptions and methods across regimes, if not similar computational algorithms"):
+- **The control volume and the ledger.** A particle that leaves the device's boundary becomes an efflux element of `ledger::Inputs`, the same kind of element as an exit-plane gas ring or a spray parcel leaving. Thrust, effective exhaust speed, efficiency and every loss line come from `ledger::evaluate`, with the relativistic extension of LEDGER.md (check L6). The band of any reported number is `ledger::Band`, the same rule and source classes.
+- **The population's form.** Like the spray's parcels (core/spray.hpp), a macro-particle carries a weight (real particles per macro-particle, the parcel's `count`), its own random stream (splitmix64, as the parcel's), and its exchange with the device is booked in running totals (mass, energy, momentum: born, escaped, absorbed, decayed, given by the field).
+- **The sign convention.** +z is the exhaust direction; thrust is the force on the device against it, as `Measurements` (core/flow.hpp).
+- **The momentum cross-check.** Device thrust is computed twice and compared, never summed: from the device side (the source's reaction, the coil's reaction, the walls' absorbed momentum) and from the efflux (the ledger's F). The gas regime does the same with `deviceThrust` against `exitPlaneThrust`.
+
+Not shared yet (stated, not hidden):
+- The particles do not exchange with a `Flow` tonight: there is no medium in the beamed-core case. Deposition into the medium (`Flow::exchange`, the spray's path) is the next step; the population's tallies already have its form.
+- The field is applied and static: the particles' own currents do not change it (a dilute-population approximation, untested here), and no coil circuit or induction is modelled. TECHNICAL_PLAN section 5 asks this to be labelled: these are prescribed-field test problems that neglect backreaction.
+- The particles' charge does not enter any field equation.
+
+## 2. Design
+
+**The applied field (`core/coil.*`).** Coaxial circular current loops in (r, z): A_theta, B_r and B_z from the exact elliptic-integral formulas (Smythe; Jackson 5.37), with K(m) and E(m) by the arithmetic-geometric mean. The near-axis cancellations are removed: with c_n the AGM's sequence (c_0^2 = m, c_{n+1} = c_n^2 / (4 a_{n+1})), K - E = K sum_{n>=0} 2^(n-1) c_n^2 and D = (1 - m/2) K - E = K sum_{n>=1} 2^(n-1) c_n^2, so every bracket is formed from positive series. A finite solenoid is a stack of loops at the midpoints of equal slices. A paraxial field defined by its on-axis profile b(z) (B_z = b, B_r = -(r/2) b') is the second kind; with b linear it is an exact vacuum field (curl and divergence zero), the idealized nozzle of section 5. Both are a `Field`: the interface takes (r, z) and returns (B_r, B_z), so the magnetic nozzle (worker "mhd") uses the same module. The force on a coaxial current ring of current I at (r, z) is F_z = -2 pi r I B_r (the coil feels the opposite).
+
+**The population (`core/energetic.*`).** Per macro-particle: Cartesian position (x, y, z) and momentum per rest mass u = gamma v (three components), rest mass, charge, weight, proper-time age, the proper age at which it decays (drawn at birth from exp(-tau'/tau), infinity if stable), species. Cartesian state keeps the three momentum components and the true trajectory, as TECHNICAL_PLAN section 5 asks; the field is read at r = hypot(x, y) and rotated, so the ensemble stays axisymmetric while each particle's orbit is not confined to a plane.
+
+**The pusher.** The relativistic Boris rotation as the kick of a drift-kick-drift step: x += (dt/2) u / gamma; u rotated by the field at the new x (pure magnetic field: |u| and gamma unchanged); x += (dt/2) u / gamma. Each part preserves phase-space volume, so the step does; |u| is preserved to round-off; positions and momenta are at the same times, so escape is booked with a momentum at the escape time. In a uniform field the synchronized positions lie exactly on the analytic gyro-circle (derived: the drift-kick-drift position is the chord midpoint of the leapfrog's polygon), and the phase advance per step is 2 atan(Omega dt / 2), Omega = qB / (gamma m).
+
+**Decay.** Optional, with time dilation as an option: the proper age advances by dt / gamma (or dt with dilation off). When it passes the drawn decay age, the particle decays at the end of that step. Pi+ -> mu+ nu_mu (and its charge conjugate): the two-body kinematics, isotropic in the pion's rest frame, boosted to the lab; the muon continues as a charged particle (stable tonight: its 2.197 us lifetime is long against the nozzle transit, guessed), the neutrino leaves the device carrying its energy and momentum (booked as radiated). Masses and lifetime: m_pi 139.57039 MeV, m_mu 105.6583755 MeV, tau_pi 26.033 ns (PDG values as the brief).
+
+**Boundaries.** The control volume is z_min <= z <= z_max, r <= R, each of the three faces declared open (an escaping particle becomes an efflux element) or absorbing (its momentum and energy go to the device's structure). A particle is tested after each step; a crossing is booked at the end of that step with the step's state (escape position resolved to one step, declared).
+
+**Into the ledger.** Each escaped macro-particle is one element: dm = weight times rest mass per unit time of the period (for a steady source, the birth rate times the weight), u_z and u_t (= hypot(u_x, u_y)), no pressure force, no enthalpy lines (a free particle has no internal energy above its rest mass). Absorbed kinetic power is the "wall heat" line; kinetic energy still in flight is "storage"; the neutrino's energy flow is "radiated". The available power for the nozzle case is the born charged products' kinetic power plus the kinetic energy decays release (the rest-mass difference).
+
+**Nozzle efficiency** (the brief's definition): the fraction of the charged particles' momentum magnitude at birth that ends up as axial thrust, eta_n = (sum over escaped charged particles of p_z) / (sum over born charged particles of |p|). Backward escapes count against it; absorbed particles add nothing. The numerator is the ledger's momentum flow M.
+
+## 3. Units and constants
+
+SI throughout. c = 299,792,458 m/s; e = 1.602176634e-19 C; mu_0 = 1.25663706212e-6 N/A^2 (CODATA 2018); 1 MeV/c^2 = 1.78266192e-30 kg.
+
+## 4. Checks, pre-registered
+
+Written on 29 November 2026 at 22:20 CST, before core/coil.*, core/energetic.* or tests/energetic_tests.cpp exist. Binary: `crucible_energetic_tests` (ctest `energetic_verification`). The ledger's own check L6 is in LEDGER.md section 6.
+
+**The field (core/coil).**
+- **C0, the elliptic integrals.** K(0.5) = 1.8540746773013719 and E(0.5) = 1.3506438810476755 within 1e-14; Legendre's relation E(m) K(1-m) + E(1-m) K(m) - K(m) K(1-m) = pi/2 within 1e-13 at 200 random m in [1e-6, 1 - 1e-6].
+- **C1, on the axis.** One loop, a = 1.5 m, I = 1e6 A, 101 points z in [-5a, 5a]: at r = 0, B_z = mu_0 I a^2 / (2 (a^2 + z^2)^(3/2)) within 1e-14 relative; at r = 1e-7 a (the elliptic path), B_z within 1e-12 relative of the same and B_r within 1e-10 relative of the paraxial value -(r/2) dB_z/dz (the dropped terms are O((r/a)^2) = 1e-14, derived). A solenoid of radius a, length 2.5a, as N loops: on the axis at 21 points in [z1 - a, z2 + a] against the continuous closed form mu_0 n I / 2 [(z - z1)/sqrt((z - z1)^2 + a^2) - (z - z2)/sqrt((z - z2)^2 + a^2)], the largest relative error at N = 400 at most 1e-4, and the error ratio N = 100 over N = 200 between 3.5 and 4.5 (midpoint rule, second order).
+- **C2, B = curl A.** Three coaxial loops of different radii and currents; 1,000 random points with r in [0.05a, 3a], z in [-3a, 3a], at least 0.25a from every wire: B_r = -dA/dz and B_z = (1/r) d(r A)/dr by fourth-order central differences with h = 2e-3 a, each within 1e-7 of |B| (truncation about (h/d)^4, derived).
+- **C3, div B = 0.** The same points and stencil: (1/r) d(r B_r)/dr + dB_z/dz within 1e-7 of |B| / a.
+- **C4, the far field.** One loop at polar angle 30 degrees from the axis: the vector difference from the dipole field of m = I pi a^2 at R = 100a within 1e-3 of the dipole's magnitude, and the ratio of that error at 100a over 200a between 3.5 and 4.5 (the next multipole falls as (a/R)^2).
+- **C5, the reaction.** Two coaxial loops (radii 1.5 and 1.0 m, currents 1e6 and -4e5 A, 0.7 m apart): the force on loop 2 from loop 1's field and the force on loop 1 from loop 2's field are equal and opposite within 1e-12 relative (mutual-inductance symmetry, a test of B_r away from the axis that does not reuse its formula's symmetry).
+
+**The particles (core/energetic).**
+- **P1, gyration.** A pi+ with beta = 0.81 perpendicular to a uniform 2 T field along z, born on the axis (its orbit crosses the axis once a period), Omega dt = 0.01, 10 periods: the distance of every synchronized position from the analytic gyro-centre within 1e-10 relative of r_g = gamma m v / (e B); the mean phase advance per step within 1e-10 relative of 2 atan(Omega dt / 2); the period's relative error against 2 pi gamma m / (e B) below 1e-4 and within 1% of its predicted value (Omega dt)^2 / 12 = 8.33e-6 (derived).
+- **P2, energy.** 1e6 steps in a two-loop magnetic bottle (loops a = 1.5 m at z = +-1.5 m, 1e6 A each), a pi+ at beta = 0.81 born at r = 0.05 m, z = 0 with a pitch angle of 85 degrees, Omega dt about 0.05 at birth: the largest relative change of gamma - 1 over the run at most 1e-10 (round-off: |u| is changed only by rounding in each rotation, derived). Whether it stays trapped is reported.
+- **P3, the magnetic moment and the mirror.** The linear paraxial field b(z) = b0 (1 + z / l), b0 = 10 T, l = 50 m (r_g / l about 1e-3); a pi+ at beta = 0.81 born on the axis at z = 0 moving forward at a pitch angle of 60 degrees. Guiding-centre prediction: it reflects where b = b0 / sin^2(60 degrees), z_m = l / 3 = 16.67 m. Pass: the largest z reached within 1% of z_m; the magnetic moment p_perp^2 / B (perpendicular to the local field) within 1% of its initial value along the whole bounce; back at z = 0 its p_z within 1% of minus the initial p_z.
+- **P4, second order.** A pi+ in the three-loop field of C2 over a fixed time of about 20 gyro-periods, at Omega dt = 0.2, 0.1 and 0.05 at birth, against a reference at Omega dt = 0.2 / 64: the position error ratios 0.2 over 0.1 and 0.1 over 0.05 between 3.5 and 4.5.
+- **P5, the zero-field source.** No field, 1e5 pi+ at beta = 0.81 born at the origin, isotropic in antithetic pairs (each direction drawn uniformly on the sphere, then its opposite). (a) All faces open: the net axial momentum of the escaped particles within 1e-14 of their summed |p|. (b) Born on an absorbing back face (z = 0 absorbing, the side and the exit open): eta_n within 4 sigma of 1/4, sigma = sqrt(1 / (24 N)) = 6.5e-4 for the paired draw (derived). (c) In (b), the device-side thrust (source reaction plus the absorbed momentum; no field) equals the ledger's F within 1e-12 of the summed |p|.
+- **P6, decay.** No field, 1e5 pi+ at beta = 0.81 (gamma = 1.70523), a control volume too large to leave, dt = 1e-3 gamma tau. With dilation on, the surviving fraction at lab times gamma tau times 0.5, 1 and 2 within 4 binomial sigma of exp(-t / (gamma tau)); with dilation off, of exp(-t / tau). Every decay conserves energy and momentum within 1e-12 relative, and each muon's invariant mass is m_mu within 1e-12 relative.
+- **P7, the ledger on the escaped population.** The idealized nozzle of section 5 (central geometry), 1e4 pi+, followed until none is left. (a) The ledger's mdot, M and kinetic power equal the population's own escape tallies within 1e-13 relative. (b) Decay off: with P_av the born kinetic power, wall heat the absorbed kinetic power and storage zero, the residual within 1e-10 of P_av. (c) The device-side thrust (source, coil and walls) equals the ledger's F within 1e-10 of the born summed |p|. (d) Decay on: with the decays' released kinetic energy in P_av and the neutrinos' energy flow in the radiated line, the residual within 1e-10 of P_av.
+
+## 5. The beamed-core case and the blind prediction
+
+Inputs supplied by the lead from the study (the only ones used): an idealized solenoid about 3.8 m long and 1.5 m in radius; peak field about 12 T falling linearly along the axis to zero at the exit; no fringe field outside; annihilation point on the axis; charged pions with mean speed 0.81 c treated as independent particles. The paper itself is not opened and its results are not looked up.
+
+Declared here (the lead does not hold these inputs; 22:15 CST message): the field is the exact linear vacuum field b(z) = B0 (1 - z / L) for 0 <= z <= L and r <= R, zero outside; the annihilation point at z_a on the axis; the back face z = 0 open or absorbing; the side r = R open (no structure is described there); the exit z = L open. The prediction is a table over z_a in {0, L/4, L/2, 3L/4} and over the back face (open, absorbing), and one entry is named the central case with its reason. Particles leaving backward count against the thrust (the lead, 22:15).
+
+Free inputs of the driver (geometry as a free variable): L, R, B0, the exit field B_exit (linear between them), z_a, the face treatments, the pion speed or spectrum, decay on or off.
+
+The band follows LEDGER.md section 5: discretization (Omega dt halved; the particle count's statistical error, as plus and minus 2 standard errors), model (decay on against off), input (L, R and B0 at the stated values' last digits: 3.7 and 3.9 m, 1.4 and 1.6 m, 11.5 and 12.5 T; the pion spectrum, monoenergetic against a synthetic spread). Any spectrum not supplied is labelled synthetic.
+
+## 6. Results
+
+(entered as measured)

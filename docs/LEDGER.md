@@ -54,6 +54,20 @@ The **thrust ledger** is the momentum counterpart and already exists in `Measure
 
 Not yet covered: relativistic elements. For them the kinetic line becomes (gamma - 1) c^2 and the momentum gamma u; the definitions above are the low-speed limit. That extension is made with the antimatter regime, with its own check.
 
+### Relativistic elements (added 29 November with the antimatter regime, check L6)
+
+Set `Inputs::relativistic`. Each element's axialVelocity and transverseSpeed are then the components of its momentum per rest mass, u = gamma v, and dm is its rest-mass flow, so M = sum dm u_z is the momentum flow exactly. Kinetic energy per rest mass is (gamma - 1) c^2 = u^2 / (gamma + 1), gamma = sqrt(1 + u^2 / c^2). Every line keeps its meaning, and each formula below becomes the one above as u / c -> 0:
+- kinetic power: sum dm u^2 / (gamma + 1);
+- transverse: sum dm c^2 (gamma - gamma_z) = sum dm u_t^2 / (gamma + gamma_z), gamma_z = sqrt(1 + u_z^2 / c^2): the energy of the motion off the axis at the element's own axial momentum;
+- momentum power: the kinetic power of a uniform collimated beam with the same momentum flow and mass flow, mdot u_M^2 / (gamma_M + 1), u_M = M / mdot;
+- non-uniform: sum dm u_z^2 / (gamma_z + 1) less the momentum power; never negative (gamma_z is convex in u_z, Jensen's inequality, as Cauchy-Schwarz at low speed);
+- jet power: the kinetic power of a uniform collimated beam with the same thrust and mass flow, mdot u_F^2 / (gamma_F + 1), u_F = F / mdot; the pressure credit is jet power less momentum power, as before;
+- **efficiency** eta = P_jet / P_av: the share of the available power that a perfect collimated beam with the same thrust and the same mass flow would need. At low speed it is F^2 / (2 mdot P_av), the definition above. The energy arithmetic of the loss lines is unchanged.
+- **thrust ratio** F / F_max, with F_max = mdot c sqrt(gamma*^2 - 1), gamma* = 1 + P_av / (mdot c^2): the thrust per unit of energy flow compared with the ideal collimated beam of the same energy flow and mass flow. At low speed F_max = sqrt(2 mdot P_av) = mdot c_max, so the thrust ratio is sqrt(eta). Relativistically the two differ, and the thrust ratio is the one that compares thrust for a given power (a photon rocket has F / P = 1 / c and thrust ratio 1 in the limit of vanishing mass flow). Both are printed.
+- c = F / mdot is then a momentum per rest mass and may exceed the speed of light; Isp = c / g0 keeps its definition through the rest-mass flow.
+
+Two lines are added for every regime and change nothing above: the **scalar momentum flow** sum dm |u| (the thrust if every element were turned onto the axis) with the **axial fraction** M / (sum dm |u|), and the **radiated** line, the energy flow [W] leaving in massless products (photons, neutrinos), with their axial momentum flow added to F. Both inputs default to zero; the radiated momentum enters F only when `relativistic` is set, so the nonrelativistic arithmetic is bit for bit what it was.
+
 ## 4. What each regime fills in
 
 | Line | Chemical (built) | Magnetic nozzle | Pulsed fusion | Antimatter |
@@ -92,6 +106,8 @@ Written on 29 November 2026 before `core/ledger.*` and `tests/ledger_tests.cpp` 
 - **L4, the chemical engine (a first measurement).** The C1 chamber, settled, with the elements taken from the exit column's cells and the power in from the supplies. Pass: mdot and F rebuilt from the elements agree with the booked period-mean outlet mass flow and exit-plane thrust within 1%, and the residual is within 1% of P_av. The 1% bars are guesses, stated in advance: the elements are cell values one half-cell upstream of the exit face. The lines' values are reported, not judged. The turbulent kinetic energy the exit carries is not an element quantity yet and falls in the residual.
 
 - **L5, the band rule** (written 29 November before `ledger::Band` exists). Central value 100 with four contributions: discretization (-2, +3); model "a" (+1, +4); model "b" (-5, -1); settling (-0.5, +0.5). Expected by the rule of section 5: lower edge 92.5, upper edge 107.5; quadrature shares sqrt(4 + 25 + 0.25) = 5.408326913 below and sqrt(9 + 16 + 0.25) = 5.024937811 above; the model class's subtotals 5 below and 4 above. Pass: each within 1e-12.
+
+- **L6, the relativistic extension** (written 29 November at 22:25 CST before the extension exists; docs/evidence/ANTIMATTER.md). (a) The low-speed limit: L1's 1,000 random sets (the same seed) evaluated with `relativistic` set: every line within 1e-9 of the set's scale of its nonrelativistic value (the corrections are of order (u / c)^2, about 3e-10 at 5 km/s; derived). (b) The identities on 1,000 random relativistic sets (u_z of either sign and u_t up to 10 c, power in, wall heat, storage and radiated random): kinetic = momentum power + non-uniform + transverse and P_jet = momentum power + credit, each within 1e-12 of the scale; non-uniform and transverse never below -1e-12 of the kinetic power; the residual equals P_av less the lines within 1e-12. (c) The relativistic cone: L2's cap (15 degrees, N equal polar slices) with every element at proper speed u = gamma beta c, beta = 0.81, P_av the kinetic power: the axial fraction and the thrust ratio both equal lambda = (1 + cos alpha) / 2, and eta = (gamma_F - 1) / (gamma - 1) with gamma_F = sqrt(1 + (lambda u / c)^2); each within 1e-5 at N = 400, and each error ratio N = 100 over 200 at least 3.5. (d) L1 to L3 and L5 print the same lines as before the extension (docs/evidence/antimatter/ledger_before_2026-11-29.txt, the same machine).
 
 ## 7. Results
 
