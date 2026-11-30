@@ -441,3 +441,44 @@ The registered command, with f_H nodes 0.133333, 0.142857, 0.153846, 0.166667, 0
 - Its 41 integrator failures (2(c)) are all at the dense end: 36 at rho 80 and 5 at rho 19.5 kg/m³, spread over f_H 0.1333 to 0.99 (the most at 0.9, 12).
 - Its 2(a) failure is the N gate at 2 nodes, both at f_H 0.7.
 - H0's rich class reaches rho 2.96 kg/m³ at most, so its cells would use only corners at rho 4.76 or below (inferred from the axis), none of the failing ones. The gates as registered still fail, and the table is not written.
+
+### The builders' corners on Linux, and the platform in the provenance, stated before their code (23:20 CST)
+
+The lead (23:16): the engine's workstation is backhouse, so its tables must build there. The causes below are read from the node reports and builder logs of tonight's runs (measured). The fixes are stated before their code, as TABLE_B.md's fixes 1 and 2 were, with every gate unchanged.
+
+**Table B's integrator failures: CVODES gives up on its very first step.** All 2 on rl10_s's nodes and all 41 on the widened ones end with "CVODES failed with flag -3" after "1 steps recorded, last t 0". Flag −3 is CV_ERR_FAILURE: the error test failed repeatedly, or with |h| = h_min.
+- The starts are extreme, all at rho 19.5 or 80 kg/m³ (pressures up to hundreds of MPa):
+  - cold reactants at rho 80 (for example 466 K, dT/dt −8.7e-12 K/s, T_eq 2,902 K), whose rates are nil at the start and branch within a step CVODES's first estimate takes;
+  - hot upper branches at rho 80 (about 5,512 K, dT/dt −2.5e13 K/s);
+  - reactants at rho 19.5 already at about 5,640 K (f_H 0.7, η 1).
+- *Inferred:* CVODES's own first-step estimate lands where its error test fails 7 times running. On the Mac the rounding happened to let the first step through at rl10_s's 2 nodes.
+- **Fix 3 (`ReactionStep::follow`, which only the builders call):**
+  - If the first internal step fails with CV_ERR_FAILURE, the integration restarts from the same state with an initial step of 1e-12 s, then 1e-15 s, then 1e-18 s.
+  - After the last, it throws as now. The tolerances, the stop rule and every later step are unchanged.
+  - The retries are counted in the build report.
+  - A branch that succeeded before takes no retry and is unchanged bit for bit.
+
+**Table A's 297 failed nodes: the equilibrium solver returns NaN.** Every one is at f_st (0.1119), 325 to 375 K and rho_r about 1e-8 to 2e-8 kg/m³, and each throws "Phase::setDensity: density must be positive. density = -nan" from inside Cantera's TV equilibrate.
+- There the equilibrium is water to 1e-100 or so, and the element-potential iteration overflows (inferred from the message and the state).
+- **Fix A1 (`crucible_build_equilibrium_table`):**
+  - A node whose equilibrateTV throws is retried with Cantera's `gibbs` solver, then `vcs`, from the same start. SPEED_PLAN 7.5 measured gibbs against ChemEquil on hot states: 2e-7, at 2 to 100 times the cost.
+  - Retries are counted in the provenance. A node that converged before is unchanged bit for bit.
+  - `ReactionSource::equilibrateTV` takes an optional solver name for this, with the default as now.
+
+**The platform in the provenance:** both builders append "on <OS> <machine>, <compiler>" (uname at run time, the compiler's version string at build time) to the provenance line, so a table says where it was built.
+
+**Gates, stated now, judged on backhouse's RAM disk:**
+- **F3a:** rl10_s's registered 5-node build on Linux: 2(c) 0 integrator failures, with the retries counted. Every other node's row is identical, every column, to tonight's Linux build (`rl10s_new.csv`). The 2 nodes are reported in full.
+- **F3b:** the widened build (cover 1's command) reports its gates again. No verdict is expected to change but 2(c); the N gate's 2 nodes at f_H 0.7, η 0.1, rho 80 are a gate question left to the lead (see below).
+- **A1a:** Table A's command on Linux: 0 failed nodes, criterion 1 pass, the retries counted.
+- **A1b:** the builder's `check` (TABLE_A.md: 1e5 random states against Cantera) on the new table is reported against its 5 October numbers (99th percentile |ΔT| 1.06 K).
+- **P1t:** both provenance lines name the platform.
+
+**The hot window's next cover, from H0 and the replay** (measured, reported):
+- The widened table, written anyway for inspection (`CRUCIBLE_TABLE_B_WRITE_ANYWAY=1`, md5 2ff053ef), placed **60.4%** of H0's 3,801 dumped rich-class states.
+  - The refusals: off the curve 818, dY above dY_max 590, induction 45, f_H above 0.99 53.
+  - The placed states were off CVODES by a median **2.0 K** and at most 6.9 K, and 775 exceed 3 K.
+  - So B2' and B3' would fail even with every build gate passed.
+- The rich mixing layer is mostly partly burnt gas mixed with fresh H2, which lies on no single reactor trajectory. TABLE_B.md's probe (4) found that in October, below about 70% burnt.
+- **Recommendation** (for the lead, not decided here): the hot window's 98.8% is not a table's job. The cover that also serves the GPU is a per-cell stiff integrator of our own: Rosenbrock or BDF on the 10-species mechanism, with our own rate and Jacobian code checked against Cantera's as route P's rates were. It would replace CVODES there, on the device as on the CPU.
+- The N gate's 2 dense nodes, and whether 2(c) should cover nodes no RL10 state can reach, are gate questions for the lead.
