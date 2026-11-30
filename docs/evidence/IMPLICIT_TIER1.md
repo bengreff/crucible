@@ -360,3 +360,19 @@ Work = inner iterations over [0.5, 10] ms, accepted plus rejected attempts, from
   - (b) the Anderson-off path unchanged: ad with `CRUCIBLE_T1_ANDERSON=0` at pm40's settings against pm40: the series `cmp`-identical and the end lines identical.
   - (c) the default is I3's setting: ad with no `CRUCIBLE_T1_ANDERSON` at pm40's settings against a40: the series `cmp`-identical and the end lines identical.
   - Reported, not judged: K1(a) on ad (the implicit prototype's case P under the time error, which now takes Anderson by default too).
+
+## Part 3's results (backhouse's RAM disk, `/dev/shm/n29_implicit2/p3`, from 23:32 CST; one run at a time, one thread; measured unless labelled)
+
+Builds at -j 4, no warnings: rf (main ade40d4) tier 1 md5 4eb4fa15; pm (this branch, part 3, checkpoint version 4) faf8703a. Every run n40x's settings (the turbulence off) to 10 ms, at the cap stated; each reached 10 ms with exit 0.
+
+- **S2'(a), landed runs untouched: PASS.** rf10 against pm10 (cap 10 μs): the series `cmp`-identical (1,002 lines), the end lines identical.
+- **S2'(b) as amended, passing runs untouched before their first step over 10 μs: PASS.** pm40's first step over the spacing: 11.7023 μs, ending at 3.30755 ms (after sample 329), so k = 329. pm40 against pm10: identical as text on samples 1 to 329; the first differing sample is 330 (3.30 ms).
+- **S1', the interpolated period means against landed ones: PASS.** pm40 against pm10 over [0.5, 10] ms, 951 samples (RMS / largest, over pm10's RMS magnitude; bars 3e-3 / 2e-2):
+
+  | mdot | F_vac | p0 | p_face | q_wall | q_face (reported) |
+  |---|---|---|---|---|---|
+  | 4.27e-4 / 1.76e-3 | 3.21e-4 / 1.29e-3 | 3.76e-5 / 2.31e-4 | 1.19e-4 / 1.99e-4 | 1.10e-3 / 2.87e-3 | 2.35e-3 / 3.44e-3 |
+
+  Every judged RMS at least 2.7 times under its bar and every largest at least 7 times under (derived). 0 non-finite values in the window for pm40. Against item 1's S1 (point rates, n40x against b40) the rate columns' differences are larger, mdot RMS 5.2 times and q_wall's 6.4 times (derived from the two tables): a period mean over one 10 μs sample from a quadratic through step ends 40 μs apart carries the integral's interpolation error divided by the 10 μs period, about h / 10 μs = 4 times the point rate's (derived, an order estimate). The state columns (p0, p_face) are item 1's point values and moved little (p0 RMS 3.8e-5 against 4.5e-5).
+- **P2', the series telescopes: PASS.** pm40's end line "the series against the booked integrals (samples interpolated between step ends)": outlet mass relative difference 0, hot-gas wall heat 2.1e-16 (bar 1e-12). Reported: pm10 and rf10 (landed) 0 and 6.3e-16. rf40 below.
+- Also on pm40: worst budget (a) 9.53e-14 (limit 1e-11), the grid 0 s, 1,000 samples; inner iterations to 10 ms 11,257 accepted and 479 on rejected attempts, identical to p40's tonight (part 3 changes only the series' rate columns, not the steps; derived from the code, and the counts agree).
