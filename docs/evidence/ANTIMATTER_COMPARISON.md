@@ -95,6 +95,6 @@ Items 1 to 3 each could be several hundredths and all point the same way (the pa
 - The named central entry of section 7 (z_a = 0, eta_n 0.197) does not match the paper's geometry; the brief did not give the annihilation point, and the paper's lies at 75 to 77% of the length from the strong end. The whole table was registered for that reason, and the comparison uses its 3L/4 row.
 - Nothing was retuned. Any further run that brings the case closer to the paper (the boosted source, 12.5 T, decay off, z_a = 0.77 L) is not blind, and is labelled so where it is reported.
 
-## 7. NOT BLIND: the three candidates run on the idealized field (written 23:36 CST, before the run)
+## 7. NOT BLIND: the three candidates run on the idealized field (written 23:32 CST, before the run)
 
 Everything in this section was run after the paper was read. It is not a prediction and changes nothing above. It asks whether the candidates of section 5 are large enough to cover the miss, on section 7's idealized field with the paper's 12.5 T, the back open, at L_annih 75% and 77%: (a) as registered; (b) the source's centre of mass moving toward the exhaust at 0.072807 c (the 10 MeV antiproton on a proton at rest, derived in section 5); (c) decay off; (d) the back absorbing, so backward pions count zero; then (b) with (c), and all three. Section 7's 3L/4 row at 12 T is run first and must print 0.76889 again. The spectrum (item 4) is not run: no published spectrum has been read. Driver: `crucible_beamed_core paper`.
