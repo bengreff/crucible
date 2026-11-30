@@ -232,3 +232,46 @@ so below the floor the two now disagree. That matters only for films that reach 
 - Every other spray check line is unchanged against the same build without the change (no other check's film reaches
   below 60 K, inferred). The failures stay the known ones (S0(b), KH-RT's mass, the AMR spray's dt). F3, F4 and F5 pass.
 - Tier 1's selftest: 0 failed.
+
+## 7. The cheaper sub-step, second design: an implicit end state (pre-registered: written and committed before it is built or run)
+
+Section 3's exponential form failed (3.2): it trusted stage 1's stiffness as the slope of the heating, and that estimate
+can be more than twice too low. This design needs no slope to be right. It solves for the end state, and it is used only
+where its known weakness (backward Euler's lag in a transient) is far under the check's band.
+
+**The change** (`core/spray.cpp`, `Spray::moveParcel`; `Spray::Settings::implicitHeating`, default true; false keeps the
+sub-step with the Zeno fix exactly):
+- The thermal limit no longer bounds the step directly. A sub-step that would pass it (step > thermal, with
+  x = lambda step and lambda = stiffness / (m c_l) from stage 1) takes the implicit end state if and only if both hold:
+  - x >= 8. Below that, the old sub-steps cost about as little as the solve.
+  - The linearised gap to the quasi-steady state, |f1| / (lambda c_l), is at most 0.05 K (1 + x). Backward Euler's lag in
+    T is at most about that gap over 1 + x, so it is held to 0.05 K, a tenth of the check's band (derived for a linear
+    relaxation; with lambda too low the gap is over-stated, so the test errs safe).
+  Otherwise the sub-step is cut to the thermal limit and computed exactly as now.
+- **The implicit end state:**
+  - h by backward Euler, the root of g(h_x) = h_x - h - step f(h_x). The bracket is [h, h_sat] when heating; there f is 0,
+    since a saturated drop's heat all evaporates. When cooling it is [h_floor, h], the table's floor, checked to give g < 0;
+    if it does not, the thermal limit after all.
+  - The root is found by the Illinois form of regula falsi, from the linearised root h + step f1 / (1 + x). It stops at a
+    bracket under 1e-3 J/kg, |g| at most 1e-4 J/kg, or 40 evaluations.
+  - The rates at h_x are taken at the explicit predictor's mass s0 + step fs1.
+  - s by backward Euler at the end state's rate. A step over twice the end state's mass limit is retaken at the larger of
+    that limit and a quarter of the step (the Zeno fix's floor). An end mass under the smallest followed size vaporises.
+  - Velocity, position, walls, breakup and the exchange are unchanged. The exchange is minus the parcel's change, so the
+    budgets stay exact by construction.
+- Sub-steps within the thermal limit are bit for bit as now.
+
+**Checks:**
+- **F6**, 3.1's check with its bands unchanged (there called F4, renamed since runfail's F4 took the name; same 36
+  drops, three gases, 20 steps of 1.26 us), now against `implicitHeating` false. Pass: no throw; vaporised in the same or an
+  adjacent step; mass within 1e-2 of the initial and T within 0.5 K at every step's end while both hold the drop; the
+  energy budget at most 1e-12.
+- Every other spray check keeps its verdict against the same build with `implicitHeating` false. That build is today's code,
+  and its lines are the Zeno fix's: S1(a) passes in both cases; F3, F4 and F5 pass; the only failures are the three known.
+  The lines that change value are listed.
+- Tier 1's selftest: 0 failed.
+- Tier 1 from i10s's 21.18 ms checkpoint to 21.50 ms, as 3.1:
+  - no throw, and budget (b) under 1e-11 at the 21.50 ms line;
+  - at each of the 32 rows the liquid mass within 2% of the Zeno-fix run's (2.2), and mdot, F_vac, p0 and c* within 0.5%.
+- The gain, reported: the probe's counts (sub-steps and rates() calls a parcel, the most sub-steps of one parcel in one
+  move) over the 12 base steps from 21.18 ms, against section 1's.
