@@ -325,6 +325,21 @@ int checkTable(int nz, int nr, int steps) {
 
 // G6 and G7: chamber_study's C1 eqt run from t = 0 on the CPU (ReactingFlow) and on the device side by side, compared at
 // every 2 us sample (docs/evidence/GPU_PORT.md), then the shared ledger from each side's final state.
+// G8 (docs/evidence/GPU_PORT.md): the host's traffic with the device per accepted step, inside step() and project(), and
+// that of the samples' measurements apart. Counts, not times: they do not depend on the load.
+void printTraffic(const gpu::Solver& device) {
+  const auto a = device.stepTraffic(), b = device.otherTraffic();
+  const double n = double(device.steps());
+  std::printf("G8 traffic per accepted step (step and project, %llu steps, %llu rejected): device-to-host %.4f (pageable %.4f), "
+              "host-to-device %.4f, synchronisations %.4f, host waits %.4f, host loops %.4f; totals %llu %llu %llu %llu %llu; "
+              "the samples' measurements: device-to-host %llu (pageable %llu), host loops %llu\n",
+              static_cast<unsigned long long>(device.steps()), static_cast<unsigned long long>(device.rejected()), a.deviceToHost / n,
+              a.pageable / n, a.hostToDevice / n, a.synchronisations / n, (a.synchronisations + a.pageable) / n, a.hostLoops / n,
+              static_cast<unsigned long long>(a.deviceToHost), static_cast<unsigned long long>(a.pageable),
+              static_cast<unsigned long long>(a.hostToDevice), static_cast<unsigned long long>(a.synchronisations),
+              static_cast<unsigned long long>(a.hostLoops), static_cast<unsigned long long>(b.deviceToHost),
+              static_cast<unsigned long long>(b.pageable), static_cast<unsigned long long>(b.hostLoops));
+}
 int runC1(int nz, int nr, double end, bool deviceOnly) {
   const char* path = std::getenv("CRUCIBLE_EQ_TABLE");
   if (!path) throw std::runtime_error("G6 needs CRUCIBLE_EQ_TABLE (Table A for h2o2.yaml).");
@@ -386,6 +401,7 @@ int runC1(int nz, int nr, double end, bool deviceOnly) {
                 nz, nr, end * 1e3, static_cast<unsigned long long>(device.steps()), wall,
                 double(cpu.state().size()) * double(device.steps()) / wall, static_cast<unsigned long long>(out), last.outletMassFlow,
                 last.injectorPressure, last.deviceThrust + last.ambientAxialForce);
+    printTraffic(device);
     return 0;
   }
   struct Row { double t, outlet, pInj, fVac; };
@@ -497,6 +513,7 @@ int runC1(int nz, int nr, double end, bool deviceOnly) {
   std::printf("G7: thrust %.9e N against %.9e (%.3e), exhaust speed %.3e, Isp %.9e s against %.9e (%.3e), efficiency %.3e, residual %.3e: %s\n",
               ledgerD.thrust, ledgerC.thrust, dThrust, dSpeed, ledgerD.specificImpulse, ledgerC.specificImpulse, dIsp, dEff, dRes,
               std::max({dThrust, dSpeed, dIsp, dEff, dRes}) <= 1e-8 ? "PASS" : "FAIL");
+  printTraffic(device);
   return judgeable && pass6a ? 0 : 1;
 }
 

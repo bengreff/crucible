@@ -105,6 +105,10 @@ struct Accounting {
     double integratedHeat{}, heatCompensation{}, integratedCorrection{};
     double massCompensation{}, energyCompensation{}, correctionCompensation{}, momentumCompensation{};
 };
+// The host's traffic with the device (docs/evidence/GPU_PORT.md, G8), counted: device-to-host copies (and of them those
+// into pageable memory, each of which blocks the host until the stream drains), host-to-device copies, explicit
+// synchronisations, and host loops over face or cell data.
+struct Traffic { std::uint64_t deviceToHost{}, pageable{}, hostToDevice{}, synchronisations{}, hostLoops{}; };
 class Solver {
 public:
     explicit Solver(const Setup& setup);
@@ -129,6 +133,9 @@ public:
     [[nodiscard]] std::uint64_t steps() const;
     [[nodiscard]] std::uint64_t rejected() const;
     [[nodiscard]] std::size_t deviceBytes() const;
+    // The traffic inside step() and project(), and that of the downloads and queries outside them, since construction.
+    [[nodiscard]] Traffic stepTraffic() const;
+    [[nodiscard]] Traffic otherTraffic() const;
     // Per-kernel device time [ms] summed since the last reset (only when profiling is on: it
     // synchronises after each kernel group).
     void setProfiling(bool on);

@@ -1314,21 +1314,25 @@ struct Solver::Impl {
     std::vector<double> hA0, hAn, hRw, hV0, hVn, hVw1, hVw3;
     Rates stageRates[2];
     Accounting acc;
+    Traffic traffic, other;  // G8: inside step() and project(), and outside them
     // The boundary faces' fluxes of the stage just computed: the axial rows i = 0 and nz (4 components each), the side
     // wall's radial faces (axial momentum), and with transport the viscous ones (also the wall's energy).
     void downloadBoundary() {
         const std::size_t d = sizeof(double);
         auto rows = [&](const double* src, std::vector<double>& to, int i) {
             check(cudaMemcpy2DAsync(to.data(), nr * d, src + static_cast<std::size_t>(i) * nr, NA * d, nr * d, 4, cudaMemcpyDeviceToHost, main), "boundary");
+            ++traffic.deviceToHost; ++traffic.pageable;
         };
         auto wall = [&](const double* src, int k, std::vector<double>& to) {
             check(cudaMemcpy2DAsync(to.data(), d, src + static_cast<std::size_t>(k) * NR + nr, (nr + 1) * d, d, nz, cudaMemcpyDeviceToHost, main), "boundary");
+            ++traffic.deviceToHost; ++traffic.pageable;
         };
         rows(F.aflux, hA0, 0); rows(F.aflux, hAn, nz); wall(F.rflux, 1, hRw);
         if(F.transport) { rows(F.avis, hV0, 0); rows(F.avis, hVn, nz); wall(F.rvis, 1, hVw1); wall(F.rvis, 3, hVw3); }
     }
     // Flow::rhs's boundary rates (one level, no body force or heating), then transportFluxes', in the CPU's order.
-    Rates rates() const {
+    Rates rates() {
+        traffic.hostLoops += F.transport ? 5 : 3;  // the plate row, the exit row, the side wall; with transport both rows' viscous, the wall's
         Rates r{};
         r.energy += igniterPower; r.heat += igniterPower;
         for(int j = 0; j < nr; ++j) {
@@ -1405,6 +1409,7 @@ struct Solver::Impl {
         launch();
         check(cudaEventRecord(t1, main), "event");
         check(cudaEventSynchronize(t1), "sync");
+        ++traffic.synchronisations;
         float ms = 0;
         check(cudaEventElapsedTime(&ms, t0, t1), "elapsed");
         auto& e = profile[name];
@@ -1415,6 +1420,7 @@ struct Solver::Impl {
         check(cudaGetLastError(), "launch");
         check(cudaMemcpyAsync(hostStatus, F.status, sizeof(int), cudaMemcpyDeviceToHost, main), "status");
         check(cudaStreamSynchronize(main), "sync");
+        ++traffic.deviceToHost; ++traffic.synchronisations;
         const int s = *hostStatus;
         if(s & ~kInadmissible) throw std::runtime_error("device step: " + statusText(s));
         return s;
@@ -1449,9 +1455,11 @@ struct Solver::Impl {
         if(NT) { gradients<NS, NT>(); eddy<NS, NT>(S); }
         const unsigned long long infinity = 0x7ff0000000000000ULL;
         check(cudaMemcpyAsync(F.dtbits, &infinity, sizeof infinity, cudaMemcpyHostToDevice, main), "dt reset");
+        ++traffic.hostToDevice;
         timed("stable step", [&] { stableDtKernel<NS, NT><<<blocks(N), kBlock, 0, main>>>(F); });
         unsigned long long bits = 0;
         check(cudaMemcpyAsync(&bits, F.dtbits, sizeof bits, cudaMemcpyDeviceToHost, main), "dt");
+        ++traffic.deviceToHost; ++traffic.pageable;
         if(status()) throw std::runtime_error("device step: the stable step's refresh met a non-admissible state");
         double dt;
         std::memcpy(&dt, &bits, sizeof dt);
@@ -1757,6 +1765,7 @@ void Solver::download(std::vector<double>& state, std::vector<double>& partial) 
     state.resize(4 * static_cast<std::size_t>(m.N)); partial.resize(static_cast<std::size_t>(m.ns) * m.N);
     check(cudaMemcpy(state.data(), m.U[0], state.size() * sizeof(double), cudaMemcpyDeviceToHost), "download");
     check(cudaMemcpy(partial.data(), m.P[0], partial.size() * sizeof(double), cudaMemcpyDeviceToHost), "download");
+    impl_->other.deviceToHost += 2; impl_->other.pageable += 2;
 }
 void Solver::downloadTurbulence(std::vector<double>& turbulence) const {
     const auto& m = *impl_;
@@ -1764,6 +1773,7 @@ void Solver::downloadTurbulence(std::vector<double>& turbulence) const {
     if(!m.nt) return;
     turbulence.resize(2 * static_cast<std::size_t>(m.N));
     check(cudaMemcpy(turbulence.data(), m.K[0], turbulence.size() * sizeof(double), cudaMemcpyDeviceToHost), "download");
+    ++impl_->other.deviceToHost; ++impl_->other.pageable;
 }
 void Solver::useEquilibriumTable(const TableData& t) {
     auto& m = *impl_;
@@ -1800,6 +1810,7 @@ ProjectionCounts Solver::project() {
     else projectKernel<10, 2><<<blocks, kBlock, 0, m.main>>>(m.U[0], m.P[0], m.K[0], m.table, m.F, m.counts, m.outside);
     unsigned long long c[3];
     check(cudaMemcpyAsync(c, m.counts, sizeof c, cudaMemcpyDeviceToHost, m.main), "counts");
+    ++m.traffic.deviceToHost; ++m.traffic.pageable;
     m.status();
     return ProjectionCounts{c[0], c[1], c[2]};
 }
@@ -1808,6 +1819,7 @@ std::vector<int> Solver::outsideCells() const {
     std::vector<int> flags(m.N), out;
     if(!m.outside) return out;
     check(cudaMemcpy(flags.data(), m.outside, m.N * sizeof(int), cudaMemcpyDeviceToHost), "outside");
+    ++impl_->other.deviceToHost; ++impl_->other.pageable; ++impl_->other.hostLoops;
     for(int q = 0; q < m.N; ++q) if(flags[q]) out.push_back(q);
     return out;
 }
@@ -1815,11 +1827,14 @@ const Accounting& Solver::accounting() const { return impl_->acc; }
 void Solver::downloadTemperature(std::vector<double>& temperature) const {
     temperature.resize(impl_->N);
     check(cudaMemcpy(temperature.data(), impl_->F.T, temperature.size() * sizeof(double), cudaMemcpyDeviceToHost), "download");
+    ++impl_->other.deviceToHost; ++impl_->other.pageable;
 }
 double Solver::time() const { return impl_->time; }
 std::uint64_t Solver::steps() const { return impl_->steps; }
 std::uint64_t Solver::rejected() const { return impl_->rejected; }
 std::size_t Solver::deviceBytes() const { return impl_->bytes; }
+Traffic Solver::stepTraffic() const { return impl_->traffic; }
+Traffic Solver::otherTraffic() const { return impl_->other; }
 void Solver::setProfiling(bool on) { impl_->profiling = on; impl_->profile.clear(); }
 std::string Solver::profile() const {
     std::ostringstream out;
