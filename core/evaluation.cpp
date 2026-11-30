@@ -99,6 +99,11 @@ Totals gasTotals(const Measurements& m) {
     t.wallHeat=m.integrals.wallHeat;
     t.gasEnergy=m.energy;
     t.igniterEnergy=m.igniterEnergy;
+    t.baseIgniterEnergy=m.igniterEnergy;
+    t.correctionEnergy=m.correctionEnergy;
+    t.clippedTurbulentEnergy=m.clippedTurbulentEnergy;
+    t.prescribedTurbulentEnergy=m.prescribedTurbulentEnergy;
+    t.exchangedEnergy=m.exchangedEnergy;
     return t;
 }
 
@@ -209,9 +214,18 @@ Result evaluate(const Totals& start,const std::vector<Record>& window,const Setu
     out.bookedEfflux=(end.outletEnergy-start.outletEnergy)/span+(end.outflowEnergy-start.outflowEnergy)/span;
     out.powerIn=power;
     out.bookedPowerIn=(end.inletEnergy-start.inletEnergy)/span+(end.igniterEnergy-start.igniterEnergy)/span+liquidInPower;
+    out.correctionPower=(end.correctionEnergy-start.correctionEnergy)/span;
+    out.clippedPower=(end.clippedTurbulentEnergy-start.clippedTurbulentEnergy)/span;
+    out.prescribedPower=(end.prescribedTurbulentEnergy-start.prescribedTurbulentEnergy)/span;
+    out.gasExchangedPower=(end.exchangedEnergy-start.exchangedEnergy)/span;
+    out.liquidExchangedPower=(end.liquidExchangedEnergy-start.liquidExchangedEnergy)/span;
+    out.igniterPower=(end.igniterEnergy-start.igniterEnergy)/span;
+    out.baseIgniterPower=(end.baseIgniterEnergy-start.baseIgniterEnergy)/span;
+    // The turbulence correction's energy is a booked source of the gas's budget (check E6), not a supply: in the
+    // closure, not in P_av.
     out.bookedClosure=in.availablePower>0
-        ?(out.bookedPowerIn+(end.wallHeat-start.wallHeat)/span-out.bookedEfflux-(end.wallLoss-start.wallLoss)/span-in.storage)
-            /in.availablePower
+        ?(out.bookedPowerIn+(end.wallHeat-start.wallHeat)/span+out.correctionPower-out.bookedEfflux
+          -(end.wallLoss-start.wallLoss)/span-in.storage)/in.availablePower
         :std::nan("");
 
     // The quantities and their bands (EVALUATION.md, sections 3 and 4).
@@ -306,6 +320,11 @@ std::string report(const Result& r) {
                   r.efflux,r.bookedEfflux,(r.efflux-r.bookedEfflux)/scale,r.powerIn,r.bookedPowerIn,(r.powerIn-r.bookedPowerIn)/scale,
                   r.bookedClosure,r.unextrapolated);
     out+=line;
+    std::snprintf(line,sizeof line,"  booked sources, mean powers over the window [W]: turbulence correction %.6e (in the closure); clipped rho k "
+                  "%.6e, prescribed rho k %.6e (at fixed total energy); exchanged, the gas's %.6e and the liquid's %.6e; igniter, all "
+                  "levels %.6e, level 0 %.6e\n",r.correctionPower,r.clippedPower,r.prescribedPower,r.gasExchangedPower,
+                  r.liquidExchangedPower,r.igniterPower,r.baseIgniterPower);
+    out+=line;
     for(const Quantity& q:r.quantities) {
         const ledger::Band& b=q.band;
         const ledger::Band p=protocolBand(q,r.settled);
@@ -341,7 +360,10 @@ void write(const Result& r,const std::string& path) {
         {"booked outlet mass flow",r.bookedOutletMassFlow},{"liquid mass flow",r.liquidMassFlow},
         {"elements thrust",r.elementThrust},{"booked thrust",r.bookedThrust},{"elements energy flow",r.efflux},
         {"booked energy flow",r.bookedEfflux},{"power in",r.powerIn},{"booked power in",r.bookedPowerIn},
-        {"booked closure",r.bookedClosure},{"unextrapolated rings",static_cast<double>(r.unextrapolated)}};
+        {"booked closure",r.bookedClosure},{"unextrapolated rings",static_cast<double>(r.unextrapolated)},
+        {"correction power",r.correctionPower},{"clipped rho k power",r.clippedPower},{"prescribed rho k power",r.prescribedPower},
+        {"gas exchanged power",r.gasExchangedPower},{"liquid exchanged power",r.liquidExchangedPower},
+        {"igniter power",r.igniterPower},{"level 0 igniter power",r.baseIgniterPower}};
     for(const auto& [name,value]:beside) std::fprintf(f,"beside\t%s\t%.17g\n",name,value);
     for(const Quantity& q:r.quantities) {
         std::fprintf(f,"quantity\t%s\t%s\t%.17g\n",q.name.c_str(),q.unit.c_str(),q.band.central);

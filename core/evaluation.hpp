@@ -39,11 +39,17 @@ struct Totals {
     // The gas: the composite's (or one Flow's) booked integrals and energy content, and level 0's igniter energy
     // (Amr::measurements leaves igniterEnergy at zero).
     double outletMass{}, inletEnergy{}, outletEnergy{}, wallHeat{}, gasEnergy{}, igniterEnergy{};
+    // Booked beside the energy rate (EVALUATION.md, check E6), summed over the levels: the turbulence correction's
+    // energy (in the gas's energy budget), the clipped and the prescribed rho k (at fixed total energy, printed only),
+    // the gas's exchanged energy (the spray's exchange as the gas booked it), and level 0's igniter energy alone.
+    double correctionEnergy{}, clippedTurbulentEnergy{}, prescribedTurbulentEnergy{}, exchangedEnergy{}, baseIgniterEnergy{};
     // The liquid (Spray::ledger(); its energy is enthalpy plus kinetic energy on the gas's enthalpy zero), and the
     // liquid held now (Spray::liquidEnergy()). wallLoss: kinetic energy lost at wall impacts.
     double injectedMass{}, injectedEnergy{}, outflowMass{}, outflowEnergy{}, outflowMomentum{}, liquidEnergy{}, wallLoss{};
+    double liquidExchangedEnergy{};  // the spray's exchange as the liquid booked it (Spray::ledger().exchangedEnergy)
 };
-// The gas's part of the totals from a Measurements (one Flow's, or the composite's with igniterEnergy set apart).
+// The gas's part of the totals from a Measurements (one Flow's; for the composite, the fields Amr::measurements leaves
+// at zero are summed over the levels by the caller: igniterEnergy, correctionEnergy, the rho k sources, exchangedEnergy).
 Totals gasTotals(const Measurements& m);
 
 struct Record {
@@ -105,7 +111,12 @@ struct Result {
     double elementThrust{}, bookedThrust{};
     double efflux{}, bookedEfflux{};
     double powerIn{}, bookedPowerIn{};
-    double bookedClosure{};  // inlet + igniter + liquid in + wall heat into the gas - outlet - liquid out - wall loss - storage
+    // inlet + igniter + liquid in + wall heat into the gas + turbulence correction - outlet - liquid out - wall loss
+    // - storage, over P_av (check E6)
+    double bookedClosure{};
+    // The booked sources as mean powers over the window [W] (check E6).
+    double correctionPower{}, clippedPower{}, prescribedPower{}, gasExchangedPower{}, liquidExchangedPower{};
+    double igniterPower{}, baseIgniterPower{};
     std::vector<Quantity> quantities;
 };
 

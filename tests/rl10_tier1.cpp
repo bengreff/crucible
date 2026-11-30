@@ -594,11 +594,23 @@ int runCase(const Setup& s) {
   auto takeRecord = [&](const Sample& x) {
     evaluation::Record r;
     r.totals = evaluation::gasTotals(amr.measurements());
-    r.totals.igniterEnergy = amr.level(0).measurements().igniterEnergy;  // the composite leaves it at zero
+    // The fields the composite leaves at zero, summed over the levels (each books its owned cells'; check E6).
+    r.totals.igniterEnergy = r.totals.correctionEnergy = r.totals.clippedTurbulentEnergy = r.totals.prescribedTurbulentEnergy = 0;
+    r.totals.exchangedEnergy = 0;
+    for (int l = 0; l < amr.levels(); ++l) {
+      const Measurements m = amr.level(l).measurements();
+      r.totals.igniterEnergy += m.igniterEnergy;
+      if (l == 0) r.totals.baseIgniterEnergy = m.igniterEnergy;
+      r.totals.correctionEnergy += m.correctionEnergy;
+      r.totals.clippedTurbulentEnergy += m.clippedTurbulentEnergy;
+      r.totals.prescribedTurbulentEnergy += m.prescribedTurbulentEnergy;
+      r.totals.exchangedEnergy += m.exchangedEnergy;
+    }
     const Spray::Ledger& liquid = spray.ledger();
     r.totals.injectedMass = liquid.injectedMass, r.totals.injectedEnergy = liquid.injectedEnergy;
     r.totals.outflowMass = liquid.outflowMass, r.totals.outflowEnergy = liquid.outflowEnergy;
     r.totals.outflowMomentum = liquid.outflowMomentum, r.totals.wallLoss = liquid.wallLoss;
+    r.totals.liquidExchangedEnergy = liquid.exchangedEnergy;
     r.totals.liquidEnergy = spray.liquidEnergy();
     for (int l = 0; l < amr.levels(); ++l) {
       const std::vector<evaluation::Ring> rings = evaluation::exitRings(

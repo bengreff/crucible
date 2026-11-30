@@ -18,6 +18,24 @@ e3)
   grep -a -v CanteraWarning $R/log/e3_c1.log | grep -a -E "^PASS|^FAIL|failed|^evaluation|^ledger:|^  beside|^  F_vac|^  Isp|^  c\*|^  eta" | cut -c1-420
   date
   ;;
+e6)
+  # Check E6 (EVALUATION.md section 10): the closure line with the turbulence correction and the igniter on every level,
+  # on P2's run and on the LOX smoke run (base plus one level, LOX open from 0.2 to 0.3 ms), with each source printed.
+  export CRUCIBLE_MANIFOLD_TABLE=/home/greff/crucible_p0/rl10_s.bin
+  for t in crucible_rl10_tier1 crucible_evaluation_tests crucible_ledger_c1; do
+    nice -n 10 cmake --build . -j 4 --target $t > $R/log/e6_build_$t.log 2>&1 || { echo "BUILD FAILED $t"; grep error $R/log/e6_build_$t.log | head; exit 1; }
+    echo "built $t, warnings: $(grep -c 'warning:' $R/log/e6_build_$t.log)"
+  done
+  ./crucible_evaluation_tests | tail -n 1
+  mkdir -p $R/runs/e6p2 $R/runs/e6lox
+  ( cd $R/runs/e6p2 && export CRUCIBLE_T1_LEVELS=0 CRUCIBLE_T1_THREADS=1 CRUCIBLE_T1_END=1e-3 CRUCIBLE_T1_SEED=1 CRUCIBLE_T1_OUT=e1s &&
+    nice -n 10 timeout 900 $D/build/crucible_rl10_tier1 run development > run.log 2>&1; echo "P2: exit $?" )
+  grep -a -E "booked budget's closure|booked sources|E3b" $R/runs/e6p2/run.log | sed 's/.*the booked budget/the booked budget/' | cut -c1-420
+  ( cd $R/runs/e6lox && export CRUCIBLE_T1_LEVELS=1 CRUCIBLE_T1_THREADS=1 CRUCIBLE_T1_LEAD=2e-4 CRUCIBLE_T1_END=3e-4 CRUCIBLE_T1_SEED=1 CRUCIBLE_T1_OUT=lox &&
+    nice -n 10 timeout 900 $D/build/crucible_rl10_tier1 run development > run.log 2>&1; echo "LOX smoke: exit $?" )
+  grep -a -E "booked budget's closure|booked sources|FAILED" $R/runs/e6lox/run.log | sed 's/.*the booked budget/the booked budget/' | cut -c1-420
+  grep -h -E "^beside.(booked closure|correction power|gas exchanged|liquid exchanged|igniter power|level 0 igniter)" $R/runs/e6p2/*_evaluation.tsv $R/runs/e6lox/*_evaluation.tsv
+  ;;
 smoke)
   # After the guard commit: rebuild the driver, rerun the selftest and P2 (E1, E3b, E5 on the new binary), then a
   # development run on the base plus one level with the LOX open from 0.2 ms to 0.3 ms (before the igniter at 0.4 ms; a run to 0.6 ms took over 9 minutes on one thread and was stopped): the composite's rings and the
