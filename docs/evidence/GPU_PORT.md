@@ -72,7 +72,7 @@ Written and committed on 29 November 2026 at about 22:08 CST.
 
 ## Check G2c: the transport floor on a cold state (pre-registered before the device floor was built or run)
 
-Written and committed on 29 November 2026 at about 22:35 CST, after main's cc91307 changed `Medium::transport` to hold the fits' polynomials below `TransportFits::floor` (Cantera's lowest phase temperature, recorded by `thermo::transportFits`).
+Written and committed on 29 November 2026 at about 22:27 CST, after main's cc91307 changed `Medium::transport` to hold the fits' polynomials below `TransportFits::floor` (Cantera's lowest phase temperature, recorded by `thermo::transportFits`).
 
 **The case.** G2's case, with the first quarter of the columns (i < nz / 4) refilled at t = 0 with the supply's premixed H2/O2 at 150 K and the isentropic state's local pressure and velocity, so that those cells' transport properties are evaluated below the floor (the driver prints the floor and the coldest cell). 128x32, 100 free steps, both builds. G2 itself is rerun unchanged on the same build.
 

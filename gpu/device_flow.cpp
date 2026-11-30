@@ -42,6 +42,7 @@ void transportSetup(const Flow& flow, Setup& s) {
     const std::size_t n = species.size(), N = m.cells.size();
     const auto& fits = d.transport;
     s.transport = true;
+    s.transportFloor = fits.floor;
     for(std::size_t k = 0; k < n; ++k) for(int c = 0; c < 5; ++c) { s.viscosityFits.push_back(fits.viscosity[k][c]); s.conductivityFits.push_back(fits.conductivity[k][c]); }
     for(const auto& f : fits.diffusion) for(int c = 0; c < 5; ++c) s.diffusionFits.push_back(f[c]);
     s.wilkeMass.resize(n * n); s.wilkeInverseRoot.resize(n * n);

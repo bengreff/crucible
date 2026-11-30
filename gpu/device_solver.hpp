@@ -46,6 +46,7 @@ struct Setup {
     // (dz, dr); a wall's unit normal; whether it is the plate) and the inverse least-squares matrix (3 x cells);
     // per axial face the ring middle, per radial face its middle radius.
     bool transport{false};
+    double transportFloor{0};  // TransportFits::floor: the polynomials are held below it
     std::vector<double> viscosityFits, conductivityFits, diffusionFits, wilkeMass, wilkeInverseRoot, molarMass;
     bool wallSlip{false};
     double wallTemperature{}, plateTemperature{};

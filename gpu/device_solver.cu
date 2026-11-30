@@ -64,7 +64,7 @@ __constant__ Constants C;
 constexpr int kMaxPairs = kMaxSpecies * (kMaxSpecies + 1) / 2;
 struct TransportConstants {
     int wallSlip;
-    double wallTemperature, plateTemperature;
+    double wallTemperature, plateTemperature, floor;
     double viscosity[kMaxSpecies][5], conductivity[kMaxSpecies][5], diffusion[kMaxPairs][5];
     double wilkeMass[kMaxSpecies * kMaxSpecies], wilkeInverseRoot[kMaxSpecies * kMaxSpecies];
     double molarMass[kMaxSpecies], inverseMass[kMaxSpecies];
@@ -205,7 +205,8 @@ template <int NS> __device__ double temperature(double e, const double* y, doubl
 // Medium::transport (mixture-averaged, as Cantera's).
 template <int NS> __device__ void mixtureTransport(double t, double p, const double* y, double* diffusion, double& viscosity, double& conductivity) {
     double x[NS], mu[NS], root[NS], inverseRoot[NS], lambda[NS], inverseBinary[NS * NS];
-    const double logt = log(t), sqrtT = sqrt(t), t14 = sqrt(sqrtT), t15 = t * sqrtT;
+    // The polynomials are held below the fits' floor (TransportFits::floor); T's explicit powers continue.
+    const double logt = log(dmax(t, TC.floor)), sqrtT = sqrt(t), t14 = sqrt(sqrtT), t15 = t * sqrtT;
     auto poly = [&](const double* c) { return c[0] + logt * (c[1] + logt * (c[2] + logt * (c[3] + logt * c[4]))); };
     double moles = 0;
     for(int k = 0; k < NS; ++k) moles += y[k] * TC.inverseMass[k];
@@ -1248,7 +1249,7 @@ Solver::Solver(const Setup& s) : impl_(new Impl) {
            s.wilkeMass.size() != ns * ns || s.wilkeInverseRoot.size() != ns * ns || s.molarMass.size() != ns)
             throw std::invalid_argument("device step: transport data of the wrong size.");
         TransportConstants t{};
-        t.wallSlip = s.wallSlip; t.wallTemperature = s.wallTemperature; t.plateTemperature = s.plateTemperature;
+        t.wallSlip = s.wallSlip; t.wallTemperature = s.wallTemperature; t.plateTemperature = s.plateTemperature; t.floor = s.transportFloor;
         for(std::size_t k = 0; k < ns; ++k) for(int c = 0; c < 5; ++c) {
             t.viscosity[k][c] = s.viscosityFits[5 * k + c]; t.conductivity[k][c] = s.conductivityFits[5 * k + c];
         }

@@ -80,7 +80,7 @@ struct BenchCase {
   std::vector<double> fractions, guesses;
   bool sst = false;
 };
-BenchCase makeCase(int nz, int nr, bool viscous, bool sst = false) {
+BenchCase makeCase(int nz, int nr, bool viscous, bool sst = false, bool cold = false) {
   thermo::ReactionSource source("h2o2.yaml");
   const auto geo = geometry();
   BenchCase out;
@@ -144,6 +144,22 @@ BenchCase makeCase(int nz, int nr, bool viscous, bool sst = false) {
       std::copy(y.begin(), y.end(), out.fractions.begin() + static_cast<std::ptrdiff_t>(q * ns));
       out.guesses[q] = w.p / (w.rho * medium.gasConstant(y.data()));  // Flow::setInitialState's temperature_
     }
+  }
+  if (cold) {
+    // G2c: the first quarter of the columns refilled with the supply's premixed H2/O2 at 150 K (below the transport
+    // fits' floor), at the isentropic state's local pressure and velocity.
+    const auto& ys = d.supplies[0].composition;
+    const double gasS = medium.gasConstant(ys.data());
+    for (int i = 0; i < nz / 4; ++i)
+      for (int j = 0; j < nr; ++j) {
+        const auto q = mesh.index(i, j);
+        out.primitives[q].rho = out.primitives[q].p / (gasS * 150.0);
+        std::copy(ys.begin(), ys.end(), out.fractions.begin() + static_cast<std::ptrdiff_t>(q * ns));
+        out.guesses[q] = out.primitives[q].p / (out.primitives[q].rho * medium.gasConstant(ys.data()));
+      }
+    double coldest = 1e300;
+    for (double t : out.guesses) coldest = std::min(coldest, t);
+    std::printf("G2c: transport floor %.3f K, coldest cell %.3f K\n", d.transport.floor, coldest);
   }
   out.sst = sst;
   return out;
@@ -222,12 +238,12 @@ Difference compare(const Flow& cpu, const gpu::Solver& device) {
   return d;
 }
 
-int check(int nz, int nr, int steps, bool viscous, bool sst) {
-  BenchCase c = makeCase(nz, nr, viscous, sst);
+int check(int nz, int nr, int steps, bool viscous, bool sst, bool cold) {
+  BenchCase c = makeCase(nz, nr, viscous || cold, sst, cold);
   Flow cpu(c.definition);
   initialise(cpu, c);
   gpu::Solver device(gpu::setupFrom(cpu, c.guesses));
-  std::printf("%s %dx%d (%zu cells) on %s, device memory %.1f MiB\n", sst ? "G3 (SST)" : viscous ? "G2 (transport)" : "G1", nz, nr, cpu.state().size(), gpu::Solver::deviceName().c_str(),
+  std::printf("%s %dx%d (%zu cells) on %s, device memory %.1f MiB\n", sst ? "G3 (SST)" : cold ? "G2c (cold)" : viscous ? "G2 (transport)" : "G1", nz, nr, cpu.state().size(), gpu::Solver::deviceName().c_str(),
               device.deviceBytes() / 1048576.0);
   std::printf("%5s %12s %12s %10s %10s %10s %10s %10s %10s %10s %9s %s\n", "n", "t cpu [s]", "dt cpu [s]", "dt rel", "t rel", "D rho",
               "D rho uz", "D rho ur", "D E", "D Y", "identical", "verdict");
@@ -248,7 +264,7 @@ int check(int nz, int nr, int steps, bool viscous, bool sst) {
       std::fflush(stdout);
     }
   }
-  std::printf("%s %dx%d: %s (bound D(n) <= 1e-13 n at n = 1, 10, 100); cpu rejected %llu, device rejected %llu\n", sst ? "G3" : viscous ? "G2" : "G1", nz, nr,
+  std::printf("%s %dx%d: %s (bound D(n) <= 1e-13 n at n = 1, 10, 100); cpu rejected %llu, device rejected %llu\n", sst ? "G3" : cold ? "G2c" : viscous ? "G2" : "G1", nz, nr,
               pass ? "PASS" : "FAIL", static_cast<unsigned long long>(cpu.measurements().rejectedSteps),
               static_cast<unsigned long long>(device.rejected()));
   return pass ? 0 : 1;
@@ -306,7 +322,7 @@ int main(int argc, char** argv) {
         if (std::string(argv[a]) == name) return true;
       return false;
     };
-    if (mode == "check" && argc >= 5) return check(std::atoi(argv[2]), std::atoi(argv[3]), std::atoi(argv[4]), flag(5, "viscous"), flag(5, "sst"));
+    if (mode == "check" && argc >= 5) return check(std::atoi(argv[2]), std::atoi(argv[3]), std::atoi(argv[4]), flag(5, "viscous"), flag(5, "sst"), flag(5, "cold"));
     if (mode == "gpu" && argc >= 7)
       return benchGpu(std::atoi(argv[2]), std::atoi(argv[3]), std::atoi(argv[4]), std::atoi(argv[5]), std::atoi(argv[6]), flag(7, "profile"),
                       flag(7, "viscous"), flag(7, "sst"));
