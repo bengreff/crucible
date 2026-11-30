@@ -204,3 +204,41 @@ P7a's failure is therefore explained, as P7e set out to show. Both formulas give
 D1's 1,000 pions (21.59 MeV, Bethe loss 49.26 MeV/m at 100 kg/m^3, declared air Z/A and I) all stopped inside the duct, and 14,000 of their steps lost more than 5% of their kinetic energy (the last steps before stopping, where the loss rate rises as 1 / beta^2). The Bethe values themselves are not yet checked against PDG's tables (section 8).
 
 **B1 (a measurement, no bar).** The fitted coils reproduce the profile to 6.8e-4 of 12 T over [0.2, 3.6] m. Outside it they have fringes: 11.99 T at z = 0, 13.14 T at z = -0.5 m behind the annihilation point (the fit's free region rises behind the peak), 0.019 T at the exit and -1.05 T at 4.5 m beyond it. On the same 4,000 draws, eta_n is 0.19881 in the fitted field against 0.19889 in the idealized one, a difference of -0.00008. Read with care: the central entry's control volume starts at z = 0 with the back face open, so a pion crossing z = 0 backward is booked as escaped before it can meet the field behind. B1 therefore tests the field's shape and fringe inside the nozzle and at the exit, and finds them negligible, but not a mirror behind the annihilation point. That would need the control volume extended behind z = 0, which is a change of the declared case, not of the field.
+
+## 11. The mirror rows: the fitted coils' own field behind the annihilation point (registered 29 November 2026, 23:15 CST; worker "compare")
+
+Written before the code that runs these rows exists, and before any of them is run. The paper (Keane and Zhang, arXiv:1205.2281) has not been opened by this worker, and none of its result values has been looked up or read in any summary. Nothing in this section uses a value from it beyond section 5's brief.
+
+**Why.** Every row of section 7 has its back face at z = 0 or the field cut to zero there, and B1 (section 10) started its control volume at z = 0 too. So no case yet lets the field behind the annihilation point turn backward-going pions around. In the fitted coils' field (C6) the field keeps rising behind z = 0 (13.14 T at z = -0.5 m, measured in section 10): a pion born downstream of the true peak and going backward climbs a converging field, and unless it lies inside the loss cone it reflects and leaves forward. The rows below measure that.
+
+**The case (case M).**
+- Field: `Coils::fitAxial` as in C6 and B1, with the fit redone whenever an input below moves the target: 48 loops of radius R + 0.1 m at equal spacing from z_c = -1.2 m to L + 0.2 m, currents by least squares with a Tikhonov weight of 1e-6 to b(z) = B0 (1 - z / L) at 191 axis points in [0, L]. The whole field is used, fringes included, with no cut. Where the field peaks behind z = 0, and how high, is set by the fit's free region (the loops behind z = 0 have no target there), not by the brief: it is a design choice, bracketed below.
+- Control volume: z from z_min = -5.0 m to z_max = L, r <= R; all three faces open. z_min lies 3.8 m behind the last loop, where the on-axis field has fallen to a few per cent of its peak (guessed from a solenoid's end field; the run prints it), so a backward escape is booked with nearly its momentum at infinity. Beyond the exit face the fitted field's reversed fringe (-1.05 T at 4.5 m, section 10) is not followed, as in B1.
+- Rows: the annihilation point on the axis at z_a = 0, L/4, L/2 and 3L/4, all downstream of the field's maximum (which lies behind z = 0). Every pion pi+ at beta = 0.81, 40,000 per row as antithetic pairs, the same seed and draws as section 7; decay on (pi -> mu nu with time dilation, muons stable); Omega dt 0.05 at 12 T. L = 3.8 m, R = 1.5 m, B0 = 12 T.
+- Named central mirror entry: z_a = 0, the same declared point as section 7's central entry, now with the coils' own field behind it.
+
+**The field tabulated (the fitted field is slow: 48 loops per evaluation).** B_r, B_z and A_theta of the fitted coils sampled on a uniform (r, z) grid of spacing 0.01 m over r in [0, R + 0.05] and z in [-8.05, L + 0.05] m, read by bilinear interpolation; outside the grid, the direct sum. Bilinear interpolation is exact for B_r's leading term (linear in r). Two checks, judged before any row is reported:
+- **T1, the table against the direct sum.** 2,000 random points with r in [0, R] and z in [-8, L]: the largest |B_tab - B_direct| at most 1e-3 of B0. (The interpolation error is about h^2 |B''| / 8; at the bore's edge, 0.1 m from the wires, about 4e-4 of B0, derived roughly.)
+- **T2, the table in a run.** The z_a = L/2 row on its first 4,000 draws, run in the tabulated field and in the direct one: the paired difference of eta_n at most 0.003 (guessed: about one standard error of a 40,000-pion row).
+
+**Printed per row.** eta_n with its standard error (section 7's), the thrust ratio, eta, the axial fraction, the fractions leaving by the back, the exit and the side (the side split into behind z = 0 and ahead of it), and the adiabatic loss-cone fraction (1 - sqrt(1 - B(z_a) / B_max)) / 2 from the direct on-axis field, B_max its largest value on the axis between z_min and z_a (sampled every 1 mm). Also the on-axis field at z = -8, -5, -3, -1.5, -1.2, -0.5, 0, L/2 and L, and the maximum with its position.
+
+**The band, for every row** (LEDGER.md section 5, the entries of section 7 plus two that belong to this case; the same draws in every run):
+
+| Source | Class | Ends |
+|---|---|---|
+| step | discretization | Omega dt 0.025, 0.1 |
+| pion count | discretization | -2, +2 standard errors |
+| decay | model | off |
+| back face (efflux booked at a finite face, not at infinity) | model | z_min = -3.0, -8.0 m |
+| length | input | 3.7, 3.9 m (refit) |
+| radius | input | 1.4, 1.6 m (loops at R + 0.1 m; refit) |
+| peak field | input | 11.5, 12.5 T (refit) |
+| speed spread | input | synthetic, beta uniform with sd 0.08 |
+| coils' start behind the peak (sets the mirror ratio) | input | z_c = -0.6, -1.8 m (refit; guessed bracket, not from the brief) |
+
+The bands are computed in the order z_a = 0, L/4, L/2, 3L/4; a row whose band is not run by the night's stop is reported with its standard error only, and says so.
+
+**M1, a consistency of the case's physics (not of the prediction).** On each row's decay-off run, the fraction leaving backward (by the back face, plus by the side behind z = 0) within 4 standard errors of the loss-cone fraction, the standard error sqrt(q (1 - q) / N_pairs) / 2 with q twice the fraction (one member of each antithetic pair goes backward). A failure means the pions do not follow the adiabatic mirror, and is reported as such.
+
+**Expected, derived roughly before the run (not a bar).** With decay off, a pion that leaves forward carries about 0.97 of its |p| axially (section 7), and one that passes the mirror leaves backward almost fully axial in the weak field behind the coils, so eta_n is about 0.97 (1 - f) - 0.98 f with f the loss-cone fraction. If B_max is about 13.2 T: f is about 0.35 at z_a = 0, giving eta_n about 0.29 with decay off and, less section 7's decay effect (0.04), about 0.25 with decay on. At z_a = L/4, f is about 0.22 and eta_n about 0.50 with decay on. These are guesses from the guiding-centre picture, written down so the run can disagree with them.
