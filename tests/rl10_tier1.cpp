@@ -1103,9 +1103,11 @@ int runCase(const Setup& s) {
                                 x.transverse - y.transverse, x.nonUniform - y.nonUniform, x.wallHeat - y.wallHeat, x.storage - y.storage,
                                 x.pressureCredit - y.pressureCredit, x.residual - y.residual, x.jetPower - y.jetPower,
                                 x.availablePower - y.availablePower};
-        double worst = std::max({std::abs(rel(x.massFlow, y.massFlow)), std::abs(rel(x.thrust, y.thrust)),
-                                 std::abs(rel(x.efficiency, y.efficiency))});
-        for (double v : lines) worst = std::max(worst, std::abs(v) / scale);
+        // A NaN anywhere fails (std::max would drop it).
+        double worst = 0;
+        auto note = [&](double v) { worst = std::isfinite(v) && std::isfinite(worst) ? std::max(worst, v) : std::nan(""); };
+        note(rel(x.massFlow, y.massFlow)), note(rel(x.thrust, y.thrust)), note(rel(x.efficiency, y.efficiency));
+        for (double v : lines) note(std::abs(v) / scale);
         std::printf("%s E3b the evaluation over the last period against ofChamber on level 0: worst %.3e (bar 1e-12; igniter %.6e W "
                     "now, %.6e W over the period)\n", worst <= 1e-12 ? "PASS" : "FAIL", worst, amr.level(0).igniterPower(),
                     (b.totals.igniterEnergy - a.totals.igniterEnergy) / span);

@@ -21,6 +21,8 @@ void check(const char* name, double value, double bar) {
   std::printf("%s E2 %-66s %.3e (bar %.0e)\n", ok ? "PASS" : "FAIL", name, value, bar);
   if (!ok) ++failures;
 }
+// The larger of two, NaN if either is (std::max would drop a NaN in its second argument).
+double worse(double w, double v) { return std::isfinite(w) && std::isfinite(v) ? std::max(w, v) : std::nan(""); }
 Medium hoMedium() {
   // cp = 3.5 R for each; h(0) from the NASA a5 term: 0 for H2 and O2, about -241.8 kJ/mol for H2O.
   auto species = [](const char* name, double molar, double a5) {
@@ -42,7 +44,7 @@ double apart(const ledger::Ledger& a, const ledger::Ledger& b, double scale) {
   // The mass flow and the thrust relative to their own size, the lines to the scale.
   const double own[] = {std::fabs(b.massFlow), std::fabs(b.thrust) + 1};
   double worst = 0;
-  for (std::size_t k = 0; k < std::size(x); ++k) worst = std::max(worst, std::fabs(x[k]) / (k < 2 ? own[k] : scale));
+  for (std::size_t k = 0; k < std::size(x); ++k) worst = worse(worst, std::fabs(x[k]) / (k < 2 ? own[k] : scale));
   return worst;
 }
 }  // namespace
@@ -115,17 +117,17 @@ int main() {
     const double momentumPower = 0.5 * l.momentumFlow * l.momentumFlow / l.massFlow;
     const double scale = std::fabs(l.availablePower) + l.kineticPower + l.jetPower + std::fabs(l.unmixed) + l.bound + l.thermal +
                          l.turbulent + std::fabs(l.liquid) + std::fabs(l.wallHeat) + std::fabs(l.storage) + std::fabs(l.pressureCredit);
-    kinetic = std::max(kinetic, std::fabs(l.kineticPower - (momentumPower + l.nonUniform + l.transverse)) / scale);
-    jet = std::max(jet, std::fabs(l.jetPower - (momentumPower + l.pressureCredit)) / scale);
+    kinetic = worse(kinetic, std::fabs(l.kineticPower - (momentumPower + l.nonUniform + l.transverse)) / scale);
+    jet = worse(jet, std::fabs(l.jetPower - (momentumPower + l.pressureCredit)) / scale);
     const double closed = l.availablePower - l.jetPower -
                           (l.unmixed + l.bound + l.thermal + l.turbulent + l.liquid + l.transverse + l.nonUniform + l.wallHeat + l.storage) +
                           l.pressureCredit;
-    residual = std::max(residual, std::fabs(l.residual - closed) / scale);
-    energy = std::max(energy, std::fabs(ledger::totalEnergyFlow(res.inputs) - (energyIntegral + energyOut) / span) / scale);
-    mass = std::max(mass, std::fabs(l.massFlow / ((massIntegral + liquidOut) / span) - 1));
-    thrust = std::max(thrust, std::fabs(l.thrust - (thrustIntegral + liquidOut * ul) / span) /
+    residual = worse(residual, std::fabs(l.residual - closed) / scale);
+    energy = worse(energy, std::fabs(ledger::totalEnergyFlow(res.inputs) - (energyIntegral + energyOut) / span) / scale);
+    mass = worse(mass, std::fabs(l.massFlow / ((massIntegral + liquidOut) / span) - 1));
+    thrust = worse(thrust, std::fabs(l.thrust - (thrustIntegral + liquidOut * ul) / span) /
                                   (std::fabs(thrustIntegral / span) + liquidOut * ul / span + 1));
-    lowest = std::min({lowest, l.nonUniform / l.kineticPower, l.transverse / l.kineticPower});
+    lowest = -worse(worse(-lowest, -l.nonUniform / l.kineticPower), -l.transverse / l.kineticPower);
 
     // A window of identical samples gives the ledger of one sample.
     {
@@ -141,7 +143,7 @@ int main() {
         if (k == 0) one.push_back(r);
       }
       const ledger::Ledger a = evaluation::evaluate(start, copies, setup).ledger, b = evaluation::evaluate(start, one, setup).ledger;
-      same = std::max(same, apart(a, b, std::fabs(b.availablePower) + b.kineticPower + b.jetPower + b.thermal + 1));
+      same = worse(same, apart(a, b, std::fabs(b.availablePower) + b.kineticPower + b.jetPower + b.thermal + 1));
     }
   }
   check("kinetic identity, worst of 200 windows, of the scale", kinetic, 1e-12);

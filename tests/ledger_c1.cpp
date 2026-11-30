@@ -126,11 +126,13 @@ int main(int argc, char** argv) {
                             a.thermal - b.thermal, a.turbulent - b.turbulent, a.liquid - b.liquid, a.transverse - b.transverse,
                             a.nonUniform - b.nonUniform, a.wallHeat - b.wallHeat, a.storage - b.storage,
                             a.pressureCredit - b.pressureCredit, a.residual - b.residual};
+    // A NaN anywhere fails (std::fmax would drop it).
     double worst = 0;
-    for (double v : lines) worst = std::fmax(worst, std::fabs(v) / std::fabs(b.availablePower));
-    worst = std::fmax(worst, std::fabs(a.massFlow / b.massFlow - 1));
-    worst = std::fmax(worst, std::fabs(a.thrust / b.thrust - 1));
-    worst = std::fmax(worst, std::fabs(a.efficiency / b.efficiency - 1));
+    auto note = [&](double v) { worst = std::isfinite(v) && std::isfinite(worst) ? std::fmax(worst, v) : std::nan(""); };
+    for (double v : lines) note(std::fabs(v) / std::fabs(b.availablePower));
+    note(std::fabs(a.massFlow / b.massFlow - 1));
+    note(std::fabs(a.thrust / b.thrust - 1));
+    note(std::fabs(a.efficiency / b.efficiency - 1));
     std::fputs(evaluation::report(e).c_str(), stdout);
     const bool ok = worst <= 1e-12;  // NaN fails
     std::printf("%s E3 %-64s %.4e (bar 1.0e-12)\n", ok ? "PASS" : "FAIL", "the evaluation against ofChamber, worst line or ratio", worst);
