@@ -84,6 +84,13 @@ SPEED_PLAN.md section 5, item 6, and lever I's open items (7.4). Worker "implici
 - **The change** (`tests/rl10_tier1.cpp`, the passing branch only): a step end is sampled only when it reaches the next sample (lands on it or passes it). The interpolant runs through the last three sampled ends: consecutive step ends once the steps pass samples, and after short steps the last samples, within about two steps of the passed ones.
 - **The checks are unchanged.** n10x (S2(a)) runs on the first build (tier 1 md5 6547cee9); the change is inside the passing branch, which a cap of 10 μs never enters (derived from the code), so S2(a) judges the non-passing path of both builds. Every passing run (n40, n40x, R2) runs on the second build, md5 recorded with the results.
 
+### Fourth amendment, 29 November, about 22:24 CST (after n40 stalled; before n40x and R2 run)
+
+- **n40 stalled** (on the RAM disk; measured from its log): it reached 8.5 ms at 242 s of wall, with 6,613 steps against b10's 2,449 there, 6,225 of them set by the turbulence's error (turbulence 3.9e-4 to 7.7e-4 against the bulk's 6.8e-6 to 9.4e-6 on the last lines), then printed nothing for the next 281 s, where 8.0 to 8.5 ms had taken 21 s. Stopped by PID at 22:22 (exit 143). So S1 on n40, K2 as registered (to 10 ms) and R2 on n40's settings cannot be judged.
+- **R2 moves to n40x's settings** (the turbulence off): A is n40x, rerun with `CRUCIBLE_STATE_OUT`; B as written, K from n40x's first step over the spacing. The pass bar is unchanged.
+- **K2** is judged on the span both runs reach: if n40x passes 8.5 ms, n40's accepted steps to 8.5 ms against n40x's to 8.5 ms (the same bar, more steps); the stall is reported as a failure of item 2 as built, whatever K2 shows.
+- Whether the stall is item 2's or item 1's is decided by n40x (item 1 alone): if n40x also stops near 8.5 ms, item 1 is suspect.
+
 ### The timing run (prepared, not launched; for a quiet machine)
 
 - b10 (base, cap 10 μs) and n40 (new, cap 40 μs), each alone on an otherwise idle backhouse (1-minute load under 2 before each launch, checked by the script), one thread, to 10 ms, then the pair repeated in the other order.
