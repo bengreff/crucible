@@ -342,3 +342,11 @@ Work = inner iterations over [0.5, 10] ms, accepted plus rejected attempts, from
 
 - PASS: I0, R3, I3 (Anderson: a third fewer inner iterations), S-P, S-T. FAIL as registered: P (the diagnosis of K2's stall), K2' (F2 still sets 93% of the steps). No gain at the 20% bar: I1 (17%), I2 (4%), I4 (0%; 16% over-relaxed at 1.5, reported).
 - Every switch stays off by default. Anderson is the candidate to turn on, after its own restart check (its history is restarted at each attempt and lives only inside a step, so a restart cannot see it; derived from the code, not run).
+
+### R1, R2, R3 and K1 again after the rebase onto main a45dad7 (runfail's period means and energy flows; checkpoint version 3): PASS
+
+`implicit_tier1/rchecks.sh`, backhouse's RAM disk, 23:18 to 23:25 CST, tier 1 md5 4519d095, no warnings; n40x's settings (the turbulence off) unless stated; each B killed at its sample K and resumed at 2 threads:
+- R1 (cap 10 μs, to 2 ms, killed at 130, resumed from 1 ms, 917 base steps): the state files identical (2,062,624 bytes), the series identical (202 lines), the end lines identical.
+- R2 (cap 40 μs, to 10 ms, k 329, killed at 380, resumed from 3.53096 ms, 1,955 base steps): state, series (1,002 lines) and end lines identical.
+- R3 (R2 with the second-order first iterate, resumed from 3.53092 ms, 1,926 base steps): state, series (1,002 lines) and end lines identical.
+- K1(a): PASS (case P under the time error, with and without the turbulence in it, bit for bit).

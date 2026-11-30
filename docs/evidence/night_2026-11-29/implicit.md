@@ -29,7 +29,7 @@ Brief: SPEED_PLAN.md section 5, item 6: samples from BDF2's interpolant, k and o
 - Before any part-2 run: rebased onto main 8b3a6cb; amended the references to main's own build (de17665: main's chemistry routes and transport floor move tier 1's series); part2.sh builds both trees (01bc2cc).
 - 22:59: part2.sh started (`/dev/shm/n29_implicit/p2/started` holds its shell's pid; done-file `p2/done`; figures `p2/judge.txt`).
 - 23:17: part2.sh finished (measured, IMPLICIT_TIER1.md *Part 2's results*): PASS I0, R3, I3 (Anderson, 0.667 of the inner iterations), S-P, S-T (red-black 0.986 of LU-SGS's); FAIL as registered P (the stall's diagnosis) and K2' (F2); no gain at the 20% bar I1 (0.829), I2 (0.964), I4 (1.000; 0.836 over-relaxed). Builds: part 2 1bdaadc2, main 8b3a6cb 6caa5e61, no warnings.
-- 23:19: rebased onto main a45dad7 (runfail's period means and energy flows, 4808504); the checkpoint is version 3 and now names main's unbumped layout change (9eafb11). R1, R2, R3 and K1 rerun on that build by `rchecks.sh` in an attached session (results below when in).
+- 23:19: rebased onto main a45dad7 (runfail's period means and energy flows, 4808504); the checkpoint is version 3 and now names main's unbumped layout change (9eafb11). R1, R2, R3 and K1 rerun on that build by `rchecks.sh` in an attached session, 23:18 to 23:25: all PASS, bit for bit (tier 1 md5 4519d095). Nothing of mine runs on backhouse after 23:25.
 
 ## For the next owner (handed back at about 23:30 on 29 November; this worker is past its context budget)
 
