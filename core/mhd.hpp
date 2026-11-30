@@ -5,6 +5,7 @@
 #include <functional>
 #include <limits>
 #include <vector>
+#include "core/coil.hpp"
 #include "core/flow.hpp"
 #include "core/ledger.hpp"
 #include "core/medium.hpp"
@@ -16,7 +17,7 @@
 // Internally the field is b = B / sqrt(mu0); the interface speaks tesla.
 namespace crucible {
 namespace mhd {
-inline constexpr double kMu0=4e-7*3.14159265358979323846;  // N/A^2 (the pre-2019 exact value; 2019 SI differs by 5.5e-10)
+inline constexpr double kMu0=field::kMu0;  // the coil module's (CODATA 2018), so the two regimes share one constant
 }
 // The applied field: flux(z, r) = r A_theta [T m^2] and field(z, r) = (B_z, B_r) [T], curl-free and divergence-free in
 // the domain. core/coil supplies these for current loops; tests use analytic fields.
@@ -25,6 +26,8 @@ struct AppliedField {
     std::function<std::array<double, 2>(double, double)> field;
     [[nodiscard]] bool present() const { return static_cast<bool>(field); }
 };
+// The applied field of a core/coil field (loops, solenoids, the paraxial nozzle field); `coils` must outlive it.
+AppliedField appliedField(const field::Field& coils);
 // Scalar resistivity, a declared closure. Constant: magneticDiffusivity eta_m = eta / mu0 [m^2/s], a stated parameter.
 // Spitzer (a candidate): transverse Spitzer at full ionization, charge ionCharge, n_e = Z rho / ionMass, T_e = T.
 enum class Resistivity { Ideal, Constant, Spitzer };

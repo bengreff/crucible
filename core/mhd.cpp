@@ -22,6 +22,12 @@ Mhd::Cell unpack(const V8& v) { return {v[0],v[1],v[2],v[3],v[4],v[5],v[6],v[7]}
 bool even(int k) { return k==0 || k==1 || k==3 || k==6; }
 }
 
+AppliedField appliedField(const field::Field& coils) {
+    AppliedField out;
+    out.flux=[&coils](double z,double r){return r*coils.potential(r,z);};
+    out.field=[&coils](double z,double r){const auto b=coils.at(r,z);return std::array<double,2>{b.z,b.r};};
+    return out;
+}
 double coulombLogarithm(double ne,double te,double z) {
     const double n=ne*1e-6;
     const double l=te>10*z*z ? 24-std::log(std::sqrt(n)/te) : 23-std::log(std::sqrt(n)*z*std::pow(te,-1.5));

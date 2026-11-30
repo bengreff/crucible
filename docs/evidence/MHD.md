@@ -94,3 +94,50 @@ A plasma expanding through a diverging applied field: hydrogen-like plasma (one 
 ## 7. Results
 
 (Entered below as checks run; the bars above do not move.)
+
+29 November 2026, backhouse (WSL Ubuntu, gcc 13, Release, one thread, built on the RAM disk /dev/shm because the Linux disk was read-only), `crucible_mhd_tests <check>`. Every number measured unless labelled. Two builds: the first at 2853dcf's code (mu0 = 4 pi 1e-7) ran all checks at 22:25 to 22:28 CST; the second, on main with core/coil (mu0 taken from `field::kMu0`, CODATA 2018, a relative change of 5.5e-10), reran A0, A, F, S, C and E at 22:30 with the same verdicts. B, D and G were not rerun on the second build (backhouse was closed for a disk repair from 22:45).
+
+| Check | Measured | Bar | Verdict |
+|---|---|---|---|
+| A0 HLLD against hllc at zero field, worst component (first run) | 4.0 | 1e-12 | FAIL |
+| A0 after the fix below | 1.6e-14 (2,744 of 10,000 pairs took the HLL fallback, as hllc takes HLLE) | 1e-12 | PASS |
+| A Sod, MHD step against Flow after 200 steps, largest relative difference | 0 (1,600 of 1,600 conserved values bit for bit; t equal to the last digit) | 1e-12 | PASS, bit for bit |
+| A step sizes | 0 | 1e-12 | PASS |
+| B L1 rho order, 200 to 400 / 400 to 800 (L1 7.15e-3, 3.97e-3, 1.97e-3) | 0.85 / 1.01 | 0.6 | PASS |
+| B plateau rho at z = 0.55, nz 800 against 3200 (ref 0.69244) | 3.2e-2 | 1e-2 | FAIL |
+| B plateau u_z, p, b_theta at z = 0.55 | 1.5e-3, 8.2e-4, 3.7e-4 | 1e-2 | PASS |
+| B plateau rho, u_z, p, b_theta at z = 0.30 | 4.6e-5, 8.3e-5, 9.3e-5, 5.6e-5 | 1e-2 | PASS |
+| B mass, energy balance at nz 800 (at 3200: 1.0e-13, 1.5e-13) | 2.4e-14, 1.0e-14 | 1e-12 | PASS |
+| B HLL fallbacks | 0 at every nz | reported | |
+| C CT divergence, largest over 80 x 12 cells and 2,000 steps (first state 1.3e-17) | 2.3e-17 | 1e-13 | PASS |
+| D centroid speed / v_A - 1 at nz 400 (centroid 0.300000 to 0.700005) | 1.3e-5 | 5e-3 | PASS |
+| D L1 b_theta order, 200 to 400 (L1 2.02e-2, 6.78e-3, 2.35e-3 of eps at 100, 200, 400; 100 to 200 gives 1.57) | 1.53 | 1.6 | FAIL |
+| D guide field as b0 against b1, largest b_theta difference / eps | 5.3e-15 | 1e-10 | PASS |
+| E mass, energy, axial momentum balance (500 steps, coil field, resistive, supersonic inflow) | 7.7e-16, 4.4e-17, 7.8e-16 | 1e-12 | PASS |
+| F static applied field: largest speed / v_A; largest b1 / b0 (1,000 steps, v_A 825 m/s, 1 T) | 3.5e-14; 2.8e-14 | 1e-10; 1e-12 | PASS |
+| G decay-rate error order, 16 to 32 / 32 to 64 (errors -4.8e-3, -1.2e-3, -3.0e-4) | 2.00 / 2.00 | 1.8 | PASS |
+| G decay-rate error at nr 64 | 3.0e-4 | 1e-3 | PASS |
+| G energy balance, worst of three | 1.0e-15 | 1e-12 | PASS |
+| G Joule integral / magnetic loss - 1 at nr 64 | 5.8e-4 | 1e-2 | PASS |
+| S Spitzer at 100 eV and 1 eV against the hand values (code 1.28617e-6, 7.08836e-4 ohm m; lnLambda 12.4871, 6.8819) | 6.5e-4, 2.3e-4 | 1e-3 | PASS |
+
+What the failures say:
+
+- **A0's first FAIL was a defect, fixed.** The HLLD star states did not test the star total pressure; hllc falls back to HLLE when p* <= 0 (strong rarefactions), HLLD went on with a star state of negative pressure. The test (pts > 0, else HLL) was added; A0 then passes. The bar did not move.
+- **B's rho at z = 0.55 lies at or next to the contact, within its smeared width (inferred, not yet shown: the diagnostic print of rho across 0.50 to 0.61 was added but not run before backhouse closed).** The description in section 5 of what lies at z = 0.55 ("between the contact and the right slow shock") was a guess written before any run; the reference's rho there is 0.692, the dense side's value, so the station is not right of the contact, and nz = 800 is 3.2% off. The bar stands and the check fails as registered. u_z, p and b_theta, which are continuous across the contact, pass at the same station by factors of 7 to 27. A plateau check needs its stations placed from the reference's wave positions (next item in section 8).
+- **D's L1 order 1.53 is the shared limiter's (inferred).** The scheme is the gas step's minmod reconstruction; minmod flattens the pulse's peak, which lowers the L1 order of a smooth extremum below 2. The bar (1.6) was set allowing for that and the result is below it. The speed of the pulse, and the split form's agreement with the unsplit one (5e-15), are not affected. An extremum-preserving limiter would be a change to the shared rule, for both steps together.
+
+Also found (measured, not a check): a first attempt at C with a stronger field loop (psi bump amplitude 2e-4 T m^2, about 2.7 T in the loop against p = 1e5 Pa) could not advance its first step after 14 halvings; at 2e-6 T m^2 (the run judged above; the amplitude was not part of the registration) it ran with no fallback. That is the low-beta positivity limit the spike found (no dual energy here), reached by a loop that is far from force-free, and is recorded as such, not diagnosed further tonight.
+
+The nozzle-like driver (`tests/mhd_nozzle.cpp`, section 6, core/coil's loop field through `appliedField`) is written and was sent to backhouse for building at 22:30, but it was not run before backhouse closed: no output of it exists yet.
+
+## 8. Next, in order
+
+1. Run the driver (`crucible_mhd_nozzle 3000 60 12`) and record its lines; rerun B, D and G on the build with core/coil's mu0.
+2. Hoist `Flow::axialSlopes` and `Flow::radialProfiles` into one free function over a column of values with declared even and odd extra fields, called by both steps (needs core/flow, another worker's tonight). Check A then compares two calls of one function.
+3. Species: the gas step's upwind partial-density flux in the MHD step, so a plasma carries the same composition state as the gas.
+4. The insulating wall (the spike's exterior vacuum solve), which with resistivity matched the conducting wall to 1 to 8%; the plasma-vacuum and open-boundary treatment (RESEARCH.md: expansion into vacuum is a model decision).
+5. Dual energy with the synchronisation booked (the spike's case 6), for low beta.
+6. The coil driver's power (dW/dt plus the coil field's share of the boundary Poynting flux) as the shared ledger's "field work" line; a cross-check of the coil line against `field::Field::axialForceOnRing` on the plasma's induced field at the coil.
+7. B's plateau stations from the reference's wave positions, pre-registered again before rerunning.
+8. Then `Flow` owning the field as an optional block of its state, so one step object serves both regimes.

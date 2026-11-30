@@ -9,12 +9,17 @@ Goal: the first working piece of milestone M: the MHD step as a module beside `F
 - MHD.md written with checks A0, A to G and S pre-registered, committed before any of core/mhd.* exists.
 - Note on the required reading: docs/parked/ASTRA_PLASMA_MODEL_2026-09-30.md quotes published impulse values of pulsed magnetic-nozzle experiments. They were in the repository since September; I read past them, did not use them, and do not repeat them. docs/parked/VALIDATION_MAENO2013.md was not opened beyond its headings.
 
+- 22:24 core/mhd.*, tests/mhd_tests.cpp written; built on backhouse at 22:25 (no warnings in core/mhd.*).
+- 22:25 to 22:28 all checks run (one at a time, one thread, each under 30 s): A0 FAIL then fixed (p* test) and PASS; A PASS bit for bit; B FAIL on one of eight plateau values (rho at z 0.55, 3.2% against 1%), its orders and budgets PASS; C, E, F, G, S PASS; D FAIL on the L1 order (1.53 against 1.6), its speed and split checks PASS. Results table in MHD.md section 7.
+- 22:28 committed (2853dcf after the rebase); rebased onto main with core/coil (CMakeLists conflict resolved: both library lists and both test targets kept).
+- 22:30 switched mu0 to core/coil's field::kMu0 (CODATA 2018; one constant for both regimes), added appliedField(field::Field) and the driver tests/mhd_nozzle.cpp (core/coil's loop). Rebuilt; A0, A, F, S, C, E rerun, same verdicts.
+- 22:31 two further ssh calls to run B, D, G and the driver were refused by the session's permission classifier; backhouse also closes at 22:45 for the disk repair (lead). So the driver has not run, and B, D, G were not rerun on the mu0 change. Nothing of mine is running on backhouse (every run was a foreground ssh that returned).
+
 ## Running on backhouse (PIDs)
 
 - none
 
 ## Next
 
-1. core/mhd.hpp/.cpp, tests/mhd_tests.cpp, CMake target crucible_mhd_tests.
-2. Build on backhouse, run A0, A, F, C, E, B, D, G, S one at a time.
-3. Driver.
+1. After the lead's all-clear (and if the permission allows): rebuild, run the driver, rerun B (with its contact diagnostic), D, G.
+2. MHD.md section 8, in order.
