@@ -23,6 +23,8 @@ Goal: the first working piece of milestone M: the MHD step as a module beside `F
 - 23:04 section 17 registered (upwinded EMF, check K); 23:06 K FAILS with the upwinded EMF (more dissipative than the mean); the default stays the mean.
 - 23:09 to 23:11 the pulsed driver (section 18): with a coil field and a tenuous background it stops at step about 200 (low-beta positivity); without the field, 4,000 steps, budgets at round-off; the pulse ledger needs the plume fraction.
 - 23:13 to 23:17 the core/flow integration (section 19): the patch applied to main 4808504, core/mhd on the shared reconstruction; FD digests identical, the core suite's output identical, A and A2 bit for bit.
+- 23:18 to 23:21 dual energy (section 20) registered, built and run: DE1 to DE3 PASS (the strong loop now runs, budgets at round-off with the sync booked), and both magnetized pulsed runs that stopped near step 200 now complete 4,000 steps (DE4, reported).
+- 23:22 section 21: the plume fraction for the pulse ledger defined (not built).
 - Candidate for the plan's "magnetic-nozzle limit check" (not registered): the low-beta paraxial limit, where a supersonic plasma follows its flux tube, A proportional to 1/B, and the on-axis Mach number follows the area-Mach relation. It needs the plasma-vacuum treatment: with the wall on the flux tube the wall, not the field, would do the confining, so the check would not test the field.
 
 ## Running on backhouse (PIDs)
@@ -31,7 +33,8 @@ Goal: the first working piece of milestone M: the MHD step as a module beside `F
 
 ## Next
 
-1. Dual energy (section 8, item 5): the blocker for every magnetized low-beta case (C's strong loop, the pulsed driver with a field).
-2. The elements carry the plume fraction, and the pulse ledger takes the pulse's share (section 18).
-3. Section 10's steps 3, 7, 8 (the face-flux policy, stableDt's hooks, the field as a block of Flow's state).
-4. MHD.md section 8, the rest in order.
+1. The plume fraction in code (section 21: Mhd::ledgerInputs weighted by a species), then rerun the pulsed driver with dual energy and read the pulse ledger.
+2. Re-register the nozzle driver and the pulsed driver with dual energy on; look at the tenuous case's HLL fallbacks (4,706 in 4,000 steps).
+3. I2's first-order largest value: locate it (axis, ends or wall row).
+4. Section 10's steps 3, 7, 8 (the face-flux policy, stableDt's hooks, the field as a block of Flow's state).
+5. MHD.md section 8, the rest in order (the vacuum region of section 14 with V1 to V4; the insulating wall; Hall).
