@@ -54,9 +54,14 @@ counts instead of walls. Merge protocol: rebase on main and send the lead "ready
 
 ## Next
 
-1. Zeno fix: pre-registered in 3e43dfa (SPRAY_SPEED.md 2.1); code and F5 written; checks running (zeno). Then commit, "ready".
-2. Change 2 (exponential heating, F4): pre-registered in 40e1a9a (SPRAY_SPEED.md 3.1); code written, syntax-checked; build and
-   checks wait for zeno (cheap.sh).
-3. Threading: the parcel loop, applyLoads and exchangeDt already run on the flow's pool; the serial rest is 0.9% of the
-   spray (measured, section 1). Nothing to do.
-4. Scripts left unlaunched: the timing (quiet machine) and the parcel-count study with pre-registered criteria.
+1. Zeno fix: DONE, on main (ce340f3 with F5; 1c1d3c7 adds runfail's F4, PASS on it).
+2. Exponential heating v1: FAILED as registered (SPRAY_SPEED.md 3.2), not landed. v2, the implicit end state: pre-registered
+   (SPRAY_SPEED.md 7), written as `spray_speed_2026-11-29/implicit_v2.patch`, NOT BUILT.
+3. Film transport floor (SPRAY_SPEED.md 6): on the branch (8435566 and the comment commit), NOT BUILT; main holds only
+   built code until the all-clear.
+4. Threading: already parallel with dynamic blocks (SPRAY_SPEED.md 8); nothing to do.
+5. Scripts left unlaunched: `timing.sh` (quiet machine) and `parcel_study.sh` (criteria in SPRAY_SPEED.md 5).
+6. After the lead's all-clear: put `allclear.sh`, `run_case.sh`, `probe_sum.py`, `compare_series.py`, srcE (git archive of
+   the branch tip) and files/ (scratch: spray_D0.cpp = the Zeno fix's spray.cpp md5 69a6da2e; v2 files; probe_v2.cpp) in
+   the base directory and run `allclear.sh <base>` detached. It takes about 25 minutes (guessed). Then judge sections 6 and 7
+   against their bands and send "ready".

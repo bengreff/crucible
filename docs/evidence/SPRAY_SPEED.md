@@ -275,3 +275,23 @@ sub-step with the Zeno fix exactly):
   - at each of the 32 rows the liquid mass within 2% of the Zeno-fix run's (2.2), and mdot, F_vac, p0 and c* within 0.5%.
 - The gain, reported: the probe's counts (sub-steps and rates() calls a parcel, the most sub-steps of one parcel in one
   move) over the 12 base steps from 21.18 ms, against section 1's.
+
+## 8. Threading the parcel loop: already parallel (read from the code; shares measured in section 1)
+
+- The parcel loop (`Spray::move`, every `moveParcel`), `applyLoads`' rates() and `exchangeDt`'s rates() all run on the
+  flow's pool. Blocks of 16 (64 for the latter two) are taken from a shared atomic counter by whichever worker is free
+  (`core/pool.hpp`). So the parcels that take hundreds of sub-steps do not leave the other workers idle.
+- The serial rest of the spray is 0.9% of its wall at one thread (section 1): the snapshot and locate, the moved list,
+  gatherGas's marking, applyLoads' sums into cells, the merge of the records, Flow::exchange and the release. Each pass is
+  O(parcels) with no rates() call, so at 4 threads it stays under about 4% (derived, Amdahl).
+- Nothing to change; no patch. Tier 1's runs take CRUCIBLE_T1_THREADS (1 in the agreement runs), and the spray uses the
+  same pool. How the spray's wall scales with threads is in `timing.sh` (section 4), for a quiet machine.
+
+## 9. State at the park (29 November)
+
+- On main: the probe (1), the Zeno fix with F5 (2) and runfail's F4 as its second check, the failed exponential heating
+  on record (3.2), and the pre-registrations of the timing (4), the parcel-count study (5), the film floor (6) and the
+  implicit heating (7).
+- On the branch, NOT BUILT (backhouse off limits from 22:45 for the disk repair): the film floor (8435566 and its comment)
+  and the implicit heating as `implicit_v2.patch`. `allclear.sh` builds and checks them all, one at a time, once the lead
+  gives the all-clear.
