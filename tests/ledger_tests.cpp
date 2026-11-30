@@ -286,6 +286,125 @@ void relativisticExtension() {
         check(r3>=3.5,"L6c eta error ratio, N = 100 over 200",r3,3.5);
     }
 }
+
+// U1 to U3 and U5: the ledger over a pulse and the supplied pulse (docs/evidence/PULSE.md, section 6).
+ledger::Inputs randomSet(std::mt19937_64& rng) {
+    std::uniform_real_distribution<double> unit(0.0,1.0);
+    ledger::Inputs in;
+    const int count=1+static_cast<int>(unit(rng)*40);
+    for(int k=0;k<count;++k) {
+        ledger::Element e;
+        e.massFlow=1e-3+unit(rng)*10;
+        e.axialVelocity=(2*unit(rng)-1)*5000;
+        e.transverseSpeed=unit(rng)*2000;
+        e.pressureForce=unit(rng)*1e4;
+        e.unmixedEnthalpy=unit(rng)*1e6;
+        e.boundEnthalpy=unit(rng)*5e6;
+        e.thermalEnthalpy=unit(rng)*5e6;
+        in.elements.push_back(e);
+    }
+    in.availablePower=1e6+unit(rng)*1e9;
+    in.wallHeat=(2*unit(rng)-1)*1e7;
+    in.storage=(2*unit(rng)-1)*1e7;
+    return in;
+}
+void pulses() {
+    // U1: a top-hat pulse.
+    {
+        std::mt19937_64 rng(777);
+        std::uniform_real_distribution<double> unit(0.0,1.0);
+        const ledger::Inputs in=randomSet(rng);
+        const ledger::Ledger steady=ledger::evaluate(in);
+        std::vector<double> dt(1000);
+        double sum=0;
+        for(double& d:dt) { d=0.5+unit(rng);sum+=d; }
+        ledger::PulseAccumulator pulse;
+        for(double& d:dt) { d*=1e-3/sum;pulse.add(in,d); }
+        const double t=pulse.result(0,0).duration;
+        const auto r=pulse.result(in.availablePower*t,in.storage*t);
+        const ledger::Ledger& p=r.ledger;
+        const double scale=std::max({steady.availablePower,steady.kineticPower,steady.jetPower,steady.bound+steady.thermal+steady.unmixed})*t;
+        const double lines[][2]={{p.momentumFlow,steady.momentumFlow*t},{p.thrust,steady.thrust*t},{p.jetPower,steady.jetPower*t},
+                                 {p.transverse,steady.transverse*t},{p.nonUniform,steady.nonUniform*t},{p.thermal,steady.thermal*t},
+                                 {p.bound,steady.bound*t},{p.unmixed,steady.unmixed*t},{p.wallHeat,steady.wallHeat*t},
+                                 {p.pressureCredit,steady.pressureCredit*t},{p.residual,steady.residual*t},{p.kineticPower,steady.kineticPower*t}};
+        double worst=std::fabs(p.massFlow/(steady.massFlow*t)-1);
+        for(const auto& l:lines) worst=std::max(worst,std::fabs(l[0]-l[1])/scale);
+        check(worst<=1e-12,"U1 top-hat: every line against the steady line times T",worst,1e-12);
+        check(std::fabs(p.efficiency/steady.efficiency-1)<=1e-12,"U1 top-hat: eta against the steady eta",std::fabs(p.efficiency/steady.efficiency-1),1e-12);
+    }
+    // U2: a two-speed pulse.
+    {
+        ledger::PulseAccumulator pulse;
+        ledger::Inputs fast,slow;
+        ledger::Element e;
+        e.massFlow=2/0.4e-3;e.axialVelocity=3000;fast.elements.push_back(e);
+        e.massFlow=1/0.6e-3;e.axialVelocity=1000;slow.elements.push_back(e);
+        for(int k=0;k<100;++k) pulse.add(fast,0.4e-3/100);
+        for(int k=0;k<100;++k) pulse.add(slow,0.6e-3/100);
+        const double energy=0.5*2*3000.0*3000+0.5*1*1000.0*1000;
+        const ledger::Ledger p=pulse.result(energy,0).ledger;
+        const double impulse=7000,nonUniform=2.0*1*2000*2000/(2*3),eta=impulse*impulse/(2*3*energy);
+        std::printf("U2 impulse %.9e N s, non-uniform %.9e J, eta %.12f (closed form %.12f)\n",p.thrust,p.nonUniform,p.efficiency,eta);
+        check(std::fabs(p.thrust/impulse-1)<=1e-12,"U2 impulse against m1 u1 + m2 u2",std::fabs(p.thrust/impulse-1),1e-12);
+        check(std::fabs(p.nonUniform/nonUniform-1)<=1e-12,"U2 non-uniform against m1 m2 (u1 - u2)^2 / (2 m)",std::fabs(p.nonUniform/nonUniform-1),1e-12);
+        check(std::fabs(p.efficiency/eta-1)<=1e-12,"U2 eta against I^2 / (2 m E)",std::fabs(p.efficiency/eta-1),1e-12);
+    }
+    // U3: the identities on accumulated random pulses.
+    {
+        std::mt19937_64 rng(778);
+        std::uniform_real_distribution<double> unit(0.0,1.0);
+        double worstKinetic=0,worstJet=0,worstResidual=0,lowestNonUniform=0,lowestTransverse=0;
+        bool coilLines=true,available=true;
+        for(int pulseIndex=0;pulseIndex<1000;++pulseIndex) {
+            ledger::PulseAccumulator pulse;
+            const int steps=1+static_cast<int>(unit(rng)*50);
+            for(int k=0;k<steps;++k) {
+                const ledger::Inputs in=randomSet(rng);
+                pulse.add(in,1e-6+unit(rng)*1e-4,(2*unit(rng)-1)*1e7);
+            }
+            const double pulseEnergy=1e3+unit(rng)*1e6,storage=(2*unit(rng)-1)*1e3;
+            const auto r=pulse.result(pulseEnergy,storage);
+            const ledger::Ledger& l=r.ledger;
+            const double momentumEnergy=0.5*l.momentumFlow*l.momentumFlow/l.massFlow;
+            const double scale=std::max({std::fabs(l.availablePower),pulseEnergy,l.kineticPower,l.jetPower,l.bound+l.thermal+l.unmixed});
+            worstKinetic=std::max(worstKinetic,std::fabs(l.kineticPower-(momentumEnergy+l.nonUniform+l.transverse))/scale);
+            worstJet=std::max(worstJet,std::fabs(l.jetPower-(momentumEnergy+l.pressureCredit))/scale);
+            const double lines=l.unmixed+l.bound+l.thermal+l.transverse+l.nonUniform+l.wallHeat+l.storage;
+            worstResidual=std::max(worstResidual,std::fabs(l.residual-(l.availablePower-l.jetPower-lines+l.pressureCredit))/scale);
+            lowestNonUniform=std::min(lowestNonUniform,l.nonUniform/l.kineticPower);
+            lowestTransverse=std::min(lowestTransverse,l.transverse/l.kineticPower);
+            coilLines=coilLines&&r.coilIn>=0&&r.coilOut>=0;
+            available=available&&l.availablePower==r.pulseEnergy+r.coilIn-r.coilOut;
+        }
+        check(worstKinetic<=1e-12,"U3 kinetic = momentum + non-uniform + transverse",worstKinetic,1e-12);
+        check(worstJet<=1e-12,"U3 jet = momentum + pressure credit",worstJet,1e-12);
+        check(worstResidual<=1e-12,"U3 residual closes the lines",worstResidual,1e-12);
+        check(lowestNonUniform>=-1e-12,"U3 non-uniform never negative (lowest, of kinetic)",lowestNonUniform,-1e-12);
+        check(lowestTransverse>=-1e-12,"U3 transverse never negative (lowest, of kinetic)",lowestTransverse,-1e-12);
+        check(coilLines&&available,"U3 coil lines never negative; E = E_pulse + in - out exactly",coilLines&&available?0.0:1.0,0);
+    }
+    // U5: the supplied pulse on the straight duct's mesh.
+    {
+        Definition definition;
+        definition.experiment=Case::UniformDuct;
+        const Mesh mesh(definition);
+        ledger::Pulse pulse;
+        pulse.mass=1e-6;pulse.radius=0.01;pulse.centre=0.3;
+        pulse.thermal=10;pulse.directed=30;pulse.ionization=5;
+        pulse.backgroundDensity=1e-6;pulse.backgroundPressure=1;
+        const ledger::Pulse::State s=pulse.initialState(mesh);
+        const double continuous=std::sqrt(10*pulse.directed/(3*pulse.mass));
+        std::printf("U5 U %.6f m/s (continuous sphere %.6f); background mass %.6e kg, energy %.6e J\n",s.expansionSpeed,continuous,
+                    s.backgroundMass,s.backgroundEnergy);
+        check(std::fabs(s.pulseMass/pulse.mass-1)<=1e-12,"U5 the mesh's pulse mass against M",std::fabs(s.pulseMass/pulse.mass-1),1e-12);
+        check(std::fabs(s.directedEnergy/pulse.directed-1)<=1e-12,"U5 directed kinetic energy against E_dir",std::fabs(s.directedEnergy/pulse.directed-1),1e-12);
+        check(std::fabs(s.thermalEnergy/pulse.thermal-1)<=1e-12,"U5 internal energy above the background against E_th",std::fabs(s.thermalEnergy/pulse.thermal-1),1e-12);
+        const double momentum=std::fabs(s.axialMomentum)/(pulse.mass*s.expansionSpeed);
+        check(momentum<=1e-10,"U5 axial momentum, of M U",momentum,1e-10);
+        check(std::fabs(s.expansionSpeed/continuous-1)<=5e-2,"U5 U against sqrt(10 E_dir / (3 M))",std::fabs(s.expansionSpeed/continuous-1),5e-2);
+    }
+}
 } // namespace
 
 int main() {
@@ -294,6 +413,7 @@ int main() {
     idealNozzle();
     bandRule();
     relativisticExtension();
+    pulses();
     std::printf("%d failed\n",failures);
     return failures?1:0;
 }

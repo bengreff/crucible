@@ -8,71 +8,86 @@
 
 namespace crucible::ledger {
 namespace {
-// The relativistic lines (LEDGER.md, Relativistic elements): kinetic energy per rest mass u^2 / (gamma + 1), each
-// line formed without cancellation at low speed, so it becomes the nonrelativistic one as u / c -> 0.
-Ledger relativistic(const Inputs& inputs) {
-    constexpr double c=299792458.0,c2=c*c;
-    Ledger out;
-    out.relativistic=true;
-    double axialKinetic=0;
-    for(const Element& e:inputs.elements) {
-        const double uz=e.axialVelocity,ut=e.transverseSpeed,u2=uz*uz+ut*ut;
-        const double g=std::sqrt(1+u2/c2),gz=std::sqrt(1+uz*uz/c2);
-        out.massFlow+=e.massFlow;
-        out.momentumFlow+=e.massFlow*uz;
-        out.pressureForce+=e.pressureForce;
-        out.unmixed+=e.massFlow*e.unmixedEnthalpy;
-        out.bound+=e.massFlow*e.boundEnthalpy;
-        out.thermal+=e.massFlow*e.thermalEnthalpy;
-        out.transverse+=e.massFlow*ut*ut/(g+gz);
-        axialKinetic+=e.massFlow*uz*uz/(gz+1);
-        out.scalarMomentumFlow+=e.massFlow*std::sqrt(u2);
-    }
-    if(!(out.massFlow>0)) throw std::runtime_error("Ledger: the efflux carries no mass");
-    out.thrust=out.momentumFlow+out.pressureForce+inputs.radiatedMomentum;
-    out.exhaustSpeed=out.thrust/out.massFlow;
-    out.specificImpulse=out.exhaustSpeed/kStandardGravity;
-    out.availablePower=inputs.availablePower;
-    // The ideal collimated beam with the available power: gamma* - 1 = x = P_av / (mdot c^2), u* = c sqrt(x (x + 2)).
-    const double x=inputs.availablePower/(out.massFlow*c2);
-    out.limitSpeed=inputs.availablePower>0?std::sqrt(inputs.availablePower/out.massFlow*(x+2)):0;
-    auto beam=[&](double flow) { const double u=flow/out.massFlow;return out.massFlow*u*u/(std::sqrt(1+u*u/c2)+1); };
-    out.jetPower=beam(out.thrust);
-    const double momentumPower=beam(out.momentumFlow);
-    out.nonUniform=axialKinetic-momentumPower;
-    out.kineticPower=axialKinetic+out.transverse;
-    out.pressureCredit=out.jetPower-momentumPower;
-    out.wallHeat=inputs.wallHeat;
-    out.storage=inputs.storage;
-    out.radiated=inputs.radiated;
-    out.efficiency=inputs.availablePower>0?out.jetPower/inputs.availablePower:0;
-    out.thrustRatio=out.limitSpeed>0?out.thrust/(out.massFlow*out.limitSpeed):0;
-    out.axialFraction=out.scalarMomentumFlow>0?out.momentumFlow/out.scalarMomentumFlow:0;
-    out.residual=inputs.availablePower-out.jetPower
-        -(out.unmixed+out.bound+out.thermal+out.transverse+out.nonUniform+out.wallHeat+out.storage+out.radiated)
-        +out.pressureCredit;
-    return out;
-}
+constexpr double kLight=299792458.0;
 } // namespace
 
-Ledger evaluate(const Inputs& inputs) {
-    if(inputs.relativistic) return relativistic(inputs);
+// The element sums (evaluate's loop): each line below is formed from these alone (docs/evidence/PULSE.md, section 1).
+Sums sums(const std::vector<Element>& elements,bool relativistic) {
+    Sums s;
+    if(relativistic) {
+        // Kinetic energy per rest mass u^2 / (gamma + 1), formed without cancellation at low speed (LEDGER.md,
+        // Relativistic elements).
+        constexpr double c2=kLight*kLight;
+        for(const Element& e:elements) {
+            const double uz=e.axialVelocity,ut=e.transverseSpeed,u2=uz*uz+ut*ut;
+            const double g=std::sqrt(1+u2/c2),gz=std::sqrt(1+uz*uz/c2);
+            s.mass+=e.massFlow;
+            s.momentum+=e.massFlow*uz;
+            s.pressure+=e.pressureForce;
+            s.unmixed+=e.massFlow*e.unmixedEnthalpy;
+            s.bound+=e.massFlow*e.boundEnthalpy;
+            s.thermal+=e.massFlow*e.thermalEnthalpy;
+            s.transverse+=e.massFlow*ut*ut/(g+gz);
+            s.axialKinetic+=e.massFlow*uz*uz/(gz+1);
+            s.scalarMomentum+=e.massFlow*std::sqrt(u2);
+        }
+        return s;
+    }
+    for(const Element& e:elements) {
+        s.scalarMomentum+=e.massFlow*std::hypot(e.axialVelocity,e.transverseSpeed);
+        s.mass+=e.massFlow;
+        s.momentum+=e.massFlow*e.axialVelocity;
+        s.pressure+=e.pressureForce;
+        s.unmixed+=e.massFlow*e.unmixedEnthalpy;
+        s.bound+=e.massFlow*e.boundEnthalpy;
+        s.thermal+=e.massFlow*e.thermalEnthalpy;
+        s.transverse+=0.5*e.massFlow*e.transverseSpeed*e.transverseSpeed;
+        s.axialKinetic+=0.5*e.massFlow*e.axialVelocity*e.axialVelocity;
+    }
+    return s;
+}
+
+Ledger fromSums(const Sums& s,const Inputs& inputs) {
+    Ledger out;
+    out.massFlow=s.mass;
+    out.momentumFlow=s.momentum;
+    out.pressureForce=s.pressure;
+    out.unmixed=s.unmixed;
+    out.bound=s.bound;
+    out.thermal=s.thermal;
+    out.transverse=s.transverse;
+    out.scalarMomentumFlow=s.scalarMomentum;
+    const double axialKinetic=s.axialKinetic;
+    if(!(out.massFlow>0)) throw std::runtime_error("Ledger: the efflux carries no mass");
+    if(inputs.relativistic) {
+        constexpr double c2=kLight*kLight;
+        out.relativistic=true;
+        out.thrust=out.momentumFlow+out.pressureForce+inputs.radiatedMomentum;
+        out.exhaustSpeed=out.thrust/out.massFlow;
+        out.specificImpulse=out.exhaustSpeed/kStandardGravity;
+        out.availablePower=inputs.availablePower;
+        // The ideal collimated beam with the available power: gamma* - 1 = x = P_av / (mdot c^2), u* = c sqrt(x (x + 2)).
+        const double x=inputs.availablePower/(out.massFlow*c2);
+        out.limitSpeed=inputs.availablePower>0?std::sqrt(inputs.availablePower/out.massFlow*(x+2)):0;
+        auto beam=[&](double flow) { const double u=flow/out.massFlow;return out.massFlow*u*u/(std::sqrt(1+u*u/c2)+1); };
+        out.jetPower=beam(out.thrust);
+        const double momentumPower=beam(out.momentumFlow);
+        out.nonUniform=axialKinetic-momentumPower;
+        out.kineticPower=axialKinetic+out.transverse;
+        out.pressureCredit=out.jetPower-momentumPower;
+        out.wallHeat=inputs.wallHeat;
+        out.storage=inputs.storage;
+        out.radiated=inputs.radiated;
+        out.efficiency=inputs.availablePower>0?out.jetPower/inputs.availablePower:0;
+        out.thrustRatio=out.limitSpeed>0?out.thrust/(out.massFlow*out.limitSpeed):0;
+        out.axialFraction=out.scalarMomentumFlow>0?out.momentumFlow/out.scalarMomentumFlow:0;
+        out.residual=inputs.availablePower-out.jetPower
+            -(out.unmixed+out.bound+out.thermal+out.transverse+out.nonUniform+out.wallHeat+out.storage+out.radiated)
+            +out.pressureCredit;
+        return out;
+    }
     if(inputs.radiated!=0||inputs.radiatedMomentum!=0)
         throw std::runtime_error("Ledger: massless products need relativistic elements");
-    Ledger out;
-    double axialKinetic=0;
-    for(const Element& e:inputs.elements) {
-        out.scalarMomentumFlow+=e.massFlow*std::hypot(e.axialVelocity,e.transverseSpeed);
-        out.massFlow+=e.massFlow;
-        out.momentumFlow+=e.massFlow*e.axialVelocity;
-        out.pressureForce+=e.pressureForce;
-        out.unmixed+=e.massFlow*e.unmixedEnthalpy;
-        out.bound+=e.massFlow*e.boundEnthalpy;
-        out.thermal+=e.massFlow*e.thermalEnthalpy;
-        out.transverse+=0.5*e.massFlow*e.transverseSpeed*e.transverseSpeed;
-        axialKinetic+=0.5*e.massFlow*e.axialVelocity*e.axialVelocity;
-    }
-    if(!(out.massFlow>0)) throw std::runtime_error("Ledger: the efflux carries no mass");
     out.thrust=out.momentumFlow+out.pressureForce;
     out.exhaustSpeed=out.thrust/out.massFlow;
     out.specificImpulse=out.exhaustSpeed/kStandardGravity;
@@ -90,6 +105,117 @@ Ledger evaluate(const Inputs& inputs) {
         -(out.unmixed+out.bound+out.thermal+out.transverse+out.nonUniform+out.wallHeat+out.storage)+out.pressureCredit;
     out.thrustRatio=out.limitSpeed>0?out.thrust/(out.massFlow*out.limitSpeed):0;
     out.axialFraction=out.scalarMomentumFlow>0?out.momentumFlow/out.scalarMomentumFlow:0;
+    return out;
+}
+
+Ledger evaluate(const Inputs& inputs) {
+    if(!inputs.relativistic&&(inputs.radiated!=0||inputs.radiatedMomentum!=0))
+        throw std::runtime_error("Ledger: massless products need relativistic elements");
+    return fromSums(sums(inputs.elements,inputs.relativistic),inputs);
+}
+
+void PulseAccumulator::add(const Inputs& rates,double dt,double coilPower) {
+    if(steps_>0&&rates.relativistic!=relativistic_) throw std::runtime_error("PulseAccumulator: relativistic and not, mixed");
+    relativistic_=rates.relativistic;
+    const Sums s=sums(rates.elements,rates.relativistic);
+    totals_.mass+=s.mass*dt;
+    totals_.momentum+=s.momentum*dt;
+    totals_.pressure+=s.pressure*dt;
+    totals_.unmixed+=s.unmixed*dt;
+    totals_.bound+=s.bound*dt;
+    totals_.thermal+=s.thermal*dt;
+    totals_.transverse+=s.transverse*dt;
+    totals_.axialKinetic+=s.axialKinetic*dt;
+    totals_.scalarMomentum+=s.scalarMomentum*dt;
+    wallHeat_+=rates.wallHeat*dt;
+    radiated_+=rates.radiated*dt;
+    radiatedImpulse_+=rates.radiatedMomentum*dt;
+    if(coilPower>0) coilIn_+=coilPower*dt;
+    else coilOut_-=coilPower*dt;
+    duration_+=dt;
+    ++steps_;
+}
+
+PulseAccumulator::Result PulseAccumulator::result(double pulseEnergy,double storage,double frozenBound) const {
+    Inputs in;
+    in.relativistic=relativistic_;
+    in.availablePower=pulseEnergy+coilIn_-coilOut_;
+    in.wallHeat=wallHeat_;
+    in.storage=storage;
+    in.radiated=radiated_;
+    in.radiatedMomentum=radiatedImpulse_;
+    Sums s=totals_;
+    s.bound+=frozenBound;
+    Result out;
+    out.ledger=fromSums(s,in);
+    out.pulseEnergy=pulseEnergy;
+    out.coilIn=coilIn_;
+    out.coilOut=coilOut_;
+    out.duration=duration_;
+    out.coupling=pulseEnergy>0?out.ledger.jetPower/pulseEnergy:0;
+    return out;
+}
+
+Pulse::State Pulse::initialState(const Mesh& mesh,int subdivisions) const {
+    if(!(mass>0)||!(radius>0)||subdivisions<1) throw std::runtime_error("Pulse: mass, radius and subdivisions must be positive");
+    if(!(gas.gamma>1)) throw std::runtime_error("Pulse: the calorically perfect gas needs gamma > 1");
+    const std::size_t cells=mesh.cells.size();
+    const int n=subdivisions;
+    // Per cell: the volume inside the sphere, and its integrals of (z - z0) / a, r / a and s^2 / a^2 over that volume.
+    std::vector<double> inside(cells,0.0),pz(cells,0.0),pr(cells,0.0);
+    for(int i=0;i<mesh.nz;++i) {
+        for(int j=0;j<mesh.nr;++j) {
+            const std::size_t q=mesh.index(i,j);
+            double total=0,in=0,az=0,ar=0;
+            for(int a=0;a<n;++a) {
+                const double z=(i+(a+0.5)/n)*mesh.dz;
+                const double wall=mesh.wallRadiusAt(i,z);
+                const double lo=mesh.fraction[j]*wall,hi=mesh.fraction[j+1]*wall;
+                for(int b=0;b<n;++b) {
+                    const double r=lo+(b+0.5)*(hi-lo)/n,w=r*(hi-lo);  // ring area weight, a common factor dropped
+                    total+=w;
+                    const double dz=z-centre;
+                    if(dz*dz+r*r<=radius*radius) { in+=w;az+=w*dz/radius;ar+=w*r/radius; }
+                }
+            }
+            const double volume=mesh.cells[q].volume;
+            if(total>0) { inside[q]=volume*in/total;pz[q]=volume*az/total;pr[q]=volume*ar/total; }
+        }
+    }
+    double pulseVolume=0;
+    for(double v:inside) pulseVolume+=v;
+    if(!(pulseVolume>0)) throw std::runtime_error("Pulse: the sphere holds no cell centre's sub-cells; refine the mesh or subdivisions");
+    const double rhoPulse=mass/pulseVolume;
+    State out;
+    out.cells.resize(cells);
+    out.swirl.assign(cells,0.0);
+    out.toroidal.assign(cells,0.0);
+    // Directed energy per U^2: sum over cells of (rho_p P)^2 / (2 rho V), the cell taking the mixture's momentum.
+    double perU2=0;
+    std::vector<double> density(cells);
+    for(std::size_t q=0;q<cells;++q) {
+        const double volume=mesh.cells[q].volume;
+        density[q]=(rhoPulse*inside[q]+backgroundDensity*(volume-inside[q]))/volume;
+        const double mz=rhoPulse*pz[q],mr=rhoPulse*pr[q];  // momentum per U [kg]
+        perU2+=0.5*(mz*mz+mr*mr)/(density[q]*volume);
+        out.pulseMass+=rhoPulse*inside[q];
+        out.backgroundMass+=backgroundDensity*(volume-inside[q]);
+    }
+    const double u=perU2>0?std::sqrt(directed/perU2):0;
+    out.expansionSpeed=u;
+    const double pulsePressure=backgroundPressure+(gas.gamma-1)*thermal/pulseVolume;
+    for(std::size_t q=0;q<cells;++q) {
+        const double volume=mesh.cells[q].volume,f=inside[q]/volume;
+        Primitive& w=out.cells[q];
+        w.rho=density[q];
+        w.uz=rhoPulse*pz[q]*u/(density[q]*volume);
+        w.ur=rhoPulse*pr[q]*u/(density[q]*volume);
+        w.p=f*pulsePressure+(1-f)*backgroundPressure;
+        out.directedEnergy+=0.5*w.rho*volume*(w.uz*w.uz+w.ur*w.ur);
+        out.thermalEnergy+=(w.p-backgroundPressure)*volume/(gas.gamma-1);
+        out.axialMomentum+=w.rho*volume*w.uz;
+        out.backgroundEnergy+=backgroundPressure*volume/(gas.gamma-1);
+    }
     return out;
 }
 

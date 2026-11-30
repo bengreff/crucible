@@ -1,4 +1,7 @@
 #pragma once
+#include "core/flow.hpp"
+
+#include <cmath>
 #include <cstddef>
 #include <string>
 #include <vector>
@@ -45,6 +48,61 @@ struct Ledger {
     bool relativistic{false};
 };
 Ledger evaluate(const Inputs& inputs);
+// evaluate() in its two steps (docs/evidence/PULSE.md, section 1): the element sums every line is formed from, and
+// the lines formed from the sums and the inputs' powers (fromSums does not read inputs.elements).
+struct Sums { double mass{}, momentum{}, pressure{}, unmixed{}, bound{}, thermal{}, transverse{}, axialKinetic{}, scalarMomentum{}; };
+Sums sums(const std::vector<Element>& elements,bool relativistic);
+Ledger fromSums(const Sums& sums,const Inputs& inputs);
+
+// The ledger over a pulse (PULSE.md): each step's rates added times dt, the lines formed from the totals by
+// fromSums, so masses are in kg, impulses in N s and every power line an energy in J. eta = I^2 / (2 m E).
+class PulseAccumulator {
+public:
+    // One step: `rates` holds the efflux elements and the wall heat flow (and radiated lines) as rates (its
+    // availablePower and storage are not read); coilPower is the coil's power into the medium and field [W],
+    // negative when the coil takes energy back.
+    void add(const Inputs& rates,double dt,double coilPower=0);
+    struct Result {
+        Ledger ledger;  // the totals; availablePower is E = pulseEnergy + coilIn - coilOut [J]
+        double pulseEnergy{}, coilIn{}, coilOut{}, duration{};
+        double coupling{};  // I^2 / (2 m pulseEnergy), against the pulse's own energy alone
+    };
+    // pulseEnergy: the supplied pulse's energy above its dead state [J]; storage: the energy inside at the window's
+    // end less at its start [J]; frozenBound: bound energy carried out that the elements do not hold [J] (PULSE.md,
+    // section 3).
+    [[nodiscard]] Result result(double pulseEnergy,double storage,double frozenBound=0) const;
+    [[nodiscard]] const Sums& totals() const { return totals_; }
+private:
+    Sums totals_;
+    double wallHeat_{}, radiated_{}, radiatedImpulse_{}, coilIn_{}, coilOut_{}, duration_{};
+    bool relativistic_{false};
+    long steps_{};
+};
+
+// A declared supplied pulse (PULSE.md, section 3): a uniform sphere of `mass` [kg] and `radius` [m] centred on the
+// axis at z = centre, of the calorically perfect `gas`, with thermal, directed (self-similar expansion u = U s / a)
+// and ionization energies [J], in a declared background (density [kg/m^3], pressure [Pa]). label: "synthetic"
+// unless it names its published source.
+struct Pulse {
+    std::string label{"synthetic"};
+    double mass{}, radius{}, centre{};
+    double thermal{}, directed{}, ionization{};
+    Gas gas{};
+    double backgroundDensity{}, backgroundPressure{};
+    // What Mhd::setInitialState takes (cells, swirl, toroidal; no induced flux), with what the mesh holds.
+    struct State {
+        std::vector<Primitive> cells;
+        std::vector<double> swirl, toroidal;
+        double expansionSpeed{}, pulseMass{}, directedEnergy{}, thermalEnergy{}, axialMomentum{};
+        double backgroundMass{}, backgroundEnergy{};
+    };
+    // Each cell's fraction inside the sphere from subdivisions^2 sub-cells weighted by r; the pulse density so the
+    // mesh holds `mass` exactly; U and the pulse pressure so the mesh holds `directed` and `thermal` exactly.
+    [[nodiscard]] State initialState(const Mesh& mesh,int subdivisions=8) const;
+    [[nodiscard]] double energy() const { return thermal+directed+ionization; }
+    // The frozen ionization carried out by an expelled mass (min(1, expelled / mass) of it).
+    [[nodiscard]] double frozenIonization(double expelled) const { return ionization*std::fmin(1.0,expelled/mass); }
+};
 // The lines as fractions of the available power, one per row, for a log.
 std::string table(const Ledger& ledger);
 
