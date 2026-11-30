@@ -416,3 +416,40 @@ Checks (hand values derived from the formulas above, to about six digits):
 Both drivers now set `dualEnergy` on by default (an argument turns it off); MhdDefinition's default stays off.
 - **N-DE, the nozzle driver** (`crucible_mhd_nozzle 3000 60 12`, on against off). Derived prediction: no cell's thermal part falls to 1e-3 of E (the inflow's thermal share of E is about 0.44 at Mach 1.5, and about 0.1 at Mach 4), so the entropy branch is never used and the run is bit for bit the off run (DE2's case). Pass: every printed line of the on run identical to the off run's, sync energy 0 and 0 entropy cells; budgets at most 1e-12 and div B at most 1e-13 as before. The applicability report is printed with its ledger (reported; section 14 derived d_i / L = 1.1 at the inflow, so "outside" is expected).
 - **P-DE, the pulsed driver** (4,000 steps, 80 x 20, 0.1 T, dual on), at 1e-6 kg/m^3 with 1 Pa and at 1e-4 kg/m^3 with 100 Pa. Pass: all 4,000 steps; mass, energy (sync booked) and momentum budgets at most 1e-12; div B at most 1e-13; and the step's own numbers (end time, fallbacks, sync energy, expelled masses) equal DE4's (section 20) to their printed digits, since the weighting and the report only read the state. PF1 to PF3 on the second. The pulse ledger and the applicability report are reported, not judged.
+
+## 25. Results of sections 22 to 24 (backhouse, RAM disk, gcc 13 Release, one thread, 23:32 to 23:34 CST; measured)
+
+Built at e14eda3's tree with no compiler warnings. A, A2 bit for bit and F, S at their earlier numbers (3.5e-14, 2.8e-14; 6.5e-4, 2.3e-4) after the change.
+
+| Check | Measured | Bar | Verdict |
+|---|---|---|---|
+| AP1 tenuous state, largest relative difference from the hand values | 2.3e-7 (lnLambda 7.9216251, tau_e 1.2282567e-9 s, Kn_e 3.6390513e-2, omega_ce tau_e 6.4851955, d_i / L 1.14, Rm 6, beta 0.1787217) | 1e-4 | PASS |
+| AP1 tenuous verdict | outside | outside | PASS |
+| AP1 dense state | 1.5e-7; verdict inside | 1e-4; inside | PASS |
+| AP2 uniform state, domain and exit column | 7.8e-8; both outside, share 1 | 1e-4 | PASS |
+| AP3 verdicts (domain, exit column, plume, background) | inside, outside, inside, outside | as stated | PASS |
+| AP3 the domain's outside mass share against 9.999e-5 | 2.2e-16 | 1e-6 | PASS |
+| N-DE nozzle, dual on against off | every printed line identical except the line naming the option; sync 0 J, 0 entropy cells | identical | PASS |
+| N-DE budgets, div B (both runs) | at most 2.1e-15; at most 2.7e-18 | 1e-12; 1e-13 | PASS |
+| P-DE 1e-4 kg/m^3, 100 Pa | 4,000 steps to 1.0792e-4 s, 82 fallbacks, sync 8.469e-2 J, expelled pulse 2.164e-7 kg, background 5.843e-7 kg (DE4: 1.08e-4, 82, 0.085, 2.2e-7, 5.8e-7); budgets at most 7.9e-15, div B at most 1.0e-17 | as DE4; 1e-12; 1e-13 | PASS |
+| P-DE 1e-6 kg/m^3, 1 Pa | 4,000 steps to 1.0558e-5 s, 4,706 fallbacks, sync 0.403 J, no pulse at the exit (DE4: 1.06e-5, 4,706, 0.40, none); budgets at most 1.6e-14, div B at most 2.2e-17 | as DE4; 1e-12; 1e-13 | PASS |
+| PF1 pulse + background sums against the mixture's, worst over the steps and the window | 2.3e-15 | 1e-12 | PASS |
+| PF2 the pulse accumulator's mass against the tracer's (2.164180e-7 kg) | 6.1e-15 | 1e-12 | PASS |
+| PF3 coil in less out (2.837725e-2 J) against W's change | 1.9e-15 | 1e-12 | PASS |
+
+The nozzle driver's budgets are at most 2.1e-15 now against 9.5e-16 in section 16's run at 22:59; the off and on runs agree with each other, and the difference from 22:59 came with the commits between (sections 19 and 20), not traced.
+
+**The pulse ledger, 1e-4 kg/m^3 at 100 Pa, 0.1 T, over 1.08e-4 s (reported, not a result):** impulse 1.394e-3 N s; expelled pulse mass 2.164e-7 kg (0.216 of M); available energy 45.03 J (the pulse's 45 J, coil in 1.201 J, out 1.172 J); I^2 / (2 m E) 0.0998, coupling 0.0998; bound line 1.08 J (frozen ionization, exact through the tracer); storage -34.69 J; residual 72.7 J, 161% of the available energy. The background's share beside it: 5.84e-7 kg, 3.37e-3 N s, 13.07 J out (more mass and impulse than the pulse's, in this window). The mixture's ledger (whole elements against the pulse's energy) has residual 125%.
+
+**Why the pulse ledger's residual is so large (derived from the definitions, a defect in section 22's storage, not in the code):** the pulse is the initial state, so its energy is inside at t0. PULSE.md's available energy counts E_pulse as supplied during the window, and section 22's storage subtracts the content at t0, which already holds that energy (E_th + E_dir = 40 J, less the background's share of mixed cells). The identity then counts the pulse's flowing energy twice; and the frozen ionization still inside at t1 (5 - 1.08 = 3.92 J, derived) is in the available energy but in no line. So about 44 J of the 72.7 J residual is the definition's (inferred, from these two terms; the t0 content was not printed). Section 26 amends the storage before it is rerun; this result stays on record as registered.
+
+**What the applicability report says (measured):**
+- **The nozzle driver** at 6.1e-6 s: the domain is OUTSIDE the resistive MHD range (70.4% of its mass in outside cells, the rest marginal; d_i / L up to 1.7, Kn_e up to 0.12, omega_ce tau_e up to 10.4); the exit column, where the ledger's elements are taken, is OUTSIDE too (20% of its mass outside, 80% marginal; d_i / L up to 1.11). Rm 1.6 to 5.4. So the nozzle driver's ledger is a ledger of a state outside the model, as section 14 derived by hand at the inflow, now stated by the engine with the numbers.
+- **The pulsed driver**, both backgrounds: every region "marginal", for one reason above all: the Coulomb logarithm is at its floor of 2 in nearly every cell (1,600 of 1,600 cells at 1e-4 kg/m^3; 1,482 of 1,600 at 1e-6). The declared pulse is cold: 10 J of heat in 1e-6 kg of this gas is about 404 K, 0.035 eV (derived), and the background at 100 Pa and 1e-4 kg/m^3 starts at about 61 K (derived). At such temperatures the Formulary's rates do not apply, and a real hydrogen gas would not be ionized at all; the gas is an ion-electron fluid only by declaration (its ionization frozen in the ledger's bound line). d_i / L stays below 0.16 and Kn_e below 0.03, and at 1e-6 kg/m^3 the plume's omega_ce tau_e reaches 97. The monitor has no row for ionization equilibrium (Saha); that row is what this case needs next, and the report's "marginal" understates the problem.
+
+## 26. The pulse ledger's storage amended (registered before the code and the rerun, 29 November about 23:37 CST)
+
+The pulse is supplied at t0 (PULSE.md's available energy holds it), so the pulse ledger's storage is the pulse's energy still inside at t1, not its change: **storage = the sum over cells of Y_p E V at t1 + the frozen ionization still inside (E_ion - E_ion min(1, m_p / M)) + W(t1) - W(t0)**. The background's own energy at t0 stays outside the pulse ledger (it is not supplied by the device). The section 22 form stays printed beside it, labelled as registered.
+
+What is left in the residual with this storage (derived): the pulse's work on the background (one fluid: the background's energy gain is taken from the pulse's share), the difference between E_th + E_dir and the pulse's share of E at t0 (the mixed cells' convention; PULSE.md's U5 sets the energies on the pulse's own state), and the ends' Poynting flux and the elements' half-cell offset. Reported beside it, from the background's accumulator and content: the background's energy gain G = (its energy out) + (its share of E at t1) - (its share at t0), and the pulse's share at t0 against 40 J.
+- **PF4 (reported, not judged; a bar would be a guess):** the amended residual, G, and the residual less G as fractions of the available energy, on the same run as section 25 (1e-4 kg/m^3, 100 Pa, 0.1 T, 4,000 steps).
