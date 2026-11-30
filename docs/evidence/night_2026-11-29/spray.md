@@ -65,3 +65,9 @@ counts instead of walls. Merge protocol: rebase on main and send the lead "ready
    the branch tip) and files/ (scratch: spray_D0.cpp = the Zeno fix's spray.cpp md5 69a6da2e; v2 files; probe_v2.cpp) in
    the base directory and run `allclear.sh <base>` detached. It takes about 25 minutes (guessed). Then judge sections 6 and 7
    against their bands and send "ready".
+
+## Pre-registration commits after the rebases (commit messages name the old SHAs)
+
+3e43dfa is 5435908 on main (the Zeno fix and F5); 40e1a9a is 4bd93b4 (the exponential heating, F4 then, F6 now);
+8d8a199 is 6a4075a (the film floor); f4d2236 is 58a1503 on the branch (the implicit end state). Each was committed before
+its code was built: the build logs' times are later than the commit times.
