@@ -502,7 +502,9 @@ public:
         int smootherSweeps{2};
         // I3 (Anderson acceleration over the last andersonDepth differences, 0 off) and I4 (rho k and rho omega damped
         // apart from the bulk, their update scaled by turbulenceRelaxation; 0 off): IMPLICIT_TIER1.md part 2, check I.
-        int andersonDepth{0};
+        // Anderson is on by default at depth 4 since check A (IMPLICIT_TIER1.md; a third fewer inner iterations on tier
+        // 1, check I3, and its restart bit for bit, R4).
+        int andersonDepth{4};
         double turbulenceRelaxation{0};
         std::function<void()> project;
     };

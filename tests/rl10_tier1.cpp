@@ -1779,14 +1779,15 @@ int main(int argc, char** argv) {
         setup.implicit.extrapolate = extrapolate != 0;
         setup.implicit.timeTolerance = timeTolerance;
         // IMPLICIT_TIER1.md: _TIME_TURBULENCE 0 off, 1 the per-cell norm (stalled the lead), 2 the inner loop's norm (F2);
-        // part 2's switches, all off by default: _PSEUDO_MAX (I1), _PREDICTOR (I2), _SMOOTHER lusgs|rb[:n]|jacobi[:n] (S).
+        // part 2's switches, off by default: _PSEUDO_MAX (I1), _PREDICTOR (I2), _SMOOTHER lusgs|rb[:n]|jacobi[:n] (S);
+        // _ANDERSON (I3) is on at depth 4 by default since check A, 0 turns it off.
         const int turbulenceMode = static_cast<int>(env("CRUCIBLE_T1_TIME_TURBULENCE", 0));
         if (turbulenceMode < 0 || turbulenceMode > 2) throw std::invalid_argument("CRUCIBLE_T1_TIME_TURBULENCE: 0, 1 or 2");
         setup.implicit.turbulenceTimeError = turbulenceMode == 1   ? Flow::TurbulenceTimeError::Cell
                                              : turbulenceMode == 2 ? Flow::TurbulenceTimeError::Rms
                                                                    : Flow::TurbulenceTimeError::Off;
         setup.implicit.pseudoCflMax = env("CRUCIBLE_T1_PSEUDO_MAX", 0);
-        setup.implicit.andersonDepth = static_cast<int>(env("CRUCIBLE_T1_ANDERSON", 0));                // I3
+        setup.implicit.andersonDepth = static_cast<int>(env("CRUCIBLE_T1_ANDERSON", 4));                // I3 (check A)
         setup.implicit.turbulenceRelaxation = env("CRUCIBLE_T1_TURBULENCE_RELAX", 0);                    // I4
         setup.implicit.predictorOrder = static_cast<int>(env("CRUCIBLE_T1_PREDICTOR", 1));
         if (setup.implicit.predictorOrder != 1 && setup.implicit.predictorOrder != 2)
