@@ -15,9 +15,17 @@ Brief: SPEED_PLAN.md section 5, item 6: samples from BDF2's interpolant, k and o
 - PIDs stopped tonight, all mine: lanes 34228, 34230 (21:59), 37065, 37067 (22:03), 43085 (22:07), 50512 with run 50807 and binary 50813 (22:13), 53246 with binary 53255 (22:22). The lanes after them (lane6, smoke) ended by themselves.
 - Lesson: on backhouse, `nohup ... &` inside `bash -s` died at once; `setsid -f nohup ... < /dev/null` works. The scratchpad directory is shared with other workers: name scripts uniquely (`impl_*`).
 
-## Next (in order)
+## After 22:35 (the lead's part 2 and part 3; Mac only, nothing built, backhouse off limits from 22:45)
 
-1. A print-only probe of the cells that set item 2's turbulence error on tier 1's lead (n40's settings, to 8.5 ms), then a norm that does not stall, judged again by K2 to 10 ms.
-2. The inner solver at steps over 10 μs (iterations grow with the step): more LU-SGS sweeps per iteration, the pseudo-time schedule, or a Krylov method preconditioned by LU-SGS, judged by inner iterations per simulated ms at 40 μs and over.
+- Merged to main by the lead at 22:35: everything to bf18d5f (items 1 to 3 checked).
+- **Part 2** on this branch, criteria first (e819414, 369dc58), then code, NOT built (7c9675b, 4ef4cd1): K2's stall diagnosed by reading (a per-cell floor from the inner loop's unconverged part; n40's error rose 2.1 times as its step fell 2.7 times) with fix F2 (mode rms) and check K2'; the probe for check P; I1 (pseudo-CFL schedule), I2 (second-order first iterate; checkpoint version 3, check R3); red-black and Jacobi smoothers (checks S-P, S-T). Runs prepared as `implicit_tier1/part2.sh` (8b442e8), not launched.
+- **Part 3**: the passing samples' rates as period means of the interpolated integrals, for after runfail's period-mean port. Criteria 3fee7a8, amended 9f0c594 and 48e3ea2; code eba334c on branch `implicit-period-mean` (from runfail's 1640586), NOT built; runs prepared as `implicit_tier1/part3.sh` (edd3a94).
+- The lead's word: part 2's code stays on this branch until built; part 3 rebases after runfail's port lands.
+
+## Next (in order, once backhouse is back)
+
+1. Copy this branch's tree to backhouse and run `part2.sh` (one run at a time, about 25 min guessed): I0, P, K2', I1, I2, R3, S-P, S-T. Record and send "ready" only for what passed.
+2. When runfail's port is on main: rebase `implicit-period-mean` onto it, run `part3.sh` (S2'(a), S2'(b), S1', P2').
 3. The timing run on a quiet machine (`timing.sh`).
-4. Item 5 when the gas step is on the GPU (its design and check are in IMPLICIT_TIER1.md).
+4. I3 (Anderson acceleration), if I1 and I2 leave the turbulence's contraction slow.
+5. Item 5 when the gas step is on the GPU.
