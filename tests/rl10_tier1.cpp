@@ -716,9 +716,9 @@ int runCase(const Setup& s) {
   bool flashReported = false;
   double smallestBound = std::numeric_limits<double>::infinity();
   // Samples from the step's interpolant (docs/evidence/IMPLICIT_TIER1.md, item 1). With an implicit cap over the sample
-  // spacing, a step of at most kSample still ends on the next sample, and a longer one passes it. Every step end is then
-  // sampled (ends: the last three, oldest first), and a sample a step passes is read from the quadratic through the last
-  // three step ends: BDF2's own interpolant (the quadratic through U^(n-1), U^n and U^(n+1)) taken on each sampled
+  // spacing, a step of at most kSample still ends on the next sample, and a longer one passes it. Every step end that
+  // reaches a sample is then sampled (ends: the last three, oldest first), and a sample a step passes is read from the
+  // quadratic through them: BDF2's own interpolant (the quadratic through U^(n-1), U^n and U^(n+1)) taken on each sampled
   // quantity. The rates are the step's booked rates at its end, as a landed sample's are, so the series keeps its meaning.
   const bool passing = s.implicitDt > kSample;
   std::vector<Sample> ends;
@@ -809,8 +809,15 @@ int runCase(const Setup& s) {
         const double events = std::min(runEnd() - t, spray.nextEvent(t) - t);
         dt = amr.implicitStep(std::min({events, bound, s.implicitDt}), s.implicit, next, kSample);
         shortened += bound < std::min(events, next - t) && dt >= bound * (1 - 1e-12);
-        ends.push_back(sample());
-        if (ends.size() > 3) ends.erase(ends.begin());
+        // A step end is sampled when it reached the next sample (landed on it, or passed it): the series needs the one,
+        // the interpolant the other. Short steps between samples (the start-up, the spray's bound past t_L) add no p0
+        // evaluation, so passing never samples more often than landing. Once the steps pass samples, the sampled ends
+        // are consecutive step ends (BDF2's own stencil); after short steps the stencil's older points are the last
+        // samples, still within about two steps of the passed samples.
+        if (amr.time() >= next - 1e-13) {
+          ends.push_back(sample());
+          if (ends.size() > 3) ends.erase(ends.begin());
+        }
         if (dt > kSample && !passReported) {
           passReported = true;
           std::printf("\nthe first step over the sample spacing: %.6g s, ending at %.9g ms (after sample %ld) [%s]\n", dt,
