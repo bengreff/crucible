@@ -34,12 +34,29 @@ Stack samples (gdb, 5 of 5) are all in `Spray::moveParcel` -> `rates()`.
 
 ## Running on backhouse (mine; stop only by these PIDs)
 
-None at 21:59 (the probe runs were stopped by PID: 14594 and 27254, both stalled at 21.1913 ms).
+**Backhouse's Linux disk went read-only at 22:10** (the lead: a bad block bitmap on /dev/sdc, first error 19:31; not
+ours; no repair attempted). From then on everything of mine is on the RAM disk `/dev/shm/n29_spray` (lost if WSL restarts;
+results come back by ssh and are committed at once).
+- **Before 22:10, on the old disk** (`/home/greff/crucible_n29_spray`, still readable): the baseline and probe builds; the
+  probe runs (21:48 to 21:57); the A and B builds (22:05); the spray tests on A (killed at 300 s in F5) and on B (F5 and F3
+  pass), logs copied to `spray_speed_2026-11-29/zeno_spray_tests_*`. The ctest step was cut by the read-only disk and stopped
+  by its process group (44447) at 22:13.
+- **After 22:10, on the RAM disk:** everything else (zeno2, cheap2).
 
-Tree: `/home/greff/crucible_n29_spray/src` (git archive of 3f42ed4, t1_f's source by md5); binaries in `bin/` (t1_base,
-t1_probe); the case in `case/` (copies of i10s's ck.ckpt and series; the originals are not written).
+| Job | PID (process group) | Log | Done-file |
+|---|---|---|---|
+| zeno2 (B's other spray tests, face_inlet, chemistry_skip, selftest; tier 1 B to 21.50 ms, A to 21.19 ms) | 53733 | `/dev/shm/n29_spray/zeno2.out` | `/dev/shm/n29_spray/zeno2.done` |
+
+Prepared, waiting for zeno2: `/dev/shm/n29_spray/cheap2.sh` (change 2's build and checks, then the probe on C).
+
+Since 22:03 (Ben via the lead): no benchmarking tonight; runs one at a time, at most 2 threads, builds at -j 4; sub-step
+counts instead of walls. Merge protocol: rebase on main and send the lead "ready: ..."; the lead fast-forwards main.
 
 ## Next
 
-1. Pre-register the new sub-step (the exponential Heun beyond the old thermal limit, and a retake that cannot stall), commit.
-2. Build, run the spray checks, F3, and the probe case past 21.1913 ms; measure before and after at 1 and 4 threads.
+1. Zeno fix: pre-registered in 3e43dfa (SPRAY_SPEED.md 2.1); code and F5 written; checks running (zeno). Then commit, "ready".
+2. Change 2 (exponential heating, F4): pre-registered in 40e1a9a (SPRAY_SPEED.md 3.1); code written, syntax-checked; build and
+   checks wait for zeno (cheap.sh).
+3. Threading: the parcel loop, applyLoads and exchangeDt already run on the flow's pool; the serial rest is 0.9% of the
+   spray (measured, section 1). Nothing to do.
+4. Scripts left unlaunched: the timing (quiet machine) and the parcel-count study with pre-registered criteria.

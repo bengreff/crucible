@@ -164,3 +164,16 @@ resolution conflict, resolution gives. So the answer is a rate together with its
   and its saving is the ratio of parcel counts in the window (the series' parcel column).
 - **Declared weakness.** With two or three seeds, s is itself uncertain by up to about a factor of 2 (guessed), so (a) can
   only catch a bias of a few standard errors. A firmer answer needs more seeds.
+
+### 2.2 Results (measured, backhouse, gcc 13; A is main's spray.cpp, md5 dfa546ed; B the fix, md5 69a6da2e)
+
+Built at 22:05 on the old disk. A and B differ in `core/spray.cpp` alone; both carry F5. Logs: `zeno_spray_tests_*`, `zeno_B_*`.
+- **F5 on A: FAIL, as predicted.** The spray tests on A were killed at 300 s inside F5 (exit 124), after F3 had finished.
+  The whole suite on B takes 23 s.
+- **F5 on B: PASS.** 96 runs: none threw or vaporised; at most 12 sub-steps in a run; end T 97.406 to 107.149 K (start
+  96.281); worst energy budget 7.8e-16.
+- **F3 on B: PASS.** Coldest end T 95.175885 K, energy budget 7.0e-16. The most sub-steps in a run fell from 23 to 9:
+  F3's sweep had retakes below a quarter, so its path changed, as the fix allows.
+- **Every other check line printed by A is the same on B** (`zeno_spray_tests_AB.diff`: 0 lines differ; A's log stops in F3).
+  On B the only failures are the known S0(b) 1,245 J/kg, KH-RT's mass 1.044e-12 and the AMR spray's dt 1.087e-12.
+  spray_transfer, face_inlet and chemistry_skip pass. Tier 1's selftest: 0 checks failed.

@@ -1,0 +1,54 @@
+F2: open-area supplies on ring nodes against the ring-centre code, 200 steps
+  laminar: t 5.139146e-05 s (200 steps); bit-identical no; budgets (open) mass -2.877e-16 energy -3.203e-16
+  laminar: state, partial densities, rho k, rho omega: largest relative difference 4.362e-14 (limit 1e-10)  PASS
+  laminar: inlet mass flow                                                       0.000e+00 (limit 1e-12)  PASS
+  laminar: inlet momentum flux                                                   1.648e-16 (limit 1e-12)  PASS
+  laminar: wall axial force                                                      7.487e-16 (limit 1e-12)  PASS
+  SST, wall functions: t 5.068663e-05 s (200 steps); bit-identical no; budgets (open) mass -4.234e-16 energy -3.131e-16
+  SST, wall functions: state, partial densities, rho k, rho omega: largest relative difference 3.299e-14 (limit 1e-10)  PASS
+  SST, wall functions: inlet mass flow                                           0.000e+00 (limit 1e-12)  PASS
+  SST, wall functions: inlet momentum flux                                       1.647e-16 (limit 1e-12)  PASS
+  SST, wall functions: wall axial force                                          3.742e-16 (limit 1e-12)  PASS
+F4: AMR, each coarse face ring's flux against its children's
+  uniform initial state (t 0.000000e+00 s): largest relative difference mass 2.931e-16, axial momentum 1.730e-16, energy 4.568e-16
+  uniform initial state: mass                                                    2.931e-16 (limit 1e-12)  PASS
+  uniform initial state: axial momentum                                          1.730e-16 (limit 1e-12)  PASS
+  uniform initial state: energy                                                  4.568e-16 (limit 1e-12)  PASS
+  after 100 base steps (t 2.497149e-05 s): largest relative difference mass 2.931e-16, axial momentum 3.063e-02, energy 4.568e-16
+  after 100 base steps: mass                                                     2.931e-16 (limit 1e-12)  PASS
+  after 100 base steps: energy                                                   4.568e-16 (limit 1e-12)  PASS
+F5(a): plateTemperature empty against equal to wallTemperature, 200 steps
+  wall functions: state, species, rho k, rho omega, budgets differ (1 = yes)     0.000e+00 (limit 0e+00)  PASS
+  resolved SST: state, species, rho k, rho omega, budgets differ (1 = yes)       0.000e+00 (limit 0e+00)  PASS
+F5(b): an adiabatic plate under the wall functions, 200 steps
+  ring-centre: 2 plate faces; largest |q_w| plate 1.453e-12 W/m^2, side wall 1.810e+04 W/m^2; (T_w - T_1) / (u_1^2 / 2 c_p) in [0.892235, 0.892324]; budgets mass -1.900e-16 energy -3.223e-16
+  ring-centre: plate |q_w| over the side wall's largest                          8.025e-17 (limit 1e-09)  PASS
+  ring-centre: T_1 - T_w at its largest (K)                                      0.000e+00 (limit 1e-09)  PASS
+  ring-centre: T_w - (T_1 + u_1^2 / (2 c_p)) at its largest (K)                  0.000e+00 (limit 1e-09)  PASS
+  open-area: 3 plate faces; largest |q_w| plate 1.129e-12 W/m^2, side wall 1.833e+04 W/m^2; (T_w - T_1) / (u_1^2 / 2 c_p) in [0.891998, 0.892329]; budgets mass -1.140e-16 energy -2.809e-16
+  open-area: plate |q_w| over the side wall's largest                            6.156e-17 (limit 1e-09)  PASS
+  open-area: T_1 - T_w at its largest (K)                                        0.000e+00 (limit 1e-09)  PASS
+  open-area: T_w - (T_1 + u_1^2 / (2 c_p)) at its largest (K)                    0.000e+00 (limit 1e-09)  PASS
+F6: the budgets with a supply ring that has a wall share, one step and 200 steps
+  open-area, SST, wall functions and corrections, plate 400 K; supply rings with a wall share: j 2 (w 0.470)
+    one step: mass -9.500e-16 energy -3.040e-17 momentum -3.788e-17, plate heat 9.9386e-02 W (booked, into the gas); 200 steps (t 5.0723e-05 s): mass 1.411e-16 energy -2.415e-16 momentum -2.461e-17
+  open-area, SST, wall functions and corrections, plate 400 K: largest |budget|  9.500e-16 (limit 1e-13)  PASS
+  open-area, SST, wall functions, plate 400 K; supply rings with a wall share: j 2 (w 0.470)
+    one step: mass -9.503e-16 energy 1.190e-17 momentum 4.735e-17, plate heat 9.9386e-02 W (booked, into the gas); 200 steps (t 5.0723e-05 s): mass -3.637e-16 energy 1.686e-17 momentum 2.461e-17
+  open-area, SST, wall functions, plate 400 K: largest |budget|                  9.503e-16 (limit 1e-13)  PASS
+  open-area, SST, wall functions, adiabatic plate; supply rings with a wall share: j 2 (w 0.470)
+    one step: mass -9.503e-16 energy 2.771e-18 momentum -3.788e-17, plate heat 2.8447e-18 W (booked, into the gas); 200 steps (t 5.0723e-05 s): mass -2.552e-16 energy -4.852e-16 momentum 1.231e-17
+  open-area, SST, wall functions, adiabatic plate: largest |budget|              9.503e-16 (limit 1e-13)  PASS
+  open-area, resolved SST, plate 400 K; supply rings with a wall share: j 2 (w 0.470)
+    one step: mass -4.343e-16 energy -2.302e-16 momentum -2.841e-17, plate heat 8.0588e-02 W (booked, into the gas); 200 steps (t 5.0724e-05 s): mass 2.280e-16 energy -2.768e-16 momentum 3.692e-17
+  open-area, resolved SST, plate 400 K: largest |budget|                         4.343e-16 (limit 1e-13)  PASS
+  open-area, laminar, plate 400 K; supply rings with a wall share: j 2 (w 0.470)
+    one step: mass 7.889e-17 energy 2.260e-16 momentum 9.327e-18, plate heat 8.0587e-02 W (booked, into the gas); 200 steps (t 5.1474e-05 s): mass 2.714e-17 energy 1.292e-16 momentum 4.851e-17
+  open-area, laminar, plate 400 K: largest |budget|                              2.260e-16 (limit 1e-13)  PASS
+  open-area, inviscid; supply rings with a wall share: j 2 (w 0.470)
+    one step: mass -8.482e-18 energy -7.902e-17 momentum -9.318e-18, plate heat 0.0000e+00 W (booked, into the gas); 200 steps (t 5.1558e-05 s): mass -3.040e-16 energy 8.172e-17 momentum 1.211e-17
+  open-area, inviscid: largest |budget|                                          3.040e-16 (limit 1e-13)  PASS
+  ring-centre on ring nodes, SST, wall functions and corrections, plate 400 K; supply rings with a wall share: none
+    one step: mass -9.399e-16 energy -4.918e-17 momentum 2.490e-17, plate heat 1.9108e-01 W (booked, into the gas); 200 steps (t 5.0723e-05 s): mass -2.497e-16 energy -6.314e-16 momentum 0.000e+00
+  ring-centre on ring nodes, SST, wall functions and corrections, plate 400 K: largest |budget| 9.399e-16 (limit 1e-13)  PASS
+0 failures

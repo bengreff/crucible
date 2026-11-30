@@ -1,0 +1,30 @@
+Sun Nov 29 22:04:24 CST 2026
+ 22:04:24 up  4:02,  1 user,  load average: 28.36, 32.68, 28.35
+warnings in B's build: 0
+dfa546ede21096736041f3e70a5c44f0  /home/greff/crucible_n29_spray/spray_A.cpp
+69a6da2e74cfb8a299ef8bcf4445b8b0  /home/greff/crucible_n29_spray/spray_B.cpp
+69a6da2e74cfb8a299ef8bcf4445b8b0  core/spray.cpp
+12df9e78d7d2a641e99e721ff0805d98  /home/greff/crucible_n29_spray/bin/t1_A
+ecc9b916d7500013dcb283a0959d26cb  /home/greff/crucible_n29_spray/bin/t1_B
+built 22:05:00
+A exit 124 22:10:00
+B exit 1 22:10:23
+== A
+F3. Heun's stage 2 just short of saturation
+  81 runs, dt 0.10 to 1.70 us: 0 threw, 0 vaporised; coldest end T 95.175885 K (start 93.894757, floor 54.361); most sub-steps in a run 23
+  (F3) no throw; every drop vaporised or at least its start and above the floor (bad runs) 0.000e+0
+  (b) |h_medium - h_NIST| on the engine's zero [J/kg]                            1.245e+03 (limit 1e+03)  FAIL
+  (b) KH-RT: liquid mass through every child and RT event                        1.044e-12 (limit 1e-13)  FAIL
+== B
+F3. Heun's stage 2 just short of saturation
+  81 runs, dt 0.10 to 1.70 us: 0 threw, 0 vaporised; coldest end T 95.175885 K (start 93.894757, floor 54.361); most sub-steps in a run 9
+  (F3) no throw; every drop vaporised or at least its start and above the floor (bad runs) 0.000e+00 (limit 0e+00)  PASS
+  (F3) the liquid energy budget, worst over the sweep                            7.014e-16 (limit 1e-12)  PASS
+F5. The retake's Zeno stall
+  gas Y_O2 0.873012
+  96 runs, dt 0.10 to 2.00 us: 0 threw, 0 vaporised; end T 97.405794 to 107.149169 K (start 96.281097, floor 54.361); most sub-steps in a run 12
+  (F5) no throw; at most 10,000 sub-steps; every drop vaporised or at least its start (bad runs) 0.000e+00 (limit 0e+00)  PASS
+  (b) |h_medium - h_NIST| on the engine's zero [J/kg]                            1.245e+03 (limit 1e+03)  FAIL
+  (b) KH-RT: liquid mass through every child and RT event                        1.044e-12 (limit 1e-13)  FAIL
+FAIL: 2 failure(s)
+A against B, check lines differing: 0

@@ -1,7 +1,7 @@
 // Verification of the liquid oxygen spray (core/spray.hpp) on the criteria of docs/evidence/SPRAY.md,
 // stated before the code: S0 (properties), S1 (the drop model's algebra and integrator), S3 (budgets
 // with parcels), S4 (threads), S5 (breakup) and S8 (turbulent dispersion); F2 (the flashed mass) and F3 (Heun's stage 2
-// just short of saturation, docs/evidence/SPEED_PLAN.md 7.6). S2's reference is tools/drop_film_1d.cpp.
+// just short of saturation, docs/evidence/SPEED_PLAN.md 7.6) and F5 (the retake's Zeno stall, SPRAY_SPEED.md 2.1). S2's reference is tools/drop_film_1d.cpp.
 // With the argument "cost" it measures S6 instead: the S3 run with and without the spray; with "lafon",
 // the model's side of S2(c) (outer step dt, default 2 us).
 // Usage: crucible_spray_tests [cost [threads] | lafon [dt]]
@@ -730,6 +730,59 @@ void stage2(thermo::ReactionSource& source) {
   check(thrown == 0 && worstBudget <= 1e-12, "(F3) the liquid energy budget, worst over the sweep", worstBudget, 1e-12);
 }
 
+// F5 (SPRAY_SPEED.md 2.1, stated before it was built): the drop i10s stalled on past 21.19 ms, a condensing drop whose
+// first try lands its predictor just short of saturation, where the 5 November retake took a step at which the drop does
+// not move, again and again. One advance for each dt over a sweep (at rest, as F3). Pass: nothing throws; each advance
+// takes at most 10,000 sub-steps; the drop vaporised, or its T is finite, at least its start and above the floor; and the
+// liquid energy budget is at most 1e-12. On the unfixed spray an advance does not finish.
+void zeno(thermo::ReactionSource& source) {
+  std::printf("F5. The retake's Zeno stall\n");
+  Flow flow(chamber(source, 4, 2, 0.004, 0.002, "O2:0.30223,H2:0.69777", 735936.3, 172.358));
+  const auto liquid = liquidFor(flow.medium());
+  Spray::Settings settings;
+  settings.twoWay = false;
+  settings.breakup.on = false;
+  settings.dispersion = false;
+  const double t0 = 96.281097;
+  const auto& y = flow.definition().composition;
+  std::printf("  gas Y_O2 %.6f\n", y[oxygenIndex(flow.medium())]);
+  double worstBudget = 0, coldest = std::numeric_limits<double>::infinity(), hottest = 0;
+  long mostSubsteps = 0, thrown = 0, bad = 0, vaporised = 0;
+  for (int i = 0; i <= 95; ++i) {
+    const double dt = 0.10e-6 + 0.02e-6 * i;
+    Parcel p;
+    p.z = 0.0015;
+    p.r = 0.0005;
+    p.d = 1.509342e-6;
+    p.count = 1;
+    p.t = t0;
+    try {
+      Spray spray(flow, liquid, settings);
+      spray.add(p);
+      spray.advance(dt);
+      const double budget = std::abs(spray.balanceErrors()[1]);
+      worstBudget = std::isfinite(budget) ? std::max(worstBudget, budget) : std::numeric_limits<double>::infinity();
+      mostSubsteps = std::max(mostSubsteps, spray.ledger().substeps);
+      if (spray.ledger().substeps > 10000) ++bad;
+      if (spray.parcels().empty()) {
+        ++vaporised;
+        continue;
+      }
+      const double t = spray.parcels()[0].t;
+      coldest = std::isfinite(t) ? std::min(coldest, t) : -std::numeric_limits<double>::infinity();
+      hottest = std::max(hottest, t);
+      if (!(t >= t0 && t > liquid.minTemperature())) ++bad;
+    } catch (const std::exception& e) {
+      if (thrown++ == 0) std::printf("  dt %.2f us threw: %s\n", dt * 1e6, e.what());
+    }
+  }
+  std::printf("  96 runs, dt 0.10 to 2.00 us: %ld threw, %ld vaporised; end T %.6f to %.6f K (start %.6f, floor %.3f); "
+              "most sub-steps in a run %ld\n", thrown, vaporised, coldest, hottest, t0, liquid.minTemperature(), mostSubsteps);
+  check(thrown == 0 && bad == 0, "(F5) no throw; at most 10,000 sub-steps; every drop vaporised or at least its start (bad runs)",
+        static_cast<double>(bad + thrown), 0);
+  check(thrown == 0 && worstBudget <= 1e-12, "(F5) the liquid energy budget, worst over the sweep", worstBudget, 1e-12);
+}
+
 // ---------------------------------------------------------------------------------------------------
 // S8
 
@@ -910,6 +963,7 @@ int main(int argc, char** argv) {
     dispersion(source);
     flash(source);
     stage2(source);
+    zeno(source);
   } catch (const std::exception& e) {
     std::printf("error: %s\n", e.what());
     return 2;

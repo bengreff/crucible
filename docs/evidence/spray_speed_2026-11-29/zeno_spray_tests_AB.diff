@@ -1,0 +1,6 @@
+47a48,52
+>   (F3) no throw; every drop vaporised or at least its start and above the floor (bad runs) 0.000e+00 (limit 0e+00)  PASS
+>   (F3) the liquid energy budget, worst over the sweep                            7.014e-16 (limit 1e-12)  PASS
+>   (F5) no throw; at most 10,000 sub-steps; every drop vaporised or at least its start (bad runs) 0.000e+00 (limit 0e+00)  PASS
+>   (F5) the liquid energy budget, worst over the sweep                            7.756e-16 (limit 1e-12)  PASS
+> FAIL: 2 failure(s)

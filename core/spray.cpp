@@ -805,12 +805,15 @@ void Spray::moveParcel(std::size_t index, double dt, int worker) {
       // (a drop heated to just short of saturation, where the surface's vapour fraction climbs steeply
       // with T), and a corrector over such a step overshoots: the enthalpy below the table, then the
       // mass negative (SPEED_PLAN.md 7.6). A step over twice stage 2's limits is retaken at them; the
-      // factor 2 leaves every smooth sub-step as it was.
+      // factor 2 leaves every smooth sub-step as it was. Never below a quarter of the step retaken: the
+      // limit is taken at the predictor that overshot, which can sit so close to saturation that a step at
+      // it does not move the drop, and the next sub-step would overshoot to the same place (a Zeno stall,
+      // SPRAY_SPEED.md section 2).
       double limit = step;
       if (r2.mass > 0) limit = std::min(limit, 0.25 * mq / r2.mass);
       if (!r2.boiling && r2.stiffness > 0) limit = std::min(limit, 0.25 * mq * liquid_.at(q.t).cp / r2.stiffness);
       if (step > 2 * limit && retake < 30) {
-        step = limit;
+        step = std::max(limit, 0.25 * step);
         continue;
       }
       const double fs2 = -2.0 / 3 * r2.mass / std::cbrt(mq);

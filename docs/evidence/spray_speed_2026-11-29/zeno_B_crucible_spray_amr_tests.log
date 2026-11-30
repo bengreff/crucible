@@ -1,0 +1,86 @@
+A1(a) S3, frozen, 0.5 ms
+  B1: the exchange bound never binds, either run (smallest bound / dt)                   1.431e+02 (limit 1e+00)  PASS
+  5415 base steps (0 redone), t 0.00050000000000000001 against 0.00050000000000000001; 11.2 s of wall
+  every step's dt and the end time equal (steps that differ)                             0.000e+00 (limit 0e+00)  PASS
+  final gas state, partial densities and turbulence bit-identical (largest relative difference) 0.000e+00 (limit 0e+00)  PASS
+  parcel list bit-identical, every field (247 against 247 parcels)                       0.000e+00 (limit 0e+00)  PASS
+      printed: ledgers equal (injected, exchanged, outflow, walls, sub-steps, children, wall thrust): yes; evaporated 2.5782261279580679e-07 kg; level moves 0 finer, 0 coarser
+      printed, not judged: ReactingFlow's frozen driver on the same (coarsened) mesh: largest relative difference of the conserved state 2.194e-13; evaporated 2.5782261279580181e-07 kg, 247 parcels
+      printed, not judged: ReactingFlow's frozen driver on the directly built mesh: largest relative difference of the conserved state 3.315e-13; evaporated 2.5782261279580531e-07 kg, 247 parcels
+      printed: the uniform run's spray 3.01 s of 4.52 s
+A1(b) S8(c), SST and dispersion, 0.2 ms
+  B1: the exchange bound never binds, either run (smallest bound / dt)                   1.434e+02 (limit 1e+00)  PASS
+  2168 base steps (0 redone), t 0.00020000000000000001 against 0.00020000000000000001; 2.4 s of wall
+      printed: 1676 of 2168 steps' dt differ
+  every step's dt within the limit and the end time equal (largest relative difference)  1.087e-12 (limit 1e-12)  FAIL
+  final gas state, partial densities and turbulence (largest relative difference)        1.663e-13 (limit 1e-12)  PASS
+  parcel list, every field (48 against 48 parcels; largest relative difference)          6.687e-13 (limit 1e-12)  PASS
+  ledger: injected, exchanged, outflow mass and wall impulse (largest relative difference) 2.420e-14 (limit 1e-12)  PASS
+      printed: ledgers equal (injected, exchanged, outflow, walls, sub-steps, children, wall thrust): no; evaporated 4.2925157553742266e-08 kg; level moves 0 finer, 0 coarser
+      printed, not judged: ReactingFlow's frozen driver on the same (coarsened) mesh: largest relative difference of the conserved state 1.147e-13; evaporated 4.2925157553743021e-08 kg, 48 parcels
+      printed, not judged: ReactingFlow's frozen driver on the directly built mesh: largest relative difference of the conserved state 1.137e-13; evaporated 4.2925157553742591e-08 kg, 48 parcels
+      printed: the uniform run's spray 0.27 s of 1.04 s
+A2 on 1 thread: 16 x 6 base plus 2 levels (64 x 24 finest), to 1 ms
+  B1: the exchange bound never binds (smallest bound / dt)                               5.975e+01 (limit 1e+00)  PASS
+  10840 base steps (0 redone), 194 regrids that changed the pattern, 97.5 s of wall
+  it exercises regrids: pattern-changing regrids (at least 50)                           1.940e+02 (limit 5e+01)  PASS
+  it exercises moves: parcel moves to a finer owner within a step (at least 100)         3.550e+02 (limit 1e+02)  PASS
+  it exercises moves: parcel moves to a coarser owner within a step (at least 100)       7.590e+02 (limit 1e+02)  PASS
+  (a) composite gas budget with the exchange: mass                                       1.467e-15 (limit 1e-11)  PASS
+  (a) composite gas budget with the exchange: energy                                     8.516e-16 (limit 1e-11)  PASS
+  (a) composite gas budget with the exchange: axial momentum                             0.000e+00 (limit 1e-11)  PASS
+  (b) liquid ledger: mass                                                                1.411e-12 (limit 1e-11)  PASS
+  (b) liquid ledger: energy                                                              7.547e-13 (limit 1e-11)  PASS
+  (b) liquid ledger: axial momentum                                                      7.831e-13 (limit 1e-11)  PASS
+  (c) whole system: mass                                                                 4.606e-13 (limit 1e-11)  PASS
+  (c) whole system: energy                                                               1.770e-13 (limit 1e-11)  PASS
+  (c) whole system: axial momentum                                                       1.929e-16 (limit 1e-11)  PASS
+      printed: exchanged mass by the gas 6.5813446067445831e-07 kg, by the liquid ledger 6.5813446067443777e-07 kg
+      printed, not judged: evaporated 6.581345e-07 kg, 159 parcels held, 199 injected, 174 children, 2812720 sub-steps; level moves 355 finer, 759 coarser; spray 17.52 s of 97.53 s (18.0%)
+      printed: level 1 ends with 120 active cells of 384
+      printed: level 2 ends with 264 active cells of 1536
+A2 on 4 threads: 16 x 6 base plus 2 levels (64 x 24 finest), to 1 ms
+  B1: the exchange bound never binds (smallest bound / dt)                               5.975e+01 (limit 1e+00)  PASS
+  10840 base steps (0 redone), 194 regrids that changed the pattern, 56.7 s of wall
+  it exercises regrids: pattern-changing regrids (at least 50)                           1.940e+02 (limit 5e+01)  PASS
+  it exercises moves: parcel moves to a finer owner within a step (at least 100)         3.550e+02 (limit 1e+02)  PASS
+  it exercises moves: parcel moves to a coarser owner within a step (at least 100)       7.590e+02 (limit 1e+02)  PASS
+  (a) composite gas budget with the exchange: mass                                       1.467e-15 (limit 1e-11)  PASS
+  (a) composite gas budget with the exchange: energy                                     8.516e-16 (limit 1e-11)  PASS
+  (a) composite gas budget with the exchange: axial momentum                             0.000e+00 (limit 1e-11)  PASS
+  (b) liquid ledger: mass                                                                1.411e-12 (limit 1e-11)  PASS
+  (b) liquid ledger: energy                                                              7.547e-13 (limit 1e-11)  PASS
+  (b) liquid ledger: axial momentum                                                      7.831e-13 (limit 1e-11)  PASS
+  (c) whole system: mass                                                                 4.606e-13 (limit 1e-11)  PASS
+  (c) whole system: energy                                                               1.770e-13 (limit 1e-11)  PASS
+  (c) whole system: axial momentum                                                       1.929e-16 (limit 1e-11)  PASS
+      printed: exchanged mass by the gas 6.5813446067445831e-07 kg, by the liquid ledger 6.5813446067443777e-07 kg
+      printed, not judged: evaporated 6.581345e-07 kg, 159 parcels held, 199 injected, 174 children, 2812720 sub-steps; level moves 355 finer, 759 coarser; spray 13.95 s of 56.70 s (24.6%)
+      printed: level 1 ends with 120 active cells of 384
+      printed: level 2 ends with 264 active cells of 1536
+A3: A2 on 1 and 4 threads
+  every level's state and partial densities bit-identical                                0.000e+00 (limit 0e+00)  PASS
+  parcel list bit-identical, every field                                                 0.000e+00 (limit 0e+00)  PASS
+A2 on 4 threads: 16 x 6 base plus 2 levels (64 x 24 finest), to 1 ms, the exchange bound applied (B2)
+  B1: the exchange bound never binds (smallest bound / dt)                               5.975e+01 (limit 1e+00)  PASS
+  10840 base steps (0 redone), 194 regrids that changed the pattern, 58.1 s of wall
+  it exercises regrids: pattern-changing regrids (at least 50)                           1.940e+02 (limit 5e+01)  PASS
+  it exercises moves: parcel moves to a finer owner within a step (at least 100)         3.550e+02 (limit 1e+02)  PASS
+  it exercises moves: parcel moves to a coarser owner within a step (at least 100)       7.590e+02 (limit 1e+02)  PASS
+  (a) composite gas budget with the exchange: mass                                       1.467e-15 (limit 1e-11)  PASS
+  (a) composite gas budget with the exchange: energy                                     8.516e-16 (limit 1e-11)  PASS
+  (a) composite gas budget with the exchange: axial momentum                             0.000e+00 (limit 1e-11)  PASS
+  (b) liquid ledger: mass                                                                1.411e-12 (limit 1e-11)  PASS
+  (b) liquid ledger: energy                                                              7.547e-13 (limit 1e-11)  PASS
+  (b) liquid ledger: axial momentum                                                      7.831e-13 (limit 1e-11)  PASS
+  (c) whole system: mass                                                                 4.606e-13 (limit 1e-11)  PASS
+  (c) whole system: energy                                                               1.770e-13 (limit 1e-11)  PASS
+  (c) whole system: axial momentum                                                       1.929e-16 (limit 1e-11)  PASS
+      printed: exchanged mass by the gas 6.5813446067445831e-07 kg, by the liquid ledger 6.5813446067443777e-07 kg
+      printed, not judged: evaporated 6.581345e-07 kg, 159 parcels held, 199 injected, 174 children, 2812720 sub-steps; level moves 355 finer, 759 coarser; spray 14.35 s of 58.12 s (24.7%)
+      printed: level 1 ends with 120 active cells of 384
+      printed: level 2 ends with 264 active cells of 1536
+B2: A2 on 4 threads with the exchange bound applied, against without
+  every level's state and partial densities bit-identical                                0.000e+00 (limit 0e+00)  PASS
+  parcel list bit-identical, every field                                                 0.000e+00 (limit 0e+00)  PASS
+FAIL (1 failed)
