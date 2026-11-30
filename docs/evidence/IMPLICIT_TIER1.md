@@ -86,7 +86,7 @@ SPEED_PLAN.md section 5, item 6, and lever I's open items (7.4). Worker "implici
 
 ### Fourth amendment, 29 November, about 22:24 CST (after n40 stalled; before n40x and R2 run)
 
-- **n40 stalled** (on the RAM disk; measured from its log): it reached 8.5 ms at 242 s of wall, with 6,613 steps against b10's 2,449 there, 6,225 of them set by the turbulence's error (turbulence 3.9e-4 to 7.7e-4 against the bulk's 6.8e-6 to 9.4e-6 on the last lines), then printed nothing for the next 281 s, where 8.0 to 8.5 ms had taken 21 s. Stopped by PID at 22:22 (exit 143). So S1 on n40, K2 as registered (to 10 ms) and R2 on n40's settings cannot be judged.
+- **n40 stalled** (on the RAM disk; measured from its log): it reached 8.5 ms at 242 s of wall, with 6,613 steps against b10's 2,469 there (corrected at 22:27 from 2,449, which was i10u's), 6,225 of them set by the turbulence's error (turbulence 3.9e-4 to 7.7e-4 against the bulk's 6.8e-6 to 9.4e-6 on the last lines), then printed nothing for the next 281 s, where 8.0 to 8.5 ms had taken 21 s. Stopped by PID at 22:22 (exit 143). So S1 on n40, K2 as registered (to 10 ms) and R2 on n40's settings cannot be judged.
 - **R2 moves to n40x's settings** (the turbulence off): A is n40x, rerun with `CRUCIBLE_STATE_OUT`; B as written, K from n40x's first step over the spacing. The pass bar is unchanged.
 - **K2** is judged on the span both runs reach: if n40x passes 8.5 ms, n40's accepted steps to 8.5 ms against n40x's to 8.5 ms (the same bar, more steps); the stall is reported as a failure of item 2 as built, whatever K2 shows.
 - Whether the stall is item 2's or item 1's is decided by n40x (item 1 alone): if n40x also stops near 8.5 ms, item 1 is suspect.
@@ -117,6 +117,46 @@ Runs and logs: `/home/greff/crucible_n29_implicit/runs/` on backhouse; the judge
 ### S2(a), unchanged bit for bit at a cap of 10 μs: PASS
 
 - b10 (base) against n10x (new, first build, the turbulence off), to 10 ms: the series identical (1,002 lines), the step counts identical on all 42 progress lines, the implicit lines identical (21), the end lines identical (1,000 samples, grid to 6.42e-17 s, worst budget (a) 9.95e-14, 0 non-finite).
+
+### The passing runs (RAM disk, `t1_new` md5 f2780444, the second build)
+
+- **n40x** (item 1 alone, cap 40 μs): reached 10 ms, exit 0. Its first step over the spacing: 11.9067 μs, ending at 3.30786 ms (after sample 329). From about 3.5 ms its step sits at the 40 μs cap (every progress line to 9 ms), with the bulk's time error 8.2e-5 at 10 ms against the tolerance 3e-3: the cap binds again.
+- **n40** (items 1 and 2): stalled after 8.5 ms (the fourth amendment); stopped by PID.
+
+### S2(b), unchanged bit for bit until the first step over 10 μs: PASS
+
+- b40 against n40x: identical as text on samples 1 to 329; the first differing sample is 330 (3.30 ms), the first after n40x's first step over the spacing (after sample 329).
+
+### S1, interpolated against landed samples: PASS on n40x; n40 not judged (stalled)
+
+- **n40x against b40, [0.5, 10] ms, 951 samples** (RMS / largest, over b40's RMS magnitude; bars 3e-3 / 2e-2):
+
+  | mdot | F_vac | p0 | p_face | q_wall | q_face (reported) |
+  |---|---|---|---|---|---|
+  | 8.23e-5 / 5.22e-4 | 5.33e-5 / 2.35e-4 | 4.51e-5 / 2.28e-4 | 1.18e-4 / 2.07e-4 | 1.72e-4 / 4.20e-4 | 2.66e-3 / 5.15e-3 |
+
+  Every judged RMS is at least 17 times under 3e-3 and every largest at least 38 times under 2e-2 (derived). Also met: worst gas budget (a) 1.70e-13 (limit 1e-11); 0 non-finite values in the window (4 p0 at the start, before 0.5 ms, as in every run); the grid 0 s (every sample on the 10 μs grid).
+- **n40 against b40** (reported, to 8.5 ms, 801 samples from 0.5 ms): mdot 8.26e-4 / 8.78e-3, F_vac 9.45e-5 / 5.72e-4, p0 4.88e-5 / 6.55e-4, p_face 4.55e-5 / 2.33e-4, q_wall 6.02e-5 / 1.38e-4. It differs from sample 1, since item 2 sets its steps from the start.
+- **Against 7.4's e1** (reported; 7eb8956's explicit, an older source), [0.5, 10] ms, mdot RMS / largest: b40 1.26e-3 / 1.51e-2, n40x 1.26e-3 / 1.51e-2, n40 (to 8.5 ms) 6.81e-4 / 7.00e-3. Every other judged observable at most 5.1e-4 largest. The interpolant adds nothing visible against the reference: n40x and b40 share the start-up's 1.6 ms surge error, which sets the largest.
+
+### K2, the turbulence in the time error: the step is smaller, as asked, but the run stalls; item 2 is off by default
+
+- **(a)** n40's accepted steps whose error was the turbulence's: 6,225 of 6,613 to 8.5 ms (94%, derived). The turbulence's error was 3.9e-4 to 7.7e-4 against the bulk's 6.8e-6 to 9.4e-6 on the last progress lines: about 100 times the bulk's (derived).
+- **(b), on the span both reach (the fourth amendment):** to 8.5 ms n40 took 6,613 accepted steps, n40x 2,070 (3.2 times, derived); n40 differs from n40x from sample 1. **PASS as amended:** where the turbulence changes fastest, the step is smaller.
+- **But n40 stalled after 8.5 ms**, and n40x, the same binary and settings without item 2, ran on to 10 ms. So the stall is item 2's. Its norm (each transported cell's rho omega and rho k + mu omega, every cell alike) lets cells whose turbulence moves far faster than the bulk set the step, and in the lead's second half it drove the step to where no sample was reached in 281 s. Which cells set it is not probed. Inferred, not checked: cells beside the wall functions' prescribed cells, whose rho omega the prescription holds orders above theirs.
+- **So `ImplicitControl::turbulenceTimeError` is now off by default** (and tier 1's `CRUCIBLE_T1_TIME_TURBULENCE` defaults to 0). Every check above with the turbulence off ran with `CRUCIBLE_T1_TIME_TURBULENCE=0`, the arithmetic the default now takes (derived from the code). The next step is a print-only probe of the cells that set the turbulence's error, then a norm that does not stall, judged again by K2 to 10 ms.
+
+### M, the load-independent counts (measured; no walls tonight, by the lead's instruction)
+
+| Run | Steps [0.5, 5] ms | Steps [0.5, 10] ms | Inner iterations [0.5, 10] ms (derived from the averages) | p0 evaluations to 10 ms |
+|---|---|---|---|---|
+| b10 (= n10x, bit for bit) | 1,573 | 2,084 | 11,017 | 1,000 |
+| n40x | 1,442 | 1,570 | 11,165 | 503 |
+| n40 (stalled after 8.5 ms) | 3,591 | n/a | n/a | n/a |
+
+- **What item 1 buys at a 40 μs cap: 25% fewer steps on [0.5, 10] ms, half the p0 evaluations, and no fewer inner iterations** (derived from the table). From 5 to 10 ms n40x took 128 steps at 27.9 iterations each, b10 511 at 7.9 (derived): **the inner iterations grow about in proportion to the step**, so past 10 μs LU-SGS's convergence, not the cap, sets the cost of a simulated ms.
+- The gain on the wall is therefore the per-step costs only (the chemistry hook, the two half sources' refreshes, the time error, the sample), not measured tonight. The timing run is prepared (below).
+- 7.1's baseline for the same window (5 November): i10u 1,561 steps on [0.5, 5] ms and 2,061 on [0.5, 10] ms, e1 16,004 and 32,346 (measured then). b10 takes 1,573 and 2,084 on today's source.
 
 ### K1, the laminar case unchanged: PASS
 

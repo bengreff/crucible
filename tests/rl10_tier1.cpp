@@ -17,8 +17,8 @@
 // extrapolate[,time tolerance]]]]": Flow::implicitStep on the base alone, _LEVELS 0, at most dt a step, and with a time
 // tolerance the step its time error chooses; docs/evidence/SPEED_PLAN.md, section 7, and IMPLICIT_TIER1.md: the BDF2
 // history is checkpointed, and with dt over the 10 us sample spacing a step longer than the spacing passes samples, read
-// from the step's interpolant), _TIME_TURBULENCE (1; 0: the implicit time error on the bulk alone, without rho k and rho
-// omega), _COLDEST (1: the coldest base cell per sample, to
+// from the step's interpolant), _TIME_TURBULENCE (0, the implicit time error on the bulk alone; 1: with rho k and rho
+// omega, IMPLICIT_TIER1.md item 2, which stalled the lead), _COLDEST (1: the coldest base cell per sample, to
 // <out>_coldest.csv). Restart (tests/checkpoint_file.hpp, docs/evidence/RESTART.md): CRUCIBLE_CHECKPOINT=<stem> writes
 // checkpoints and CRUCIBLE_RESTART=auto continues from the latest, bit for bit the uninterrupted run; _THREADS may
 // change and _END be extended across a restart. On any exit the run writes <out>_done ("exit N"), <out> being
@@ -1517,7 +1517,7 @@ int main(int argc, char** argv) {
         setup.implicit.pseudoCfl = pseudo;
         setup.implicit.extrapolate = extrapolate != 0;
         setup.implicit.timeTolerance = timeTolerance;
-        setup.implicit.turbulenceTimeError = env("CRUCIBLE_T1_TIME_TURBULENCE", 1) != 0;
+        setup.implicit.turbulenceTimeError = env("CRUCIBLE_T1_TIME_TURBULENCE", 0) != 0;
         std::printf("implicit (development): BDF2 at most %.4g s a step, inner tolerance %.4g, at most %d inner iterations, pseudo CFL "
                     "%.3g, extrapolated first iterate %s, time tolerance %.4g%s; the base alone\n", dt, tolerance,
                     setup.implicit.maxIterations, pseudo, setup.implicit.extrapolate ? "on" : "off", timeTolerance,

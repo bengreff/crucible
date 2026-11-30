@@ -463,15 +463,17 @@ public:
     // own scales, as an RMS over the cells): a step over it is redone shorter, and Amr::implicitStep takes the next
     // step from it (the first at the explicit stable step), and a step whose inner iterations end over their tolerance
     // is redone at half. 0: the step is the caller's, and an unconverged step is taken.
-    // turbulenceTimeError (docs/evidence/IMPLICIT_TIER1.md, item 2): with turbulence, rho k and rho omega enter the time
-    // error too. Per cell the wall functions do not prescribe, their increments against the predictor over rho k + mu
-    // omega (so k counts in proportion to mu_t + mu, and k below the molecular level does not set the step) and over rho
-    // omega, as an RMS over those cells; the time error is the larger of the bulk's and theirs, so at the same state the
-    // step is never longer than the bulk alone gives, and without turbulence it is the same number. false: the bulk alone.
+    // turbulenceTimeError (docs/evidence/IMPLICIT_TIER1.md, item 2; off by default): with turbulence, rho k and rho omega
+    // enter the time error too. Per cell the wall functions do not prescribe, their increments against the predictor over
+    // rho k + mu omega (so k counts in proportion to mu_t + mu, and k below the molecular level does not set the step) and
+    // over rho omega, as an RMS over those cells; the time error is the larger of the bulk's and theirs, so at the same
+    // state the step is never longer than the bulk alone gives, and without turbulence it is the same number. Off: the bulk
+    // alone. Off by default because on tier 1's lead this norm set 94% of the steps, took 3.2 times the steps of the same
+    // run without it to 8.5 ms, and then stalled (IMPLICIT_TIER1.md, K2); which cells set it is not yet probed.
     struct ImplicitControl {
         double tolerance{1e-6}; int maxIterations{100}; double pseudoCfl{1e6}; bool extrapolate{false}, trace{false};
         double timeTolerance{0};
-        bool turbulenceTimeError{true};
+        bool turbulenceTimeError{false};
         std::function<void()> project;
     };
     struct ImplicitStats {
