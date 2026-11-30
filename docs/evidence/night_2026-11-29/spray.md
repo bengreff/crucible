@@ -52,6 +52,17 @@ Not built (written on the Mac after 22:30): the film transport floor (SPRAY_SPEE
 Since 22:03 (Ben via the lead): no benchmarking tonight; runs one at a time, at most 2 threads, builds at -j 4; sub-step
 counts instead of walls. Merge protocol: rebase on main and send the lead "ready: ..."; the lead fast-forwards main.
 
+## After the all-clear (22:58; RAM disk /dev/shm/n29_spray, runs in an attached ssh session, one at a time)
+
+- 22:59 to 23:04, part 1: the film floor built and checked, PASS as registered (SPRAY_SPEED.md 6.1); merged by the lead.
+- 23:04 to 23:09, part 2: the implicit heating (gate x >= 8). F6 passes but is vacuous (bit for bit). Tier 1 could not
+  start on today's main: f21dbb6 raised the checkpoint version to 2, so i10s's version-1 checkpoint is refused.
+- 23:11, part 3: F7 VOID (fails as registered): the gate is never reached, because the mass limit binds a few thermal limits
+  out. Tier 1 is on the old base (src2's source copied to /dev/shm/n29_spray/srcOld): zB reproduces 2.2's 21.50 ms line
+  exactly; zBv2 and its probe are running.
+- Next: part 4, the gate at x >= 1 (SPRAY_SPEED.md 7.4, pre-registered in f1565bf): F7, then tier 1 Bv3 against zB, then
+  the probe.
+
 ## Next
 
 1. Zeno fix: DONE, on main (ce340f3 with F5; 1c1d3c7 adds runfail's F4, PASS on it).
