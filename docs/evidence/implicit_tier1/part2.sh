@@ -5,7 +5,7 @@
 #   copy this work's tree (git archive HEAD) to $ROOT/p2/src first, then:
 #   ROOT=... setsid -f nohup bash part2.sh > $ROOT/p2/part2.out 2>&1 < /dev/null
 # Builds the part-2 tree at -j 4, then one run at a time (each at most 15 min), then writes $ROOT/p2/judge.txt.
-# About 30 min in all (guessed). References: b10 on the old disk; n40x is rerun here (x40) on the second build
+# About 30 min in all (guessed); MODE=short runs only I0's x40 and p40, P and K2' (about 10 min, guessed). References: b10 on the old disk; n40x is rerun here (x40) on the second build
 # (f2780444), since its RAM-disk copy is gone. If runfail's period-mean port is on main by then, the rate columns of
 # I0's comparisons take the 1e-12 bar of its amendment (the state columns stay bit for bit).
 set -u
@@ -38,9 +38,10 @@ run() {  # name binary cap end [VAR=value ...]
 X=CRUCIBLE_T1_TIME_TURBULENCE=0
 run x40 $OLD 40e-6 10e-3 $X                                   # the reference: n40x again
 run p40 $NEW 40e-6 10e-3 $X                                   # I0: every switch off
-run p10 $NEW 10e-6 10e-3 $X                                   # I0: against b10
+if [ "${MODE:-full}" = full ]; then run p10 $NEW 10e-6 10e-3 $X; fi   # I0: against b10
 run pP $NEW 40e-6 8.5e-3 CRUCIBLE_T1_TIME_TURBULENCE=1        # check P: the probe on n40's settings
 run pK $NEW 40e-6 10e-3 CRUCIBLE_T1_TIME_TURBULENCE=2         # K2': F2
+if [ "${MODE:-full}" = full ]; then
 run pI1 $NEW 40e-6 10e-3 $X CRUCIBLE_T1_PSEUDO_MAX=1e3        # I1
 run pI3 $NEW 40e-6 10e-3 $X CRUCIBLE_T1_ANDERSON=4            # I3
 run pI4 $NEW 40e-6 10e-3 $X CRUCIBLE_T1_TURBULENCE_RELAX=1    # I4, judged
@@ -59,6 +60,7 @@ for s in lusgs rb:2 jacobi:4; do
   echo "exit $?" >> sp_${s%%:*}.txt
 done
 run pS $NEW 40e-6 10e-3 $X CRUCIBLE_T1_SMOOTHER=rb:2          # S-T
+fi
 # The figures every check needs (compare.py from the tree).
 C=$P/src/docs/evidence/implicit_tier1/compare.py
 ser() { echo $P/runs/$1/$1_DEVELOPMENT_series.csv; }
