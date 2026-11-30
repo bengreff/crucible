@@ -7,6 +7,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
+#include <cstdint>
 #include <cstring>
 #include <random>
 #include <string>
@@ -492,6 +493,34 @@ void k() {
     }
 }
 
+// FD (MHD.md section 19): digests of Flow's explicit gas path, to compare two builds bit for bit. FNV-1a over the bit
+// patterns of the conserved state and the partial densities after a fixed number of steps, and the time reached.
+std::uint64_t digest(const Flow& f) {
+    std::uint64_t h=1469598103934665603ull;
+    auto add=[&](double x){ std::uint64_t b;std::memcpy(&b,&x,sizeof b);for(int k=0;k<8;++k) { h^=(b>>(8*k))&0xff;h*=1099511628211ull; } };
+    for(const auto& u:f.state()) for(double x:u) add(x);
+    for(double x:f.partialDensities()) add(x);
+    add(f.time());
+    return h;
+}
+void fd() {
+    auto report=[](const char* name,Flow& f,int steps) {
+        for(int n=0;n<steps;++n) f.step();
+        std::printf("FD %-36s %016llx  t %.17g\n",name,static_cast<unsigned long long>(digest(f)),f.time());
+    };
+    {Definition d;d.nz=100;d.nr=4;d.length=1;d.experiment=Case::ShockTube;Flow f(d);report("sod 100x4, 200 steps",f,200);}
+    {Definition d;d.nz=80;d.nr=12;d.experiment=Case::Nozzle;Flow f(d);report("nozzle 80x12, 300 steps",f,300);}
+    {Definition d;d.nz=80;d.nr=12;d.experiment=Case::Nozzle;d.temperatureReconstruction=true;Flow f(d);report("nozzle 80x12 T-reconstruction, 300",f,300);}
+    {Definition d;d.nz=80;d.nr=12;d.experiment=Case::Nozzle;d.secondOrder=false;Flow f(d);report("nozzle 80x12 first order, 300",f,300);}
+    {Definition d;d.nz=100;d.nr=4;d.length=1;d.experiment=Case::ShockTube;
+     for(double molar:{28.0,4.0}) { Species sp{molar==28.0?"heavy":"light",molar,1000,{},{}};sp.low[0]=sp.high[0]=3.5;d.species.push_back(sp); }
+     d.composition={1.0,0.0};Flow f(d);
+     std::vector<Primitive> cells(f.mesh().cells.size());std::vector<double> y(2*cells.size());
+     for(int i=0;i<d.nz;++i) for(int j=0;j<d.nr;++j) { const auto q=f.mesh().index(i,j);const bool left=i<d.nz/2;
+         cells[q]=left?Primitive{1,0,0,1}:Primitive{0.125,0,0,0.1};y[2*q]=left?1:0;y[2*q+1]=left?0:1; }
+     f.setInitialState(cells,y);report("two-species sod 100x4, 200 steps",f,200);}
+}
+
 // S: Spitzer against the Formulary's hand values.
 void s() {
     const double hi=spitzerResistivity(1e20,100,1),lo=spitzerResistivity(1e20,1,1);
@@ -509,7 +538,7 @@ int main(int argc,char** argv) {
         try {
             if(name=="a0") a0(); else if(name=="a") a(); else if(name=="b") b(); else if(name=="c") c();
             else if(name=="d") dcheck(); else if(name=="e") e(); else if(name=="f") f(); else if(name=="g") g();
-            else if(name=="s") s(); else if(name=="b2") b2(); else if(name=="d2") d2(); else if(name=="h") h(); else if(name=="i") i(); else if(name=="a2") a2(); else if(name=="i2") i2(); else if(name=="k") k(); else { std::printf("unknown check %s\n",name.c_str());++failures; }
+            else if(name=="s") s(); else if(name=="b2") b2(); else if(name=="d2") d2(); else if(name=="h") h(); else if(name=="i") i(); else if(name=="a2") a2(); else if(name=="i2") i2(); else if(name=="k") k(); else if(name=="fd") fd(); else { std::printf("unknown check %s\n",name.c_str());++failures; }
         } catch(const std::exception& x) { std::printf("FAIL %s threw: %s\n",name.c_str(),x.what());++failures; }
     }
     std::printf("%d failed\n",failures);
