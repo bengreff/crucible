@@ -264,6 +264,12 @@ J), and `periodMean` covers them.
 - **The exit column's rho k needs no new code:** `Flow::turbulence()` is public and holds rho k and rho omega per
   cell, so the exit column's is `flow.turbulence()[flow.mesh().index(nz - 1, j) * 2]`.
 
+**Written at about 22:40 CST, NOT BUILT, NOT RUN:** `Flow::BoundaryRates`, `Measurements` and its `Integrals` in
+`core/flow.hpp`; the booking in `Flow::rhs`, `BoundaryRates::average` and `accumulate`, `Flow::measurements` and
+`periodMean` in `core/flow.cpp`; the end faces' viscous share in `core/transport.cpp`; the composite's sums in
+`Amr::measurements` (`core/amr.cpp`). After the all-clear: build `crucible_tests` and `crucible_transport_tests`, run
+both, then the ctests that print budgets (the march must not change).
+
 **Checks, pre-registered** (written 29 November at about 22:37 CST, before the code).
 - **core_tests** (after the period-mean check): the supplied chamber with its igniter firing, 20 periods of 13 us
   from 0. Over each period (inlet - outlet energy flow + wall heat flow) times the period, plus the igniter's energy,

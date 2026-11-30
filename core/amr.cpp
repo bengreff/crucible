@@ -643,6 +643,8 @@ Measurements Amr::measurements() const {
         auto& i=c.integrals;const auto& j=m.integrals;
         i.inletMass+=j.inletMass;i.outletMass+=j.outletMass;i.inletMomentum+=j.inletMomentum;i.outletMomentum+=j.outletMomentum;
         i.wallAxial+=j.wallAxial;i.bodyAxial+=j.bodyAxial;i.wallHeat+=j.wallHeat;i.plateHeat+=j.plateHeat;
+        c.inletEnergyFlow+=m.inletEnergyFlow;c.outletEnergyFlow+=m.outletEnergyFlow;
+        i.inletEnergy+=j.inletEnergy;i.outletEnergy+=j.outletEnergy;
         // The ambient force is the whole exit's on every level: the base's, once.
         if(&v==&levels_.front()) c.ambientAxialForce=m.ambientAxialForce;
     }

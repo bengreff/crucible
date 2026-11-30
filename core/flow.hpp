@@ -235,6 +235,10 @@ private:
 struct Measurements {
     double time{}, dt{}, inletMassFlow{}, outletMassFlow{};
     double inletMomentumFlux{}, outletMomentumFlux{}, wallAxialForce{}, bodyAxialForce{}, ambientAxialForce{};
+    // The total energy the inlet brings and the outlet takes [W], convective and viscous, as the energy budget books
+    // them (E includes rho k); a wall face's share is in wallHeatFlow. Over any time the gas's energy changes by
+    // the integral of inlet - outlet + igniter + wall heat (+ body work, heating and the turbulence correction).
+    double inletEnergyFlow{}, outletEnergyFlow{};
     double deviceThrust{}, exitPlaneThrust{}, axialMomentum{}, momentumBalanceError{};
     double mass{}, energy{}, massBalanceError{}, energyBalanceError{};
     // The same three balance errors from the compensated exchange sums (AMR.md, the tagged run's mass error).
@@ -261,6 +265,7 @@ struct Measurements {
     // a history that samples every few steps reports their change over its period (periodMean), not the last step's.
     struct Integrals {
         double inletMass{}, outletMass{}, inletMomentum{}, outletMomentum{}, wallAxial{}, bodyAxial{}, wallHeat{}, plateHeat{};
+        double inletEnergy{}, outletEnergy{};
     } integrals;
 };
 // The boundary rates (mass flows, momentum fluxes, axial forces, heat flows) and the thrusts derived from them,
@@ -519,6 +524,10 @@ private:
         double mass{}, energy{}, inlet{}, outlet{}, inletMomentum{}, outletMomentum{}, wallAxial{}, bodyAxial{}, heat{}, wallHeat{};
         double correction{};  // the integral of Phi_k dV (Turbulence::propertyCorrections)
         double plateHeat{};   // wallHeat's part through the injector face (i = 0)
+        // The total energy the inlet brings and the outlet takes: energy's parts through the end faces that are not
+        // walls, convective and viscous (conduction, species enthalpies, viscous and turbulent work), each positive
+        // along +z. So energy = inletEnergy - outletEnergy + heat (the igniter) + wallHeat + body work + heating.
+        double inletEnergy{}, outletEnergy{};
         [[nodiscard]] double netMomentum() const { return inletMomentum-outletMomentum+wallAxial+bodyAxial; }
         [[nodiscard]] double grossMomentum() const;
         static BoundaryRates average(const BoundaryRates& a, const BoundaryRates& b);

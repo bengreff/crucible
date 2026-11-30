@@ -604,12 +604,14 @@ Flow::BoundaryRates Flow::BoundaryRates::average(const BoundaryRates& a,const Bo
     return {mean(a.mass,b.mass),mean(a.energy,b.energy),mean(a.inlet,b.inlet),mean(a.outlet,b.outlet),
         mean(a.inletMomentum,b.inletMomentum),mean(a.outletMomentum,b.outletMomentum),
         mean(a.wallAxial,b.wallAxial),mean(a.bodyAxial,b.bodyAxial),mean(a.heat,b.heat),mean(a.wallHeat,b.wallHeat),
-        mean(a.correction,b.correction),mean(a.plateHeat,b.plateHeat)};
+        mean(a.correction,b.correction),mean(a.plateHeat,b.plateHeat),
+        mean(a.inletEnergy,b.inletEnergy),mean(a.outletEnergy,b.outletEnergy)};
 }
 void Flow::BoundaryRates::accumulate(const BoundaryRates& r,double dt) {
     mass+=dt*r.mass;energy+=dt*r.energy;inlet+=dt*r.inlet;outlet+=dt*r.outlet;inletMomentum+=dt*r.inletMomentum;
     outletMomentum+=dt*r.outletMomentum;wallAxial+=dt*r.wallAxial;bodyAxial+=dt*r.bodyAxial;heat+=dt*r.heat;
     wallHeat+=dt*r.wallHeat;correction+=dt*r.correction;plateHeat+=dt*r.plateHeat;
+    inletEnergy+=dt*r.inletEnergy;outletEnergy+=dt*r.outletEnergy;
 }
 Measurements periodMean(const Measurements& now,const Measurements& previous) {
     Measurements result=now;
@@ -620,6 +622,7 @@ Measurements periodMean(const Measurements& now,const Measurements& previous) {
     result.inletMomentumFlux=(a.inletMomentum-b.inletMomentum)/span;result.outletMomentumFlux=(a.outletMomentum-b.outletMomentum)/span;
     result.wallAxialForce=(a.wallAxial-b.wallAxial)/span;result.bodyAxialForce=(a.bodyAxial-b.bodyAxial)/span;
     result.wallHeatFlow=(a.wallHeat-b.wallHeat)/span;result.plateHeatFlow=(a.plateHeat-b.plateHeat)/span;
+    result.inletEnergyFlow=(a.inletEnergy-b.inletEnergy)/span;result.outletEnergyFlow=(a.outletEnergy-b.outletEnergy)/span;
     if(now.steps>0) {
         result.exitPlaneThrust=result.outletMomentumFlux-result.ambientAxialForce;
         result.deviceThrust=result.inletMomentumFlux+result.wallAxialForce+result.bodyAxialForce-result.ambientAxialForce;
@@ -1388,16 +1391,19 @@ Flow::BoundaryRates Flow::rhs(const std::vector<Conserved>& state,const std::vec
             // The plate share's pressure force is the wall's; the supplies' shares (closed ports too) the inlet's.
             rates.wallAxial+=area*plateMomentum_[j];
             rates.mass+=area*flux[0];rates.energy+=area*flux[3];rates.inlet+=area*flux[0];rates.inletMomentum+=area*(flux[1]-plateMomentum_[j]);
+            rates.inletEnergy+=area*flux[3];
             continue;
         }
         if(d.experiment==Case::Chamber && faceSupply_[j]<0) { rates.wallAxial+=area*flux[1];continue; }
         rates.mass+=area*flux[0];rates.energy+=area*flux[3];rates.inlet+=area*flux[0];rates.inletMomentum+=area*flux[1];
+        rates.inletEnergy+=area*flux[3];
     }
     for(int j=0;j<m.nr;++j) {
         if(!isOwned(m.index(m.nz-1,j))) continue;
         const auto f=static_cast<std::size_t>(m.nz)*m.nr+j;
         const auto& flux=axialFlux_[f];const double area=axialArea_[f];
         rates.mass-=area*flux[0];rates.energy-=area*flux[3];rates.outlet+=area*flux[0];rates.outletMomentum+=area*flux[1];
+        rates.outletEnergy+=area*flux[3];
     }
     for(int i=0;i<m.nz;++i) {
         if(!isOwned(m.index(i,m.nr-1))) continue;
@@ -1655,8 +1661,10 @@ Measurements Flow::measurements() const {
     result.inletMassFlow=lastRates_.inlet;result.outletMassFlow=lastRates_.outlet;
     result.inletMomentumFlux=lastRates_.inletMomentum;result.outletMomentumFlux=lastRates_.outletMomentum;
     result.wallAxialForce=lastRates_.wallAxial;result.bodyAxialForce=lastRates_.bodyAxial;result.wallHeatFlow=lastRates_.wallHeat;result.plateHeatFlow=lastRates_.plateHeat;
+    result.inletEnergyFlow=lastRates_.inletEnergy;result.outletEnergyFlow=lastRates_.outletEnergy;
     {const auto& r=integratedRates_;
-     result.integrals={r.inlet,r.outlet,r.inletMomentum,r.outletMomentum,r.wallAxial,r.bodyAxial,r.wallHeat,r.plateHeat};}
+     result.integrals={r.inlet,r.outlet,r.inletMomentum,r.outletMomentum,r.wallAxial,r.bodyAxial,r.wallHeat,r.plateHeat,
+                       r.inletEnergy,r.outletEnergy};}
     result.minPressure=std::numeric_limits<double>::infinity();
     double exitArea=0;
     for(int i=0;i<mesh_.nz;++i) for(int j=0;j<mesh_.nr;++j) {
