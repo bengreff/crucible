@@ -100,3 +100,12 @@ its code was built: the build logs' times are later than the commit times.
   the tier 1 run-level check on main from a version-2 checkpoint (section 9's first item).
 - 23:43, on backhouse's RAM disk `/dev/shm/n29_spray2` (attached ssh, -j 4, at most 2 threads): A = HEAD's code, B = A plus
   the patch; the spray tests, spray_transfer, spray_amr on both, tier 1's selftest on B.
+- 23:54, **FAILS as registered** (SPRAY_SPEED.md 10.3, `exchange_reuse_checks.txt`, measured). E1: the reused bound over
+  the fresh one runs from 0.850 to 1.142 (band 0.9 to 1.1). Every other check line keeps its digits but the bound's own B1
+  lines (still passing; the bound never binds in the tests). Known failures only, plus E1. Selftest 0 failed. 84.8% of
+  parcels take a kept pair, so exchangeDt's rates() calls fall from 1 to 0.152 a parcel (print-only count). Not landed;
+  the code is only in the patch.
+- Next, in order: (1) section 9's hot-window rerun on main from a version-2 checkpoint. (2) Port section 1's probe to
+  main's spray.cpp (the old patch is for t1_f's), for full per-base-step counts. (3) Only then, if the two outside calls
+  still matter: register run-level criteria for a lagged exchangeDt (10.3 (a)) and run them in that window.
+- Nothing of mine runs on backhouse. `/dev/shm/n29_spray2` holds a rebuildable source tree, builds and logs only.

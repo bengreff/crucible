@@ -1,0 +1,86 @@
+Sun Nov 29 23:43:16 CST 2026
+ 23:43:16 up 49 min,  1 user,  load average: 15.97, 11.42, 9.39
+3facaed82fcc5f483d1ec162f8335b0e  core/spray.cpp
+ccd719107bd6a90e201b638700d78213  core/spray.hpp
+d2c7dcd880895a679b4d0776c6f1289e  tests/spray_tests.cpp
+760c2956cc9424d44f656cc02806771d  /dev/shm/n29_spray2/exchange_reuse.patch
+A built 23:43:44, warnings 0
+crucible_spray_tests A exit 1 23:44:07
+crucible_spray_amr_tests A exit 0 23:48:25
+crucible_spray_transfer_tests A exit 0 23:48:25
+patching file core/spray.cpp
+patching file core/spray.hpp
+patching file tests/spray_tests.cpp
+a29518f9b8879b5937da7fc4ad42508e  core/spray.cpp
+61ecda4704b3d6a3871ef739f22d3159  core/spray.hpp
+b0c862d5de5aa55bbd6816b72dcd8a15  tests/spray_tests.cpp
+B built 23:48:44, warnings 0
+crucible_spray_tests B exit 1 23:49:06
+crucible_spray_amr_tests B exit 0 23:53:39
+crucible_spray_transfer_tests B exit 0 23:53:39
+== crucible_spray_tests: FAIL lines in A, then in B
+  (b) |h_medium - h_NIST| on the engine's zero [J/kg]                            1.245e+03 (limit 1e+03)  FAIL
+  (b) KH-RT: liquid mass through every child and RT event                        1.044e-12 (limit 1e-13)  FAIL
+FAIL: 2 failure(s)
+--
+  (b) |h_medium - h_NIST| on the engine's zero [J/kg]                            1.245e+03 (limit 1e+03)  FAIL
+  (b) KH-RT: liquid mass through every child and RT event                        1.044e-12 (limit 1e-13)  FAIL
+  E1: exchangeDt from the last stage-1 rates within 10% of the fresh one (worst |ratio - 1|) 1.499e-01 (limit 1e-01)  FAIL
+FAIL: 3 failure(s)
+== crucible_spray_tests: check lines A against B
+26c26,27
+<   B1: the exchange bound never binds (smallest bound / dt)                       1.431e+02 (limit 1e+00)  PASS
+---
+>   B1: the exchange bound never binds (smallest bound / dt)                       1.433e+02 (limit 1e+00)  PASS
+>   E1: exchangeDt from the last stage-1 rates within 10% of the fresh one (worst |ratio - 1|) 1.499e-01 (limit 1e-01)  FAIL
+45c46
+<   B1 (c): the exchange bound never binds (smallest bound / dt)                   1.434e+02 (limit 1e+00)  PASS
+---
+>   B1 (c): the exchange bound never binds (smallest bound / dt)                   1.436e+02 (limit 1e+00)  PASS
+64c65
+< FAIL: 2 failure(s)
+---
+> FAIL: 3 failure(s)
+== crucible_spray_tests: all lines A against B (count of differing lines: 3)
+== crucible_spray_amr_tests: FAIL lines in A, then in B
+--
+== crucible_spray_amr_tests: check lines A against B
+1c1
+<   B1: the exchange bound never binds, either run (smallest bound / dt)                   1.431e+02 (limit 1e+00)  PASS
+---
+>   B1: the exchange bound never binds, either run (smallest bound / dt)                   1.433e+02 (limit 1e+00)  PASS
+5c5
+<   B1: the exchange bound never binds, either run (smallest bound / dt)                   1.434e+02 (limit 1e+00)  PASS
+---
+>   B1: the exchange bound never binds, either run (smallest bound / dt)                   1.436e+02 (limit 1e+00)  PASS
+10c10
+<   B1: the exchange bound never binds (smallest bound / dt)                               5.975e+01 (limit 1e+00)  PASS
+---
+>   B1: the exchange bound never binds (smallest bound / dt)                               5.981e+01 (limit 1e+00)  PASS
+23c23
+<   B1: the exchange bound never binds (smallest bound / dt)                               5.975e+01 (limit 1e+00)  PASS
+---
+>   B1: the exchange bound never binds (smallest bound / dt)                               5.981e+01 (limit 1e+00)  PASS
+38c38
+<   B1: the exchange bound never binds (smallest bound / dt)                               5.975e+01 (limit 1e+00)  PASS
+---
+>   B1: the exchange bound never binds (smallest bound / dt)                               5.981e+01 (limit 1e+00)  PASS
+== crucible_spray_amr_tests: all lines A against B (count of differing lines: 15)
+== crucible_spray_transfer_tests: FAIL lines in A, then in B
+--
+== crucible_spray_transfer_tests: check lines A against B
+== crucible_spray_transfer_tests: all lines A against B (count of differing lines: 0)
+  E1: reused / fresh exchange bound from 0.850060845 to 1.14156741 over 5360 steps; smaller in 3478, different in 5359
+  E1: exchangeDt from the last stage-1 rates within 10% of the fresh one (worst |ratio - 1|) 1.499e-01 (limit 1e-01)  FAIL
+selftest B exit 0 23:53:40: 0 check(s) failed
+Sun Nov 29 23:53:40 CST 2026
+
+== The print-only count (23:54, B plus an SPRAY2COUNT print in exchangeDt on the RAM disk copy only, not committed;
+== every spray test, the reused bound's calls only)
+count build 23:54:29, warnings 0
+exit 1 23:54:53
+check lines identical to B
+exchangeDt calls 20306, parcels located 1665892, from a kept pair 1412607 (0.8480), rates() calls 253285 (0.1520 a parcel)
+
+== spray_amr, every line A against B other than the B1 check lines: only wall-time prints differ (not reported); the
+== base-step counts, the ends, the evaporated mass, parcels, children and sub-steps print the same digits.

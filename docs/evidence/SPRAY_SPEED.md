@@ -420,6 +420,9 @@ same change on the old base, the one that reads i10s's checkpoint.
 - Next, in order: the hot-window rerun on main from a new version-2 checkpoint, repeating 7.5's tier 1 check; the
   timing (`timing.sh`) on a quiet machine; the parcel-count study (`parcel_study.sh`, criteria in 5); then the two calls a
   parcel outside the sub-steps (applyLoads and exchangeDt, now 39% of the calls). Threading needs no change (8).
+- Added at 23:55 (spray2): the two calls hold nothing reusable bit for bit (10.1). The lagged exchangeDt failed its
+  registered check E1 (10.3) and is a patch only. Before more work on them: port section 1's probe to main's spray.cpp, and
+  register run-level criteria in the hot window (10.3 (a)).
 
 ## 10. The two rates() calls a parcel outside the sub-steps (worker spray2, 29 November 23:40 CST; read from the code)
 
@@ -482,3 +485,35 @@ drops (m c_v / sum N G, m / sum N mdot). It enters no balance; a different value
 - **Not landable tonight in any case:** landing also needs 7.5's tier 1 run-level check (3.1's bands) on main from a
   version-2 checkpoint past t_L, which is section 9's first item. The hot-window checkpoints on disk are version 1, which
   main no longer reads (f21dbb6); they are not to be converted.
+
+### 10.3 Result: FAILS as registered on E1 (measured 23:43 to 23:54 CST, backhouse's RAM disk; `exchange_reuse_checks.txt`)
+
+A is HEAD's code (main's; spray.cpp md5 3facaed8). B is A plus `exchange_reuse.patch` (md5 760c2956; spray.cpp a29518f9).
+Both build with 0 warnings. Not landed; no band is widened after the fact.
+- **E1 FAILS.** Over the 5,360 steps of S3's chamber run (`chamberRun`; the registration called it runSpray) the reused
+  bound over the fresh one runs from **0.850 to 1.142** (band 0.9 to 1.1; worst |ratio - 1| 0.150). It is the smaller in
+  3,478 steps and differs in 5,359.
+- **Every other check line keeps its digits except the bound's own**, as registered. Spray tests: B1 143.1 to 143.3,
+  B1 (c) 143.4 to 143.6. spray_amr: its B1 lines 143.1 to 143.3, 143.4 to 143.6 and 59.75 to 59.81 (three runs). All still
+  pass. Nothing else moves in spray_amr (only its wall-time prints). spray_transfer is identical. The bound never binds in
+  these tests (B1 at least 59), so no trajectory changed.
+- **Failures:** the spray tests' two known ones in A and in B: (b) |h_medium - h_NIST| 1.245e3 and KH-RT 1.044e-12. B also
+  fails E1. spray_amr and spray_transfer fail none in either; spray_amr's old dt failure has passed since 8a82b9e (7.5).
+  Tier 1's selftest on B: 0 failed.
+- **The count** (measured; print-only, on the RAM disk copy, not committed). Over every reused exchangeDt call in the spray
+  tests (20,306 calls, 1,665,892 located parcels), **84.8%** of parcels take a kept pair. So exchangeDt's rates() calls
+  fall from 1 to **0.152** a parcel.
+  - At the same share, 7.5's hot window would go from 5.16 to about 4.3 rates() calls a parcel a base step. That is
+    derived from a share guessed to carry over. The hot window was not run: its checkpoints are version 1, which main no
+    longer reads, and they were not converted.
+  - Section 1's probe was not ported to main's spray.cpp tonight, so there is no full per-base-step count.
+- **Reading** (guessed from the code, not measured): the 15% comes mostly from the gas, not the drop. The kept pair is at
+  the gas the step started with (loaded). The fresh one is at the gas after the exchange, which has taken the step's vapour
+  (a higher Y_O2 lowers B_M and mdot) and its heat. That the reused bound is the smaller in 65% of steps fits a kept mdot
+  above the end state's.
+- **What would be needed** (not registered tonight):
+  - (a) A band set by the bound's job rather than by its value: a 15% error moves the fraction from 0.25 to at most about
+    0.29 (derived). Whether that is safe is a run-level question, tier 1 past t_L where the bound binds, with 3.1's bands,
+    registered before that run.
+  - (b) applyLoads' call has the same problem. A lagged load from the last stage 1 is at a different gas, and it enters
+    the seen gas, so every trajectory moves. Only run-level criteria fit it.
