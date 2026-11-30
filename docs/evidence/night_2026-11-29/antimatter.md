@@ -8,3 +8,9 @@ Running notes, newest last. Design and checks: docs/evidence/ANTIMATTER.md; the 
 - The lead does not hold the annihilation point's position or the back end's treatment: the prediction is a table over both, with a named central entry (ANTIMATTER.md section 5).
 
 Next: core/coil.* with C0 to C5; then core/energetic.* with P1 to P7; then the ledger extension with L6; then the nozzle driver and the prediction.
+- 22:21: core/coil built; C0 to C5 all PASS (ANTIMATTER.md section 6). Merged by the lead (36cc313).
+- 22:29 and 22:33: core/energetic, the ledger's relativistic extension, the tests and the beamed-core driver built (0 warnings) and run. P4 and P7a FAIL as registered, and L6a fails on its premise; P4b and L6e were registered after those failures and both pass. Everything else passes.
+- 22:33: the blind prediction run (ANTIMATTER.md section 7) and committed in f73f007: central eta_n 0.197, band [0.189, 0.247], and the whole table over z_a and the back face.
+- 22:36: the tree rebased on main 6a4075a, built and run on backhouse: same results. Nothing of mine is left running there. From 22:45 backhouse is off limits (disk repair) until the lead's all-clear.
+
+State: milestone A's first piece is in: the field, the population, the ledger extension, the case, and the prediction. Next, in order: (1) P7a's diagnosis by a compensated sum (registered as P7e in ANTIMATTER.md, not yet built); (2) the beamed-core field built from fitted coils, so it has fringes, as a sensitivity entry; (3) deposition into a medium through Flow::exchange, the spray's path, once a stopping model is chosen; (4) annihilation yields from a published source (charged and neutral pions, gammas), pi- included; (5) the lead's comparison against the paper's row.
