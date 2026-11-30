@@ -6,6 +6,7 @@ SPEED_PLAN.md section 5, item 1: the one-level gas step in CUDA, FP64, with a me
 
 - **The inviscid core of the explicit gas step is on the device and matches the CPU `Flow`** to 3.6e-15 after 100 steps with FMA off (bit for bit through step 10 on 256x64) and to 8.0e-15 with FMA on, against a pre-registered bound of 1e-11 (check G1, measured).
 - **Molecular transport is on the device too** (laminar: mixture-averaged properties, least-squares gradients, stress, conduction and species diffusion, isothermal no-slip walls) and matches the CPU bit for bit in every cell for all 100 steps with FMA off, and to 7.0e-15 with FMA on, against the same bound (check G2, measured on the RAM disk after backhouse's disk went read-only at 22:10).
+- **The transport floor of main's cc91307** (the fits' polynomials held below 300 K for h2o2.yaml) is mirrored on the device; check G2c (a 150 K slug) passes at 1.9e-15 with FMA off and 3.5e-14 with FMA on, against 1e-11 (measured).
 - **SST-2003 is on the device too** (wall-resolved: k and omega carried and diffused, the eddy viscosity with F1 and F2, the turbulent stress, conduction and species flux, the Strang-split MPRK22 sources): D(100) = 1.4e-15 with FMA off and 1.2e-14 with FMA on, over the bulk, the species, rho k and rho omega, against the same bound (check G3, measured).
 - **Provisional rate (shared card and loaded CPU): 3.0e7 cell updates per second** in FP64 on 2.07M cells (FMA build, measured; 2.35e7 with FMA off). This is the inviscid step only. Each missing term (below) will lower it. Ben's instruction at about 22:05: timings tonight are unreliable because the machines are busy, so this one figure stays provisional, and SPEED_PLAN.md's verdict is not rewritten from it.
 - Against `Flow::step` on the same case, mesh and state, at backhouse load average 34 to 39 on 28 threads (the CPU figures are therefore low): about 50 times one CPU thread and about 19 times four at 262k cells (measured both sides); about 66 and 25 at 2.07M cells (derived, with the CPU's 262k-cell rates). The plan guessed 50 to 400 against four threads, for the full step.
@@ -99,6 +100,20 @@ Written and committed on 29 November 2026 at about 22:29 CST.
 **On the device for G4**: `Flow::wallSolve` per wall face (the layer's mixture-averaged properties at T_w, its mean cp, `wallLaw::solveIsothermal`'s bracketed Newton, the eddy ratio, the wall omega), its traction and heat flux in place of the resolved wall flux, and the prescription of the first cells' rho k and rho omega after each stage (`Flow::prescribeCell`, with its admissibility checks), those cells' turbulence equations off (no source, no transport derivative), their mu_t = rho k / omega, and the cell's own k and omega at the wall in the gradients. The wall cells and faces, and which face governs each cell, are built on the host as `prepareTransport` builds them (copied into gpu/device_flow.cpp).
 
 **The bound**: as G3. The law adds `exp`, `expm1`, `log1p`, `atan`, `atan2`, `cbrt` and `hypot`, each within an ulp or two in CUDA's library; the law's Newton stops at a step of 1e-13 u+, where its quadratic convergence leaves the root a few ulp from the exact one whichever iterate stops it. **PASS if D(n) ≤ 1e-13 × n and the time difference ≤ 1e-13 × n at n = 1, 10 and 100**, for both builds, over the bulk, the species, rho k and rho omega.
+
+## Check G2c: the result (measured, 29 November, about 22:29 CST, RAM-disk build of main's cc91307 plus the device floor)
+
+**PASS** (gpu_port/g2c_2026-11-29.txt). h2o2.yaml's floor is 300 K (Cantera's lowest phase temperature, printed by the driver), and the slug's cells start at 150 K.
+
+| check | build | D(1) | D(10) | D(100) | bound at 100 | time difference at 100 | identical at 10, 100 |
+|---|---|---|---|---|---|---|---|
+| G2c | FMA off | 0 | 0 | 1.9e-15 | 1e-11 | 0 | 100%, 99.3% |
+| G2c | FMA on | 2.6e-16 | 1.9e-15 | 3.5e-14 | 1e-11 | 1.6e-16 | 0.5%, 0% |
+| G2 rerun | FMA off | 0 | 0 | 0 | 1e-11 | 0 | 100%, 100% |
+| G2 rerun | FMA on | 2.6e-16 | 1.8e-15 | 7.0e-15 | 1e-11 | 0 | 0.9%, 0% |
+
+- G1 and G2 reproduced their earlier lines exactly on this build.
+- G3 rerun (FMA off) still passes, but is not unchanged: D(100) is 3.3e-15 (it was 1.4e-15) and 50% of the cells are bitwise equal at step 100 (it was 61%). The supply's static temperature lies just below 300 K, so the floor now acts in some cells on both sides; that is a guess, not traced.
 
 ## Check G3: the result (measured, 29 November, about 22:25 CST, RAM-disk build)
 
