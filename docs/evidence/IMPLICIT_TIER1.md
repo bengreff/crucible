@@ -172,6 +172,7 @@ Runs and logs: `/home/greff/crucible_n29_implicit/runs/` on backhouse; the judge
 - Tier 1 md5 b177aa10. m40 (cap 40 μs, to 4 ms, no `CRUCIBLE_T1_TIME_TURBULENCE`) against n40x: identical as text on samples 1 to 397, with the same first step over the spacing (after sample 329); they part at sample 398, inside m40's last step, which its end at 4 ms cut to 29.1 μs where n40x took 40 μs (the counts at 4 ms are the same, 1,955 steps). So the default is the checked arithmetic, and the merge changes nothing before the end's landing (measured).
 - **A limit this shows** (derived): with passing steps, the run's end is an event, so the samples in the last step before it depend on `CRUCIBLE_T1_END`. A run extended across a restart (RESTART.md allows it) is then bit for bit the uninterrupted run to the new end only if the old end fell on a step end that run took anyway. With landed steps (a cap of at most 10 μs, every end on the sample grid) nothing changes.
 - K1(a) on the merged prototype: PASS (the same line).
+- **The final rebase** (onto main 572e599 at 22:31; one conflict, SPEED_PLAN.md's lever table, resolved by keeping main's tables and spray rows and this work's lever I row) was built on the RAM disk at 22:33: exit 0, no warnings; tier 1 md5 bcfe09c2, prototype db38baa6, chamber_study e5a4b7b9; K1(a) PASS on it. No tier-1 run on it: main's chemistry routes are now on by default in tier 1, so its series would not be comparable bit for bit with tonight's.
 
 ### K1, the laminar case unchanged: PASS
 
