@@ -6,7 +6,7 @@
 #   ROOT=... setsid -f nohup bash part2.sh > $ROOT/p2/part2.out 2>&1 < /dev/null
 # Builds the part-2 tree at -j 4, then one run at a time (each at most 15 min), then writes $ROOT/p2/judge.txt.
 # About 30 min in all (guessed); MODE=short runs only I0's x40 and p40, P and K2' (about 10 min, guessed). References: b10 on the old disk; n40x is rerun here (x40) on the second build
-# (f2780444), since its RAM-disk copy is gone. If runfail's period-mean port is on main by then, the rate columns of
+# (f2780444), since its RAM-disk copy is gone; since the amendment of about 23:00 the references are main's build (m40, m10). If runfail's period-mean port is on main by then, the rate columns of
 # I0's comparisons take the 1e-12 bar of its amendment (the state columns stay bit for bit).
 set -u
 ROOT=${ROOT:-/home/greff/crucible_n29_implicit}
@@ -16,14 +16,18 @@ B10=/home/greff/crucible_n29_implicit/runs/b10/b10_DEVELOPMENT_series.csv
 B40=/home/greff/crucible_n29_implicit/runs/b40/b40_DEVELOPMENT_series.csv
 export TMPDIR=$P/tmp
 mkdir -p $P/runs $P/tmp
-cd $P/src || exit 1
-mkdir -p build && cd build
-cmake .. -DCMAKE_BUILD_TYPE=Release -DCANTERA_ROOT=/home/greff/src/cantera -DBOOST_INCLUDE=/usr/include \
-  -DCRUCIBLE_BUILD_APP=OFF -DCRUCIBLE_WITH_CANTERA=ON > $P/configure.log 2>&1 &&
-  nice -n 10 cmake --build . -j 4 --target crucible_rl10_tier1 crucible_implicit_prototype > $P/build.log 2>&1 ||
-  { echo "build failed" > $P/done; exit 1; }
+# The amendment of about 23:00: the references are main's own build (msrc, main at the part-2 tree's base), m40 and m10.
+for t in src msrc; do
+  cd $P/$t || exit 1
+  mkdir -p build && cd build
+  cmake .. -DCMAKE_BUILD_TYPE=Release -DCANTERA_ROOT=/home/greff/src/cantera -DBOOST_INCLUDE=/usr/include \
+    -DCRUCIBLE_BUILD_APP=OFF -DCRUCIBLE_WITH_CANTERA=ON > $P/configure_$t.log 2>&1 &&
+    nice -n 10 cmake --build . -j 4 --target crucible_rl10_tier1 crucible_implicit_prototype > $P/build_$t.log 2>&1 ||
+    { echo "build $t failed" > $P/done; exit 1; }
+done
 NEW=$P/src/build/crucible_rl10_tier1
-md5sum $OLD $NEW > $P/md5.txt
+MAIN=$P/msrc/build/crucible_rl10_tier1
+md5sum $OLD $MAIN $NEW > $P/md5.txt
 run() {  # name binary cap end [VAR=value ...]
   local n=$1 bin=$2 cap=$3 end=$4; shift 4
   mkdir -p $P/runs/$n; cd $P/runs/$n || return
@@ -36,9 +40,11 @@ run() {  # name binary cap end [VAR=value ...]
     echo "exit $?" > done )
 }
 X=CRUCIBLE_T1_TIME_TURBULENCE=0
-run x40 $OLD 40e-6 10e-3 $X                                   # the reference: n40x again
+run m40 $MAIN 40e-6 10e-3 $X                                  # the reference (amendment): n40x's settings on main
+run m10 $MAIN 10e-6 10e-3 $X                                  # the landed reference on main
+run x40 $OLD 40e-6 10e-3 $X                                   # reported: n40x again on f2780444
 run p40 $NEW 40e-6 10e-3 $X                                   # I0: every switch off
-if [ "${MODE:-full}" = full ]; then run p10 $NEW 10e-6 10e-3 $X; fi   # I0: against b10
+if [ "${MODE:-full}" = full ]; then run p10 $NEW 10e-6 10e-3 $X; fi   # I0: against m10
 run pP $NEW 40e-6 8.5e-3 CRUCIBLE_T1_TIME_TURBULENCE=1        # check P: the probe on n40's settings
 run pK $NEW 40e-6 10e-3 CRUCIBLE_T1_TIME_TURBULENCE=2         # K2': F2
 if [ "${MODE:-full}" = full ]; then
@@ -67,12 +73,13 @@ ser() { echo $P/runs/$1/$1_DEVELOPMENT_series.csv; }
 work() { grep "inner iterations: " $P/runs/$1/$1.log | tail -1; grep -A14 "^--- t 0.500 ms" $P/runs/$1/$1.log | grep "inner iterations: "; }
 {
   echo "part 2 judged $(date '+%F %T %Z')"; cat $P/md5.txt
-  echo "### I0"; cmp $(ser x40) $(ser p40) && echo "p40 = x40"; cmp $B10 $(ser p10) && echo "p10 = b10"
+  echo "### I0"; cmp $(ser m40) $(ser p40) && echo "p40 = m40"; cmp $(ser m10) $(ser p10) && echo "p10 = m10"
+  echo "### x40 against m40 (reported: main's changes since tonight's checks)"; python3 -B $C $(ser x40) $(ser m40) 0.5 10
   echo "### P"; grep -E "^--- t (5\.0|5\.5|6\.0|6\.5|7\.0|7\.5|8\.0|8\.5)00 ms" -A14 $P/runs/pP/pP.log | grep -E "^--- t|probe:"
-  echo "### K2'"; cat $P/runs/pK/done; grep "^end \[" $P/runs/pK/pK.log; python3 -B $C $(ser pK) $B40 0.5 10
+  echo "### K2'"; cat $P/runs/pK/done; grep "^end \[" $P/runs/pK/pK.log; python3 -B $C $(ser pK) $(ser m10) 0.5 10
   grep -A12 "^--- t 10.000 ms" $P/runs/pK/pK.log | grep -E "implicit:|parts"
-  # The work baseline is p40 (x40's binary prints no inner-iteration line; p40 = x40 by I0); the series against x40.
-  for r in p40 pI1 pI2 pI3 pI4 pI4b pS; do echo "### $r"; cat $P/runs/$r/done; work $r; [ $r != p40 ] && python3 -B $C $(ser $r) $(ser x40) 0.5 10; done
+  # The work baseline is p40 (equal to m40 by I0, with the inner-iteration line); the series against m40.
+  for r in p40 pI1 pI2 pI3 pI4 pI4b pS; do echo "### $r"; cat $P/runs/$r/done; work $r; [ $r != p40 ] && python3 -B $C $(ser $r) $(ser m40) 0.5 10; done
   echo "### R3"; cat $P/runs/r3_K.txt 2>/dev/null
   cmp $P/runs/pI2/state.bin $P/runs/r3b/state.bin && echo "state identical"
   cmp $(ser pI2) $(ser r3b) && echo "series identical"
