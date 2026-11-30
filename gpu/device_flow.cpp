@@ -1,13 +1,113 @@
 #include "gpu/device_flow.hpp"
 
+#include <array>
 #include <cmath>
 #include <stdexcept>
 
 namespace crucible::gpu {
+namespace {
+// core/transport.cpp's neighbours() (file-local there, so copied here; keep them equal): the least-squares stencil
+// of cell (i, j), each neighbour a cell's centroid or a boundary face's point, its displacement from the centroid,
+// and a wall's unit normal.
+struct Neighbour {
+    enum Kind { Cell, Axis, Wall, Open, Supply } kind;
+    std::size_t cell;
+    double dz, dr, nz, nr;
+    bool plate{false};
+};
+std::array<Neighbour, 4> neighbours(const Mesh& m, bool chamber, const std::vector<int>& faceSupply, int i, int j) {
+    const auto& c = m.cells[m.index(i, j)];
+    std::array<Neighbour, 4> out{};
+    auto cell = [&](int a, int b) { auto q = m.index(a, b); return Neighbour{Neighbour::Cell, q, m.cells[q].z - c.z, m.cells[q].r - c.r, 0, 0}; };
+    auto axial = [&](int face) {
+        auto kind = face == 0 && chamber ? (faceSupply[j] < 0 ? Neighbour::Wall : Neighbour::Supply) : Neighbour::Open;
+        return Neighbour{kind, 0, face * m.dz - c.z, kind == Neighbour::Wall ? m.ringMiddle(face, j) - c.r : 0.0, -1, 0, kind == Neighbour::Wall};
+    };
+    out[0] = i > 0 ? cell(i - 1, j) : axial(0);
+    out[1] = i < m.nz - 1 ? cell(i + 1, j) : axial(m.nz);
+    out[2] = j > 0 ? cell(i, j - 1) : Neighbour{Neighbour::Axis, 0, 0, -2 * c.r, 0, 0};
+    if(j < m.nr - 1) out[3] = cell(i, j + 1);
+    else {
+        auto ar = m.radialAreaVector(i, m.nr); double area = std::hypot(ar[0], ar[1]);
+        double wall = m.wallRadiusAt(i, c.z);
+        out[3] = {Neighbour::Wall, 0, 0, wall - c.r, ar[0] / area, ar[1] / area};
+    }
+    return out;
+}
+// The transport part of the Setup (Medium::setTransport's Wilke factors, Flow::prepareTransport's stencil).
+void transportSetup(const Flow& flow, Setup& s) {
+    const Definition& d = flow.definition();
+    const Mesh& m = flow.mesh();
+    const auto& species = flow.medium().species();
+    const std::size_t n = species.size(), N = m.cells.size();
+    const auto& fits = d.transport;
+    s.transport = true;
+    for(std::size_t k = 0; k < n; ++k) for(int c = 0; c < 5; ++c) { s.viscosityFits.push_back(fits.viscosity[k][c]); s.conductivityFits.push_back(fits.conductivity[k][c]); }
+    for(const auto& f : fits.diffusion) for(int c = 0; c < 5; ++c) s.diffusionFits.push_back(f[c]);
+    s.wilkeMass.resize(n * n); s.wilkeInverseRoot.resize(n * n);
+    for(std::size_t k = 0; k < n; ++k) for(std::size_t j = 0; j < n; ++j) {
+        double wk = species[k].molarMass, wj = species[j].molarMass;
+        s.wilkeMass[k * n + j] = std::sqrt(std::sqrt(wj / wk));
+        s.wilkeInverseRoot[k * n + j] = 1 / (std::sqrt(8.0) * std::sqrt(1 + wk / wj));
+    }
+    for(const auto& sp : species) s.molarMass.push_back(sp.molarMass);
+    s.wallSlip = d.wallSlip; s.wallTemperature = d.wallTemperature; s.plateTemperature = d.plateTemperature.value_or(d.wallTemperature);
+    s.cellZ.resize(N);
+    for(std::size_t q = 0; q < N; ++q) s.cellZ[q] = m.cells[q].z;
+    s.ringMiddle.resize(static_cast<std::size_t>(m.nz + 1) * m.nr);
+    for(int i = 0; i <= m.nz; ++i) for(int j = 0; j < m.nr; ++j) s.ringMiddle[static_cast<std::size_t>(i) * m.nr + j] = m.ringMiddle(i, j);
+    s.radialMiddle.resize(static_cast<std::size_t>(m.nz) * (m.nr + 1));
+    for(int i = 0; i < m.nz; ++i) for(int j = 0; j <= m.nr; ++j) s.radialMiddle[static_cast<std::size_t>(i) * (m.nr + 1) + j] = m.radialFaceMiddle(i, j);
+    for(auto* v : {&s.neighbourKind, &s.neighbourCell, &s.neighbourPlate}) v->assign(4 * N, 0);
+    for(auto* v : {&s.neighbourDz, &s.neighbourDr, &s.neighbourNz, &s.neighbourNr}) v->assign(4 * N, 0.0);
+    s.leastSquares.assign(3 * N, 0.0);
+    const bool chamber = d.experiment == Case::Chamber;
+    for(int i = 0; i < m.nz; ++i) for(int j = 0; j < m.nr; ++j) {
+        const std::size_t q = m.index(i, j);
+        const auto stencil = neighbours(m, chamber, s.faceSupply, i, j);
+        double a = 0, b = 0, c = 0;
+        for(int side = 0; side < 4; ++side) {
+            const auto& nb = stencil[side];
+            const std::size_t e = side * N + q;
+            s.neighbourKind[e] = static_cast<int>(nb.kind); s.neighbourCell[e] = static_cast<int>(nb.cell); s.neighbourPlate[e] = nb.plate;
+            s.neighbourDz[e] = nb.dz; s.neighbourDr[e] = nb.dr; s.neighbourNz[e] = nb.nz; s.neighbourNr[e] = nb.nr;
+            double w = 1 / (nb.dz * nb.dz + nb.dr * nb.dr);
+            a += w * nb.dz * nb.dz; b += w * nb.dz * nb.dr; c += w * nb.dr * nb.dr;
+        }
+        double det = a * c - b * b;
+        if(!(det > 0)) throw std::runtime_error("Degenerate least-squares gradient stencil.");
+        s.leastSquares[q] = c / det; s.leastSquares[N + q] = -b / det; s.leastSquares[2 * N + q] = a / det;
+    }
+    // transportFluxes' faceFlux lengths: between the centroids, or to a wall's point.
+    s.axialLength.assign(static_cast<std::size_t>(m.nz + 1) * m.nr, 0.0);
+    s.radialLength.assign(static_cast<std::size_t>(m.nz) * (m.nr + 1), 0.0);
+    for(int i = 0; i <= m.nz; ++i) for(int j = 0; j < m.nr; ++j) {
+        const std::size_t f = static_cast<std::size_t>(i) * m.nr + j;
+        if(i > 0 && i < m.nz) {
+            const auto &ca = m.cells[m.index(i - 1, j)], &cb = m.cells[m.index(i, j)];
+            s.axialLength[f] = std::hypot(cb.z - ca.z, cb.r - ca.r);
+        } else {
+            const auto nb = neighbours(m, chamber, s.faceSupply, i == 0 ? 0 : m.nz - 1, j)[i == 0 ? 0 : 1];
+            if(nb.kind == Neighbour::Wall) s.axialLength[f] = std::hypot(nb.dz, nb.dr);
+        }
+    }
+    for(int i = 0; i < m.nz; ++i) for(int j = 1; j <= m.nr; ++j) {
+        const std::size_t f = static_cast<std::size_t>(i) * (m.nr + 1) + j;
+        if(j < m.nr) {
+            const auto &ca = m.cells[m.index(i, j - 1)], &cb = m.cells[m.index(i, j)];
+            s.radialLength[f] = std::hypot(cb.z - ca.z, cb.r - ca.r);
+        } else {
+            const auto nb = neighbours(m, chamber, s.faceSupply, i, j - 1)[3];
+            s.radialLength[f] = std::hypot(nb.dz, nb.dr);
+        }
+    }
+}
+}  // namespace
+
 std::string unsupported(const Definition& d) {
     if(d.experiment != Case::Chamber) return "only a Chamber";
-    if(!d.transport.viscosity.empty()) return "no molecular transport yet";
     if(d.turbulence.enabled) return "no turbulence yet";
+    if(d.unityLewis) return "no unity-Lewis discriminator";
     if(d.lowMach != LowMach::None) return "no low-Mach correction";
     if(d.temperatureReconstruction || d.boundedFaceEnthalpy || d.extremumBoundedEnthalpy) return "the default reconstruction only";
     if(d.openAreaSupplies) return "supplies on face rings only (not open-area)";
@@ -80,6 +180,7 @@ Setup setupFrom(const Flow& flow, const std::vector<double>& temperature) {
     if(temperature.size() != N) throw std::invalid_argument("device step: one temperature guess per cell.");
     s.temperature = temperature;
     s.time = flow.time();
+    if(!d.transport.viscosity.empty()) transportSetup(flow, s);
     return s;
 }
 }  // namespace crucible::gpu

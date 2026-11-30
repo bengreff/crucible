@@ -38,6 +38,21 @@ struct Setup {
     // the temperature guesses (cells), and the time.
     std::vector<double> state, partial, temperature;
     double time{};
+    // Molecular transport (core/medium.cpp, core/transport.cpp), when `transport`: the fits per species (5
+    // coefficients each; diffusion per pair k <= j in row order), Medium's Wilke factors (ns x ns) and molar masses,
+    // the walls, and the geometry the stencil and the faces read: per cell its z, its four neighbours (side s of
+    // cell q at s * cells + q: kind 0 cell, 1 axis, 2 wall, 3 open, 4 supply; the neighbour cell; the displacement
+    // (dz, dr); a wall's unit normal; whether it is the plate) and the inverse least-squares matrix (3 x cells);
+    // per axial face the ring middle, per radial face its middle radius.
+    bool transport{false};
+    std::vector<double> viscosityFits, conductivityFits, diffusionFits, wilkeMass, wilkeInverseRoot, molarMass;
+    bool wallSlip{false};
+    double wallTemperature{}, plateTemperature{};
+    std::vector<double> cellZ, ringMiddle, radialMiddle;
+    // Each face's std::hypot(dz, dr) between its two centroids, or from the centroid to a wall's point (0 elsewhere).
+    std::vector<double> axialLength, radialLength;
+    std::vector<int> neighbourKind, neighbourCell, neighbourPlate;
+    std::vector<double> neighbourDz, neighbourDr, neighbourNz, neighbourNr, leastSquares;
 };
 class Solver {
 public:

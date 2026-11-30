@@ -7,9 +7,10 @@
 // chemistry: the gas step alone.
 //
 // Usage:
-//   crucible_gpu_bench check <nz> <nr> <steps>             G1: CPU Flow (1 thread) and device, free march
-//   crucible_gpu_bench gpu <nz> <nr> <warm> <steps> <reps> [profile]
-//   crucible_gpu_bench cpu <nz> <nr> <warm> <steps> <threads>
+//   crucible_gpu_bench check <nz> <nr> <steps> [viscous]   G1 (G2 with viscous): CPU Flow (1 thread) and device, free march
+//   crucible_gpu_bench gpu <nz> <nr> <warm> <steps> <reps> [profile] [viscous]
+//   crucible_gpu_bench cpu <nz> <nr> <warm> <steps> <threads> [viscous]
+// viscous: h2o2.yaml's mixture-averaged transport, no-slip walls at 600 K (tests/step_cost.cpp's viscous case without SST).
 #include <algorithm>
 #include <array>
 #include <chrono>
@@ -77,7 +78,7 @@ struct BenchCase {
   std::vector<Primitive> primitives;
   std::vector<double> fractions, guesses;
 };
-BenchCase makeCase(int nz, int nr) {
+BenchCase makeCase(int nz, int nr, bool viscous) {
   thermo::ReactionSource source("h2o2.yaml");
   const auto geo = geometry();
   BenchCase out;
@@ -100,6 +101,10 @@ BenchCase makeCase(int nz, int nr) {
   s.opens = 0;
   s.ramp = 0;  // fully open from t = 0, no schedule event
   d.supplies = {s};
+  if (viscous) {  // tests/step_cost.cpp's viscous configuration without SST: transport, no-slip walls at 600 K
+    d.transport = thermo::transportFits("h2o2.yaml");
+    d.wallTemperature = 600;
+  }
   // The flowing state: complete combustion at O/F 5 is 5 H2O + 3 H2 by moles.
   const auto y = source.massFractions("H2O:5, H2:3");
   const Medium medium = d.medium();
@@ -168,12 +173,12 @@ Difference compare(const Flow& cpu, const gpu::Solver& device) {
   return d;
 }
 
-int check(int nz, int nr, int steps) {
-  BenchCase c = makeCase(nz, nr);
+int check(int nz, int nr, int steps, bool viscous) {
+  BenchCase c = makeCase(nz, nr, viscous);
   Flow cpu(c.definition);
   cpu.setInitialState(c.primitives, c.fractions);
   gpu::Solver device(gpu::setupFrom(cpu, c.guesses));
-  std::printf("G1 %dx%d (%zu cells) on %s, device memory %.1f MiB\n", nz, nr, cpu.state().size(), gpu::Solver::deviceName().c_str(),
+  std::printf("%s %dx%d (%zu cells) on %s, device memory %.1f MiB\n", viscous ? "G2 (transport)" : "G1", nz, nr, cpu.state().size(), gpu::Solver::deviceName().c_str(),
               device.deviceBytes() / 1048576.0);
   std::printf("%5s %12s %12s %10s %10s %10s %10s %10s %10s %10s %9s %s\n", "n", "t cpu [s]", "dt cpu [s]", "dt rel", "t rel", "D rho",
               "D rho uz", "D rho ur", "D E", "D Y", "identical", "verdict");
@@ -192,14 +197,14 @@ int check(int nz, int nr, int steps) {
       std::fflush(stdout);
     }
   }
-  std::printf("G1 %dx%d: %s (bound D(n) <= 1e-13 n at n = 1, 10, 100); cpu rejected %llu, device rejected %llu\n", nz, nr,
+  std::printf("%s %dx%d: %s (bound D(n) <= 1e-13 n at n = 1, 10, 100); cpu rejected %llu, device rejected %llu\n", viscous ? "G2" : "G1", nz, nr,
               pass ? "PASS" : "FAIL", static_cast<unsigned long long>(cpu.measurements().rejectedSteps),
               static_cast<unsigned long long>(device.rejected()));
   return pass ? 0 : 1;
 }
 
-int benchGpu(int nz, int nr, int warm, int steps, int reps, bool profile) {
-  BenchCase c = makeCase(nz, nr);
+int benchGpu(int nz, int nr, int warm, int steps, int reps, bool profile, bool viscous) {
+  BenchCase c = makeCase(nz, nr, viscous);
   Flow cpu(c.definition);
   cpu.setInitialState(c.primitives, c.fractions);
   gpu::Solver device(gpu::setupFrom(cpu, c.guesses));
@@ -225,8 +230,8 @@ int benchGpu(int nz, int nr, int warm, int steps, int reps, bool profile) {
   return 0;
 }
 
-int benchCpu(int nz, int nr, int warm, int steps, int threads) {
-  BenchCase c = makeCase(nz, nr);
+int benchCpu(int nz, int nr, int warm, int steps, int threads, bool viscous) {
+  BenchCase c = makeCase(nz, nr, viscous);
   Flow flow(c.definition);
   flow.setInitialState(c.primitives, c.fractions);
   flow.setThreads(threads);
@@ -245,18 +250,24 @@ int benchCpu(int nz, int nr, int warm, int steps, int threads) {
 int main(int argc, char** argv) {
   try {
     const std::string mode = argc > 1 ? argv[1] : "";
-    if (mode == "check" && argc >= 5) return check(std::atoi(argv[2]), std::atoi(argv[3]), std::atoi(argv[4]));
+    auto flag = [&](int from, const char* name) {
+      for (int a = from; a < argc; ++a)
+        if (std::string(argv[a]) == name) return true;
+      return false;
+    };
+    if (mode == "check" && argc >= 5) return check(std::atoi(argv[2]), std::atoi(argv[3]), std::atoi(argv[4]), flag(5, "viscous"));
     if (mode == "gpu" && argc >= 7)
-      return benchGpu(std::atoi(argv[2]), std::atoi(argv[3]), std::atoi(argv[4]), std::atoi(argv[5]), std::atoi(argv[6]),
-                      argc > 7 && std::string(argv[7]) == "profile");
+      return benchGpu(std::atoi(argv[2]), std::atoi(argv[3]), std::atoi(argv[4]), std::atoi(argv[5]), std::atoi(argv[6]), flag(7, "profile"),
+                      flag(7, "viscous"));
     if (mode == "cpu" && argc >= 7)
-      return benchCpu(std::atoi(argv[2]), std::atoi(argv[3]), std::atoi(argv[4]), std::atoi(argv[5]), std::atoi(argv[6]));
+      return benchCpu(std::atoi(argv[2]), std::atoi(argv[3]), std::atoi(argv[4]), std::atoi(argv[5]), std::atoi(argv[6]), flag(7, "viscous"));
   } catch (const std::exception& e) {
     std::fprintf(stderr, "error: %s\n", e.what());
     return 1;
   }
   std::fprintf(stderr,
-               "usage: %s check <nz> <nr> <steps> | gpu <nz> <nr> <warm> <steps> <reps> [profile] | cpu <nz> <nr> <warm> <steps> <threads>\n",
+               "usage: %s check <nz> <nr> <steps> [viscous] | gpu <nz> <nr> <warm> <steps> <reps> [profile] [viscous] | "
+               "cpu <nz> <nr> <warm> <steps> <threads> [viscous]\n",
                argv[0]);
   return 2;
 }

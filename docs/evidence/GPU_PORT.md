@@ -59,7 +59,7 @@ A face flux error of 1e-14 relative moves the first column's cells by about CFL 
 
 ## Check G2: molecular transport on the device (pre-registered before its device code was written or run)
 
-Written and committed on 29 November 2026 at about 22:15 CST.
+Written and committed on 29 November 2026 at about 22:08 CST.
 
 **The case.** G1's case and initial state with h2o2.yaml's mixture-averaged transport (`thermo::transportFits`), no-slip walls, the side wall and the plate isothermal at 600 K (tests/step_cost.cpp's viscous configuration without SST), no turbulence. Mesh 128x32 only (one small run per build; no sweeps, Ben's instruction tonight).
 
