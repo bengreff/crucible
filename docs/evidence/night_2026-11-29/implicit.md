@@ -7,11 +7,17 @@ Brief: SPEED_PLAN.md section 5, item 6: samples from BDF2's interpolant, k and o
 - 21:40 to 22:00: read the brief's files; code for items 1 to 3 written in the worktree (not built); criteria written in IMPLICIT_TIER1.md before any build of the new code.
 - backhouse tree `/home/greff/crucible_n29_implicit`: `base` (3f42ed4, before this work) building since 21:55 (detached with `setsid -f nohup`; done-file `base/build_done`). A first launch with plain `nohup ... &` from `bash -s` died at once without starting (no output file): use `setsid -f` there.
 
-## Running on backhouse
+- 21:55 to 21:58: criteria committed (1e2a2f3), code committed (e6726a0, not yet checked). Both trees built on backhouse, exit 0, no warnings: tier 1 md5 0f330b70 (base), 6547cee9 (new).
 
-- base build: done-file `/home/greff/crucible_n29_implicit/base/build_done`.
+## Running on backhouse (all under `/home/greff/crucible_n29_implicit`, launched with `setsid -f nohup`)
+
+- b10 (base, cap 10 us, to 10 ms): runner pid 32328, done-file `runs/b10/done`.
+- b40 (base, cap 40 us, to 10 ms): runner pid 32330, done-file `runs/b40/done`.
+- lane1.sh, pid 34228 (done-file `runs/lane1_done`): waits for b10, b40; then G1 (`gate.sh`, result `runs/gate/result.txt`), K1 (`k1.sh`, `runs/k1/`), n10, R1 (r1a, r1b killed at sample 130 and resumed), the base control (r1c, r1d).
+- lane2.sh, pid 34230 (done-file `runs/lane2_done`): G2 (g2b, g2n), n40 (with STATE_OUT, beside lane 1's n10), n40x, R2 (r2b; K in `runs/r2_K.txt`).
+- Each run: `runs/<name>/{<name>.log, pid, done}`; `run_t1.sh` holds the settings.
 
 ## Next
 
-1. Commit the criteria; copy the new source to `new`; build.
-2. G1, G2, K1, S2, S1, K2, R1, R2, M, in pairs (at most 2 runs of mine at once, one thread each).
+1. Judge as the runs finish (`compare.py` on backhouse), record in IMPLICIT_TIER1.md.
+2. SPEED_PLAN.md lever I row and section 5 item 6.
