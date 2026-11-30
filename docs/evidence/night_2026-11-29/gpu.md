@@ -49,3 +49,12 @@ Nothing (G6 exited 23:17:27, the G5 rerun 23:19, G6b 23:31:06; all ran attached)
 - A job started with `&` or `nohup setsid` from `wsl -- bash -s` dies when the ssh session closes; tmux sessions survive.
 - Nsight Compute is refused the counters (ERR_NVGPUCTRPERM); enabling them is an NVIDIA Control Panel setting on Windows (Ben's call).
 - Other workers write scripts into the same scratch directory: name mine with a `gpu_` prefix.
+
+## gpu2 (took over at 23:34 CST; hard stop 00:35)
+
+Tree: /dev/shm/n29_gpu2 on backhouse only (source in src/, build in build/, outputs in runs/). Nothing on the Linux disk. Every run attached to my ssh session.
+
+- 23:36 Read the step driver. **The supply face's bisection is already on the device** (`injectorFaceKernel`, one thread per ring, on the second stream). Its 0.75 ms per stage is serial device latency, not host work, and removing it needs the Newton in core/ and on the device together (it changes the arithmetic), which is not tonight's piece. So the brief's item 2 became the largest HOST item instead: the budgets' boundary download and host sums.
+- 23:37 Baseline build of main 093f93f on the RAM disk: 0 errors, 2 minutes (the card at 48% and 2.3 GB from the other job).
+- 23:40 G8 pre-registered (e2b50b0) before the counter or the change existed: derived baseline and target per C1 step.
+- 23:40 **Baseline counted (measured, 8689b07, C1 64x12 to 0.1 ms device only, 985 steps, none rejected): per accepted step 12 device-to-host copies (8 into pageable memory), 1 host-to-device, 4 explicit synchronisations, 12 host waits, 6 host loops over face data.** Exactly the derived baseline. The samples' measurements add 3 pageable downloads per 2 us sample (153 for 51 samples), outside the step. gpu_port/g8_before_2026-11-29.txt.

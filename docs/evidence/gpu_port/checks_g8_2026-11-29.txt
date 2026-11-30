@@ -1,0 +1,115 @@
+build exit 0
+Table A: /home/greff/crucible_wf/table_a.bin
+nvidia-smi 23:43:11: 11 %, 2278 MiB
+G1 128x32 (4096 cells) on NVIDIA GeForce RTX 4070 Ti SUPER, sm_89, 66 SMs, 16375 MiB, device memory 4.4 MiB
+    n    t cpu [s]   dt cpu [s]     dt rel      t rel      D rho   D rho uz   D rho ur        D E        D Y identical verdict
+    1 2.776801e-08 2.776801e-08  0.000e+00  0.000e+00  0.000e+00  0.000e+00  0.000e+00  0.000e+00  0.000e+00    1.0000 PASS
+   10 2.756682e-07 2.732932e-08  0.000e+00  0.000e+00  0.000e+00  0.000e+00  3.581e-17  0.000e+00  3.296e-16    0.9985 PASS
+   50 1.333889e-06 2.582837e-08  0.000e+00  0.000e+00  6.325e-16  3.335e-16  1.893e-15  1.190e-15  1.739e-15    0.9668 -
+  100 2.608508e-06 2.535130e-08  0.000e+00  0.000e+00  5.907e-16  8.433e-16  3.597e-15  1.322e-15  2.363e-15    0.8884 PASS
+G1 128x32: PASS (bound D(n) <= 1e-13 n at n = 1, 10, 100); cpu rejected 0, device rejected 0
+exit 0 (nofma )
+nvidia-smi 23:43:13: 12 %, 2278 MiB
+G2 (transport) 128x32 (4096 cells) on NVIDIA GeForce RTX 4070 Ti SUPER, sm_89, 66 SMs, 16375 MiB, device memory 7.7 MiB
+    n    t cpu [s]   dt cpu [s]     dt rel      t rel      D rho   D rho uz   D rho ur        D E        D Y identical verdict
+    1 2.772052e-08 2.772052e-08  0.000e+00  0.000e+00  0.000e+00  0.000e+00  0.000e+00  0.000e+00  0.000e+00    1.0000 PASS
+   10 2.752100e-07 2.728475e-08  0.000e+00  0.000e+00  0.000e+00  0.000e+00  0.000e+00  0.000e+00  0.000e+00    1.0000 PASS
+   50 1.331736e-06 2.578902e-08  0.000e+00  0.000e+00  0.000e+00  0.000e+00  0.000e+00  0.000e+00  0.000e+00    1.0000 -
+  100 2.604511e-06 2.531601e-08  0.000e+00  0.000e+00  0.000e+00  0.000e+00  0.000e+00  0.000e+00  0.000e+00    1.0000 PASS
+G2 128x32: PASS (bound D(n) <= 1e-13 n at n = 1, 10, 100); cpu rejected 0, device rejected 0
+exit 0 (nofma viscous)
+nvidia-smi 23:43:15: 12 %, 2278 MiB
+G2c: transport floor 300.000 K, coldest cell 150.000 K
+G2c (cold) 128x32 (4096 cells) on NVIDIA GeForce RTX 4070 Ti SUPER, sm_89, 66 SMs, 16375 MiB, device memory 7.7 MiB
+    n    t cpu [s]   dt cpu [s]     dt rel      t rel      D rho   D rho uz   D rho ur        D E        D Y identical verdict
+    1 2.772052e-08 2.772052e-08  0.000e+00  0.000e+00  0.000e+00  0.000e+00  0.000e+00  0.000e+00  0.000e+00    1.0000 PASS
+   10 2.752100e-07 2.728475e-08  0.000e+00  0.000e+00  0.000e+00  0.000e+00  0.000e+00  0.000e+00  0.000e+00    1.0000 PASS
+   50 1.331736e-06 2.578902e-08  0.000e+00  0.000e+00  0.000e+00  2.946e-16  4.883e-17  0.000e+00  0.000e+00    0.9985 -
+  100 2.604511e-06 2.531601e-08  0.000e+00  0.000e+00  3.359e-16  5.893e-16  1.894e-15  3.051e-16  1.679e-16    0.9934 PASS
+G2c 128x32: PASS (bound D(n) <= 1e-13 n at n = 1, 10, 100); cpu rejected 0, device rejected 0
+exit 0 (nofma cold)
+nvidia-smi 23:43:18: 15 %, 2278 MiB
+G3 (SST) 128x32 (4096 cells) on NVIDIA GeForce RTX 4070 Ti SUPER, sm_89, 66 SMs, 16375 MiB, device memory 9.1 MiB
+    n    t cpu [s]   dt cpu [s]     dt rel      t rel      D rho   D rho uz   D rho ur        D E        D Y identical verdict
+    1 2.755474e-08 2.755474e-08  0.000e+00  0.000e+00  0.000e+00  0.000e+00  0.000e+00  0.000e+00  0.000e+00    1.0000 PASS  D rho k 0.000e+00, D rho omega 0.000e+00
+   10 2.738302e-07 2.715802e-08  0.000e+00  0.000e+00  0.000e+00  0.000e+00  0.000e+00  0.000e+00  0.000e+00    0.9993 PASS  D rho k 0.000e+00, D rho omega 1.179e-16
+   50 1.325881e-06 2.569137e-08  0.000e+00  0.000e+00  3.954e-17  2.224e-16  1.959e-16  4.128e-17  4.448e-17    0.9446 -  D rho k 2.862e-16, D rho omega 1.092e-16
+  100 2.594307e-06 2.523575e-08  0.000e+00  0.000e+00  2.955e-16  1.385e-15  1.405e-15  7.914e-16  6.648e-16    0.6121 PASS  D rho k 1.324e-15, D rho omega 1.057e-15
+G3 128x32: PASS (bound D(n) <= 1e-13 n at n = 1, 10, 100); cpu rejected 0, device rejected 0
+exit 0 (nofma sst)
+nvidia-smi 23:43:22: 13 %, 2278 MiB
+G4 (wall functions) 128x32 (4096 cells) on NVIDIA GeForce RTX 4070 Ti SUPER, sm_89, 66 SMs, 16375 MiB, device memory 9.1 MiB
+    n    t cpu [s]   dt cpu [s]     dt rel      t rel      D rho   D rho uz   D rho ur        D E        D Y identical verdict
+    1 2.755474e-08 2.755474e-08  0.000e+00  0.000e+00  0.000e+00  0.000e+00  0.000e+00  1.654e-17  0.000e+00    0.9766 PASS  D rho k 6.597e-15, D rho omega 6.512e-17
+   10 2.701047e-07 2.692215e-08  0.000e+00  0.000e+00  3.297e-16  3.616e-16  5.243e-16  2.644e-16  4.945e-16    0.9565 PASS  D rho k 3.218e-15, D rho omega 3.134e-16
+   50 1.322160e-06 2.570142e-08  3.862e-16  1.602e-16  9.489e-16  3.381e-15  3.329e-15  1.582e-15  2.214e-15    0.0032 -  D rho k 4.594e-15, D rho omega 2.230e-15
+  100 2.591350e-06 2.525387e-08  3.931e-16  0.000e+00  1.477e-15  4.068e-15  5.213e-15  2.361e-15  3.397e-15    0.0000 PASS  D rho k 5.717e-15, D rho omega 4.822e-15
+G4 128x32: PASS (bound D(n) <= 1e-13 n at n = 1, 10, 100); cpu rejected 0, device rejected 0
+exit 0 (nofma wallfn)
+nvidia-smi 23:43:26: 12 %, 2278 MiB
+G5 table /home/greff/crucible_wf/table_a.bin: Table A built 2026-10-05 22:18 CDT by crucible_build_equilibrium_table from h2o2.yaml, Cantera 3.2.0; f 131 nodes (20 lean, 64 rich uniform, node at f_st 0.111907, 46 clustered at it and the ends from spacing 0.0001), T 129 over [300, 3500] K, ln rho_r 97 over [1e-08, 30] kg/m3; 2 inert species; 1639203 nodes in 11 s on 4 threads; node element error 1.93e-10 from Cantera, 3.46e-16 after the projection, |sum Y - 1| 4.44e-16, failures 0
+G5 (Table A) 128x32 (4096 cells) on NVIDIA GeForce RTX 4070 Ti SUPER, sm_89, 66 SMs, 16375 MiB, device memory 142.0 MiB
+    n    t cpu [s]      t rel      D rho   D rho uz   D rho ur        D E        D Y      D all identical  dev table  dev clamp    dev out verdict
+    1 2.776801e-08  0.000e+00  1.654e-16  1.810e-16  1.952e-16  1.323e-16  3.307e-16  3.307e-16    0.7439       4096          0          0 PASS
+   10 2.768648e-07  0.000e+00  6.602e-16  1.086e-15  1.568e-15  7.937e-16  8.252e-16  1.568e-15    0.0098       4096          0          0 PASS
+   50 1.339577e-06  3.162e-16  1.468e-15  4.557e-15  5.754e-15  1.851e-15  1.468e-15  5.754e-15    0.0015       4096          0          0 -
+  100 2.620061e-06  3.233e-16  2.284e-15  5.838e-15  6.978e-15  3.437e-15  2.611e-15  6.978e-15    0.0000       4096          0          0 PASS
+G5 128x32: PASS (bound D(n) <= 1e-13 n at n = 1, 10, 100); cells outside the table: device 0, cpu fallbacks 0
+exit 0 (nofma table)
+nvidia-smi 23:43:28: 13 %, 2278 MiB
+G1 128x32 (4096 cells) on NVIDIA GeForce RTX 4070 Ti SUPER, sm_89, 66 SMs, 16375 MiB, device memory 4.4 MiB
+    n    t cpu [s]   dt cpu [s]     dt rel      t rel      D rho   D rho uz   D rho ur        D E        D Y identical verdict
+    1 2.776801e-08 2.776801e-08  2.383e-16  2.383e-16  1.654e-16  1.810e-16  2.603e-16  2.646e-16  1.654e-16    0.2520 PASS
+   10 2.756682e-07 2.732932e-08  1.211e-16  0.000e+00  6.593e-16  1.446e-15  1.959e-15  7.937e-16  9.889e-16    0.0083 PASS
+   50 1.333889e-06 2.582837e-08  0.000e+00  1.588e-16  1.502e-15  3.558e-15  4.825e-15  2.380e-15  3.479e-15    0.0000 -
+  100 2.608508e-06 2.535130e-08  1.305e-16  1.624e-16  2.068e-15  5.363e-15  7.432e-15  2.908e-15  5.021e-15    0.0000 PASS
+G1 128x32: PASS (bound D(n) <= 1e-13 n at n = 1, 10, 100); cpu rejected 0, device rejected 0
+exit 0 (fma )
+nvidia-smi 23:43:30: 12 %, 2278 MiB
+G2 (transport) 128x32 (4096 cells) on NVIDIA GeForce RTX 4070 Ti SUPER, sm_89, 66 SMs, 16375 MiB, device memory 7.7 MiB
+    n    t cpu [s]   dt cpu [s]     dt rel      t rel      D rho   D rho uz   D rho ur        D E        D Y identical verdict
+    1 2.772052e-08 2.772052e-08  3.581e-16  3.581e-16  1.654e-16  1.810e-16  2.603e-16  2.646e-16  1.654e-16    0.2424 PASS
+   10 2.752100e-07 2.728475e-08  2.425e-16  0.000e+00  4.944e-16  1.627e-15  1.829e-15  6.613e-16  9.889e-16    0.0093 PASS
+   50 1.331736e-06 2.578902e-08  5.132e-16  1.590e-16  1.265e-15  3.736e-15  4.437e-15  2.378e-15  3.162e-15    0.0000 -
+  100 2.604511e-06 2.531601e-08  3.921e-16  0.000e+00  1.772e-15  6.401e-15  7.042e-15  2.902e-15  3.839e-15    0.0000 PASS
+G2 128x32: PASS (bound D(n) <= 1e-13 n at n = 1, 10, 100); cpu rejected 0, device rejected 0
+exit 0 (fma viscous)
+nvidia-smi 23:43:33: 12 %, 2278 MiB
+G2c: transport floor 300.000 K, coldest cell 150.000 K
+G2c (cold) 128x32 (4096 cells) on NVIDIA GeForce RTX 4070 Ti SUPER, sm_89, 66 SMs, 16375 MiB, device memory 7.7 MiB
+    n    t cpu [s]   dt cpu [s]     dt rel      t rel      D rho   D rho uz   D rho ur        D E        D Y identical verdict
+    1 2.772052e-08 2.772052e-08  3.581e-16  3.581e-16  1.730e-16  1.473e-16  2.603e-16  1.569e-16  2.162e-17    0.2485 PASS
+   10 2.752100e-07 2.728475e-08  2.425e-16  0.000e+00  3.454e-16  6.629e-16  1.894e-15  4.700e-16  5.182e-16    0.0054 PASS
+   50 1.331736e-06 2.578902e-08  0.000e+00  0.000e+00  1.701e-15  2.946e-15  2.797e-14  2.161e-15  3.403e-15    0.0000 -
+  100 2.604511e-06 2.531601e-08  3.921e-16  1.626e-16  4.366e-15  5.303e-15  3.525e-14  5.493e-15  6.046e-15    0.0000 PASS
+G2c 128x32: PASS (bound D(n) <= 1e-13 n at n = 1, 10, 100); cpu rejected 0, device rejected 0
+exit 0 (fma cold)
+nvidia-smi 23:43:36: 12 %, 2278 MiB
+G3 (SST) 128x32 (4096 cells) on NVIDIA GeForce RTX 4070 Ti SUPER, sm_89, 66 SMs, 16375 MiB, device memory 9.1 MiB
+    n    t cpu [s]   dt cpu [s]     dt rel      t rel      D rho   D rho uz   D rho ur        D E        D Y identical verdict
+    1 2.755474e-08 2.755474e-08  0.000e+00  0.000e+00  1.654e-16  3.621e-16  2.604e-16  2.646e-16  1.654e-16    0.2061 PASS  D rho k 3.946e-16, D rho omega 5.025e-16
+   10 2.738302e-07 2.715802e-08  2.437e-16  1.933e-16  4.945e-16  1.266e-15  1.986e-15  6.613e-16  8.241e-16    0.0029 PASS  D rho k 1.154e-15, D rho omega 9.430e-16
+   50 1.325881e-06 2.569137e-08  2.576e-16  1.597e-16  1.898e-15  3.203e-15  5.468e-15  2.246e-15  2.847e-15    0.0000 -  D rho k 3.244e-15, D rho omega 1.529e-15
+  100 2.594307e-06 2.523575e-08  3.933e-16  1.632e-16  1.921e-15  5.625e-15  7.102e-15  4.221e-15  4.875e-15    0.0000 PASS  D rho k 1.155e-14, D rho omega 2.855e-15
+G3 128x32: PASS (bound D(n) <= 1e-13 n at n = 1, 10, 100); cpu rejected 0, device rejected 0
+exit 0 (fma sst)
+nvidia-smi 23:43:39: 12 %, 2278 MiB
+G4 (wall functions) 128x32 (4096 cells) on NVIDIA GeForce RTX 4070 Ti SUPER, sm_89, 66 SMs, 16375 MiB, device memory 9.1 MiB
+    n    t cpu [s]   dt cpu [s]     dt rel      t rel      D rho   D rho uz   D rho ur        D E        D Y identical verdict
+    1 2.755474e-08 2.755474e-08  0.000e+00  0.000e+00  1.654e-16  3.621e-16  2.604e-16  2.646e-16  1.654e-16    0.2002 PASS  D rho k 5.497e-15, D rho omega 5.210e-16
+   10 2.701047e-07 2.692215e-08  1.229e-16  0.000e+00  4.945e-16  9.041e-16  1.565e-15  7.933e-16  1.154e-15    0.0027 PASS  D rho k 5.457e-15, D rho omega 1.097e-15
+   50 1.322160e-06 2.570142e-08  0.000e+00  0.000e+00  1.265e-15  3.381e-15  4.198e-15  2.372e-15  3.796e-15    0.0002 -  D rho k 4.594e-15, D rho omega 4.066e-15
+  100 2.591350e-06 2.525387e-08  2.620e-16  1.634e-16  2.216e-15  4.674e-15  6.557e-15  3.673e-15  4.136e-15    0.0000 PASS  D rho k 6.126e-15, D rho omega 4.725e-15
+G4 128x32: PASS (bound D(n) <= 1e-13 n at n = 1, 10, 100); cpu rejected 0, device rejected 0
+exit 0 (fma wallfn)
+nvidia-smi 23:43:42: 12 %, 2278 MiB
+G5 table /home/greff/crucible_wf/table_a.bin: Table A built 2026-10-05 22:18 CDT by crucible_build_equilibrium_table from h2o2.yaml, Cantera 3.2.0; f 131 nodes (20 lean, 64 rich uniform, node at f_st 0.111907, 46 clustered at it and the ends from spacing 0.0001), T 129 over [300, 3500] K, ln rho_r 97 over [1e-08, 30] kg/m3; 2 inert species; 1639203 nodes in 11 s on 4 threads; node element error 1.93e-10 from Cantera, 3.46e-16 after the projection, |sum Y - 1| 4.44e-16, failures 0
+G5 (Table A) 128x32 (4096 cells) on NVIDIA GeForce RTX 4070 Ti SUPER, sm_89, 66 SMs, 16375 MiB, device memory 142.0 MiB
+    n    t cpu [s]      t rel      D rho   D rho uz   D rho ur        D E        D Y      D all identical  dev table  dev clamp    dev out verdict
+    1 2.776801e-08  2.383e-16  1.654e-16  3.621e-16  1.952e-16  2.646e-16  4.961e-16  4.961e-16    0.0212       4096          0          0 PASS
+   10 2.768648e-07  0.000e+00  6.602e-16  1.448e-15  1.306e-15  7.937e-16  9.903e-16  1.448e-15    0.0000       4096          0          0 PASS
+   50 1.339577e-06  1.581e-16  1.794e-15  4.289e-15  4.708e-15  2.380e-15  1.794e-15  4.708e-15    0.0000       4096          0          0 -
+  100 2.620061e-06  1.616e-16  1.958e-15  5.228e-15  6.159e-15  3.437e-15  2.121e-15  6.159e-15    0.0000       4096          0          0 PASS
+G5 128x32: PASS (bound D(n) <= 1e-13 n at n = 1, 10, 100); cells outside the table: device 0, cpu fallbacks 0
+exit 0 (fma table)
+nvidia-smi 23:43:44: 12 %, 2278 MiB

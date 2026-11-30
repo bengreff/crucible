@@ -346,6 +346,25 @@ A device-to-host copy into pageable memory blocks the host until the stream has 
 
 **Not measured tonight.** What the four removed waits and six loops are worth in milliseconds: no timing runs tonight (shared machines). gpu/bench.sh's `c1 64 12 6e-3 deviceonly` line on a quiet machine re-measures the floor.
 
+## Check G8: the result (measured, 29 November, 23:40 to 23:44 CST, RAM-disk builds /dev/shm/n29_gpu2, the 5 October Table A)
+
+**The count: PASS.** C1 64x12 to 0.1 ms on the device alone, 985 steps, none rejected, on the FMA-off build:
+
+| per accepted step | before (8689b07) | after (7d0297d) | derived target |
+|---|---|---|---|
+| device-to-host copies | 12 | 4 | 4 |
+| of them into pageable memory | 8 | 0 | 0 |
+| host-to-device copies | 1 | 0 | 0 |
+| explicit synchronisations | 4 | 4 | 4 |
+| host waits (synchronisations plus pageable copies) | 12 | 4 | 4 |
+| host loops over face or cell data | 6 | 0 | 0 |
+
+Both match the derived numbers exactly (gpu_port/g8_before_2026-11-29.txt, gpu_port/g8_after_2026-11-29.txt). The 2 us samples' measurements add 153 pageable downloads over the run's 51 samples (3 per sample), unchanged, outside the step. The run's final period means print the same ten digits before and after (outlet -4.889748692e-16 kg/s, p_inj 1.148851907e+05 Pa, F_vac 6.721720671e+01 N).
+
+**The correctness bar (a): PASS.** gpu/checks.sh on the changed tree: G1 to G5 PASS on both builds, and every printed D(n) line is identical to the record: G1, G2, G2c, G3 and G4 to gpu_port/checks_2026-11-29.txt, G5 to gpu_port/g5_october_table_2026-11-29.txt (the record's own G5 ran on tonight's rebuilt table, so its lines differ, as expected). Output: gpu_port/checks_g8_2026-11-29.txt. The build has the same one warning as before (device_solver.cu line 249, an unreachable loop).
+
+**The correctness bar (b), G6b on the FMA-off build:** running at 23:47.
+
 ## The device step inside AMR: the plan (written 29 November, about 22:42 CST; nothing of it is built)
 
 `Amr` (core/amr.hpp, docs/evidence/AMR.md) holds levels 0..L as full-domain `Flow`s on (nz 2^l) x (nr 2^l) cells, ratio 2 in space and time, Berger and Colella's recursive subcycling with refluxing. In step B2, a level above the base runs its kernels over region lists, fills the children of its ghosts' parents from the level below before each stage, and keeps its other cells fixed. In step C, tags move the active cells with the flow. The device keeps that structure and Amr's arithmetic, so that each piece can be checked bit for bit against the CPU `Amr` with FMA off, as G1 to G5 were against `Flow`.
