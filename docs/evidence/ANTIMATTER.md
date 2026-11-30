@@ -289,3 +289,7 @@ The bands' entries (deviations of eta_n; the same draws in every run):
 - Decay costs 0.026 to 0.041 of eta_n, as in section 7 (0.040 at its central entry).
 
 These rows are registered and blind, like section 7's: nothing in them was chosen or changed after a value was seen, and the paper was not opened before they were committed.
+
+## 13. The comparison with the paper (after sections 7 and 12 were committed)
+
+In ANTIMATTER_COMPARISON.md. The paper's geometry (L_annih 75% from the strong end, the same linear field with no fringe, 3.8 m by 1.5 m, an open forward end) is section 7's z_a = 3L/4 back-open row: predicted 0.769 +- 0.002 against about 0.855 published, a miss of -0.086 outside every band registered there. Runs after the reading, labelled not blind, put the paper's moving source (a 10 MeV antiproton) at +0.031 of it; the rest is unexplained.
