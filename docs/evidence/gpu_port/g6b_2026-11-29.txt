@@ -1,0 +1,53 @@
+build exit 0
+start 23:23:32 pid 17534
+G6 C1 eqt 64x12 (768 cells) to 6.000 ms on NVIDIA GeForce RTX 4070 Ti SUPER, sm_89, 66 SMs, 16375 MiB, table Table A built 2026-10-05 22:18 CDT by crucible_build_equilibrium_table from h2o2.yaml, Cantera 3.2.0; f 131 nodes (20 lean, 64 rich uniform, node at f_st 0.111907, 46 clustered at it and the ends from spacing 0.0001), T 129 over [300, 3500] K, ln rho_r 97 over [1e-08, 30] kg/m3; 2 inert species; 1639203 nodes in 11 s on 4 threads; node element error 1.93e-10 from Cantera, 3.46e-16 after the projection, |sum Y - 1| 4.44e-16, failures 0
+t 0.500 ms  cpu: outlet 0.151564 kg/s p_inj 1.505122 MPa F_vac 775.296 N | device: 0.151564 1.505122 775.296 | worst rel 5.643e-03 2.104e-15 8.001e-14  balance 7.539e-13  outside 0  steps 8153  wall 39 s
+t 1.000 ms  cpu: outlet 0.324700 kg/s p_inj 2.769692 MPa F_vac 1419.294 N | device: 0.324700 2.769692 1419.294 | worst rel 5.643e-03 2.104e-15 1.780e-13  balance 2.088e-12  outside 0  steps 17008  wall 88 s
+t 1.500 ms  cpu: outlet 0.377898 kg/s p_inj 3.130874 MPa F_vac 1604.254 N | device: 0.377898 3.130874 1604.254 | worst rel 5.643e-03 2.104e-15 2.828e-13  balance 3.480e-12  outside 0  steps 25727  wall 129 s
+t 2.000 ms  cpu: outlet 0.393550 kg/s p_inj 3.235106 MPa F_vac 1657.858 N | device: 0.393550 3.235106 1657.858 | worst rel 5.643e-03 2.104e-15 5.361e-13  balance 3.944e-12  outside 0  steps 34227  wall 166 s
+t 2.500 ms  cpu: outlet 0.398120 kg/s p_inj 3.265390 MPa F_vac 1673.433 N | device: 0.398120 3.265390 1673.433 | worst rel 5.643e-03 2.104e-15 5.361e-13  balance 5.335e-12  outside 0  steps 42727  wall 202 s
+t 3.000 ms  cpu: outlet 0.399452 kg/s p_inj 3.274208 MPa F_vac 1677.967 N | device: 0.399452 3.274208 1677.967 | worst rel 5.643e-03 2.104e-15 5.361e-13  balance 5.335e-12  outside 0  steps 51227  wall 237 s
+t 3.500 ms  cpu: outlet 0.399840 kg/s p_inj 3.276778 MPa F_vac 1679.287 N | device: 0.399840 3.276778 1679.287 | worst rel 5.643e-03 2.104e-15 5.361e-13  balance 5.335e-12  outside 0  steps 59727  wall 272 s
+t 4.000 ms  cpu: outlet 0.399953 kg/s p_inj 3.277527 MPa F_vac 1679.672 N | device: 0.399953 3.277527 1679.672 | worst rel 5.643e-03 2.104e-15 5.361e-13  balance 5.335e-12  outside 0  steps 68227  wall 308 s
+t 4.500 ms  cpu: outlet 0.399986 kg/s p_inj 3.277746 MPa F_vac 1679.784 N | device: 0.399986 3.277746 1679.784 | worst rel 5.643e-03 2.415e-15 1.057e-12  balance 5.335e-12  outside 0  steps 76727  wall 345 s
+t 5.000 ms  cpu: outlet 0.399996 kg/s p_inj 3.277809 MPa F_vac 1679.817 N | device: 0.399996 3.277809 1679.817 | worst rel 5.643e-03 2.415e-15 1.057e-12  balance 5.335e-12  outside 0  steps 85227  wall 381 s
+t 5.500 ms  cpu: outlet 0.399999 kg/s p_inj 3.277828 MPa F_vac 1679.827 N | device: 0.399999 3.277828 1679.827 | worst rel 5.643e-03 2.415e-15 1.057e-12  balance 5.335e-12  outside 0  steps 93727  wall 418 s
+t 6.000 ms  cpu: outlet 0.400000 kg/s p_inj 3.277833 MPa F_vac 1679.829 N | device: 0.400000 3.277833 1679.829 | worst rel 5.643e-03 2.415e-15 1.057e-12  balance 5.335e-12  outside 0  steps 102227  wall 454 s
+settled drift over the last 1 ms (outlet, p_inj, F_vac): cpu 9.046e-06 7.308e-06 7.328e-06, device 9.046e-06 7.308e-06 7.328e-06
+final period means: cpu outlet 3.999996641e-01 kg/s p_inj 3.277833323e+06 Pa F_vac 1.679829423e+03 N; device 3.999996641e-01 3.277833323e+06 1.679829423e+03
+worst relative difference over 3000 samples: outlet 5.643e-03 (at 0.0980 ms), p_inj 2.415e-15 (at 4.2720 ms), F_vac 1.057e-12 (at 4.2100 ms); scaled by 0.4 kg/s, 1 MPa, 1 kN: 2.712e-13 7.916e-15 1.776e-12; balance errors 5.335e-12
+G6b (budgets over the throughput): mass 2.363e-15, energy 4.274e-14; history floored 2.759e-13 2.415e-15 1.057e-12: PASS
+G6 amended (floored at 1e-3 of the scales): outlet 2.759e-13, p_inj 2.415e-15, F_vac 1.057e-12: FAIL
+G6 64x12: FAIL (bound 1e-8 relative, balance 1e-12); cells outside the table: device 0, cpu fallbacks 0; steps cpu 102227, device 102227, rejected device 0
+ledger, cpu:
+ledger: mdot 3.999997e-01 kg/s  F_vac 1.679831e+03 N  c 4199.580 m/s  Isp 428.238 s  c_max 5168.875 m/s
+  available          5.343449e+06 W  100.00000 %
+  jet (eta)          3.527291e+06 W   66.01150 %
+  unmixed            2.779192e-06 W    0.00000 %
+  bound              3.767365e+03 W    0.07050 %
+  thermal            2.228795e+06 W   41.71080 %
+  transverse         1.103676e+05 W    2.06548 %
+  non-uniform        1.038602e+02 W    0.00194 %
+  wall heat         -0.000000e+00 W   -0.00000 %
+  storage            0.000000e+00 W    0.00000 %
+  pressure credit   -5.257727e+05 W   -9.83958 %
+  residual          -1.103327e+03 W   -0.02065 %
+
+ledger, device:
+ledger: mdot 3.999997e-01 kg/s  F_vac 1.679831e+03 N  c 4199.580 m/s  Isp 428.238 s  c_max 5168.875 m/s
+  available          5.343449e+06 W  100.00000 %
+  jet (eta)          3.527291e+06 W   66.01150 %
+  unmixed            2.777690e-06 W    0.00000 %
+  bound              3.767365e+03 W    0.07050 %
+  thermal            2.228795e+06 W   41.71080 %
+  transverse         1.103676e+05 W    2.06548 %
+  non-uniform        1.038602e+02 W    0.00194 %
+  wall heat         -0.000000e+00 W   -0.00000 %
+  storage            0.000000e+00 W    0.00000 %
+  pressure credit   -5.257727e+05 W   -9.83958 %
+  residual          -1.103327e+03 W   -0.02065 %
+
+G7: thrust 1.679830507e+03 N against 1.679830507e+03 (5.414e-16), exhaust speed 8.663e-16, Isp 4.282379618e+02 s against 4.282379618e+02 (7.964e-16), efficiency 1.177e-15, residual 1.743e-16: PASS
+exit 1 end 23:31:06
+
+[exited with code 0]

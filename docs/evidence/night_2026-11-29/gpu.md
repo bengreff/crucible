@@ -25,7 +25,7 @@ Goal: the first step of the GPU port of the gas step (gpu/), checks against the 
 
 ## Running on backhouse (PIDs)
 
-Nothing (G6 exited 23:17:27; the G5 rerun ran attached and exited 23:19).
+Nothing (G6 exited 23:17:27, the G5 rerun 23:19, G6b 23:31:06; all ran attached). G6b PASS (budgets 2.4e-15 and 4.3e-14 of the throughput).
 
 - (earlier) 23:10: G6 and G7, C1 64x12 to 6 ms, `crucible_gpu_bench_fma c1 64 12 6e-3`, attached to my ssh session (local background task bui48dz2l), timeout 1200 s; output teed to /dev/shm/n29_gpu/runs/g6.out. Stopping it means ending that ssh session (the remote dies with it, the keepalive being down).
 
