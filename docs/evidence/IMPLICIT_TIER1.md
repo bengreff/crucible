@@ -86,7 +86,7 @@ SPEED_PLAN.md section 5, item 6, and lever I's open items (7.4). Worker "implici
 
 ### Fourth amendment, 29 November, about 22:24 CST (after n40 stalled; before n40x and R2 run)
 
-- **n40 stalled** (on the RAM disk; measured from its log): it reached 8.5 ms at 242 s of wall, with 6,613 steps against b10's 2,469 there (corrected at 22:27 from 2,449, which was i10u's), 6,225 of them set by the turbulence's error (turbulence 3.9e-4 to 7.7e-4 against the bulk's 6.8e-6 to 9.4e-6 on the last lines), then printed nothing for the next 281 s, where 8.0 to 8.5 ms had taken 21 s. Stopped by PID at 22:22 (exit 143). So S1 on n40, K2 as registered (to 10 ms) and R2 on n40's settings cannot be judged.
+- **n40 stalled** (on the RAM disk; measured from its log): it reached 8.5 ms at 242 s of wall, with 6,613 steps against b10's 2,469 there (corrected at 22:26 from 2,449, which was i10u's), 6,225 of them set by the turbulence's error (turbulence 3.9e-4 to 7.7e-4 against the bulk's 6.8e-6 to 9.4e-6 on the last lines), then printed nothing for the next 281 s, where 8.0 to 8.5 ms had taken 21 s. Stopped by PID at 22:22 (exit 143). So S1 on n40, K2 as registered (to 10 ms) and R2 on n40's settings cannot be judged.
 - **R2 moves to n40x's settings** (the turbulence off): A is n40x, rerun with `CRUCIBLE_STATE_OUT`; B as written, K from n40x's first step over the spacing. The pass bar is unchanged.
 - **K2** is judged on the span both runs reach: if n40x passes 8.5 ms, n40's accepted steps to 8.5 ms against n40x's to 8.5 ms (the same bar, more steps); the stall is reported as a failure of item 2 as built, whatever K2 shows.
 - Whether the stall is item 2's or item 1's is decided by n40x (item 1 alone): if n40x also stops near 8.5 ms, item 1 is suspect.
@@ -166,6 +166,12 @@ Runs and logs: `/home/greff/crucible_n29_implicit/runs/` on backhouse; the judge
 ### R2, the restart in the passing regime: PASS
 
 - n40x (with `CRUCIBLE_STATE_OUT`) against r2b, the turbulence off (the fourth amendment): k = 329, so K = 380; r2b was killed at sample 380 and resumed at 2 threads from its checkpoint at 3.5309 ms (353 samples, 1,941 base steps: written at the end of a step that had passed samples 351 to 353), to 10 ms. The state files identical (1,757,416 bytes), the series identical (1,002 lines), the end lines identical, and the implicit line at 10 ms identical (2,108 steps, 6.09 inner iterations a step, 102 redone).
+
+### The merged build (this work rebased on main at 22:26, item 2 off by default; RAM disk, -j 4, no warnings)
+
+- Tier 1 md5 b177aa10. m40 (cap 40 μs, to 4 ms, no `CRUCIBLE_T1_TIME_TURBULENCE`) against n40x: identical as text on samples 1 to 397, with the same first step over the spacing (after sample 329); they part at sample 398, inside m40's last step, which its end at 4 ms cut to 29.1 μs where n40x took 40 μs (the counts at 4 ms are the same, 1,955 steps). So the default is the checked arithmetic, and the merge changes nothing before the end's landing (measured).
+- **A limit this shows** (derived): with passing steps, the run's end is an event, so the samples in the last step before it depend on `CRUCIBLE_T1_END`. A run extended across a restart (RESTART.md allows it) is then bit for bit the uninterrupted run to the new end only if the old end fell on a step end that run took anyway. With landed steps (a cap of at most 10 μs, every end on the sample grid) nothing changes.
+- K1(a) on the merged prototype: PASS (the same line).
 
 ### K1, the laminar case unchanged: PASS
 
