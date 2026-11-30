@@ -1,0 +1,129 @@
+#pragma once
+#include <array>
+#include <cstddef>
+#include <cstdint>
+#include <functional>
+#include <limits>
+#include <vector>
+#include "core/flow.hpp"
+#include "core/ledger.hpp"
+#include "core/medium.hpp"
+
+// The MHD step (docs/evidence/MHD.md): resistive MHD on the engine's mesh and medium, beside Flow. The gas state is
+// Flow's Conserved (rho, rho u_z, rho u_r, E) with rho u_theta and b_theta added per cell and the induced field's flux
+// function psi1 = r A1_theta at the mesh nodes (constrained transport). The applied (coil) field b0 is steady and
+// curl-free in the domain and is not evolved (Tanaka's split form); E holds the induced field's energy only.
+// Internally the field is b = B / sqrt(mu0); the interface speaks tesla.
+namespace crucible {
+namespace mhd {
+inline constexpr double kMu0=4e-7*3.14159265358979323846;  // N/A^2 (the pre-2019 exact value; 2019 SI differs by 5.5e-10)
+}
+// The applied field: flux(z, r) = r A_theta [T m^2] and field(z, r) = (B_z, B_r) [T], curl-free and divergence-free in
+// the domain. core/coil supplies these for current loops; tests use analytic fields.
+struct AppliedField {
+    std::function<double(double, double)> flux;
+    std::function<std::array<double, 2>(double, double)> field;
+    [[nodiscard]] bool present() const { return static_cast<bool>(field); }
+};
+// Scalar resistivity, a declared closure. Constant: magneticDiffusivity eta_m = eta / mu0 [m^2/s], a stated parameter.
+// Spitzer (a candidate): transverse Spitzer at full ionization, charge ionCharge, n_e = Z rho / ionMass, T_e = T.
+enum class Resistivity { Ideal, Constant, Spitzer };
+struct MhdDefinition {
+    // Mesh, gas (or species and composition), CFL and order. Case::ShockTube and UniformDuct have transmissive ends;
+    // any other case's mesh is used with transmissive ends too unless inflow is enabled.
+    Definition gas;
+    AppliedField applied;
+    Resistivity resistivity{Resistivity::Ideal};
+    double magneticDiffusivity{};
+    double ionCharge{1}, ionMass{1.67262192e-27};
+    // A fixed supersonic inflow state at z = 0 carrying no induced poloidal field (an unmagnetized source; the applied
+    // field threads it). The exit is transmissive (supersonic outflow).
+    struct Inflow { bool enabled{false}; double rho{}, uz{}, ur{}, ut{}, p{}, bTheta{}; } inflow;
+};
+// Coulomb logarithm and transverse Spitzer resistivity [ohm m] (NRL Plasma Formulary 2019, p. 34), n_e in m^-3, T_e in eV.
+double coulombLogarithm(double electronDensity, double electronTemperature, double charge);
+double spitzerResistivity(double electronDensity, double electronTemperature, double charge);
+
+// One face's HLLD flux (Miyoshi and Kusano 2005) in the face frame, b units: normal velocity un, tangential ut1 (in the
+// meridional plane) and ut2 (theta), normal field bn (the same on both sides), tangential bt1, bt2. The Thermal of each
+// side supplies e, the sound speed and the energy floor. Returns (mass, normal momentum, t1 momentum, t2 momentum,
+// total energy, t1 field, t2 field) fluxes; fallback is set when the HLL flux was used.
+struct FaceMhd { double rho{}, un{}, ut1{}, ut2{}, p{}, bt1{}, bt2{}; };
+std::array<double, 7> hlld(const FaceMhd& left, const Thermal& tl, const FaceMhd& right, const Thermal& tr, double bn,
+                           bool& fallback, bool forceHll=false);
+
+class Mhd {
+public:
+    // Per cell: rho, rho u_z, rho u_r, E (the gas Conserved), then rho u_theta and b_theta (b units).
+    using State=std::array<double, 6>;
+    explicit Mhd(MhdDefinition definition);
+    // Gas primitives per cell (rho, u_z, u_r, p), the swirl u_theta [m/s] and b_theta [T] per cell, and the induced
+    // field's flux function r A1_theta [T m^2] at (z, r) (empty: none). Resets the budgets.
+    void setInitialState(const std::vector<Primitive>& cells, const std::vector<double>& swirl,
+                         const std::vector<double>& toroidal, const std::function<double(double, double)>& inducedFlux);
+    double step(double maxDt=std::numeric_limits<double>::infinity());
+    void advanceTo(double time);
+    double stableDt();
+    // Recompute the cell primitives from the current state: cell(), field() and measurements() read them, and a step
+    // leaves its second stage's (as Flow's do, so the temperature guesses follow the gas step's sequence).
+    void refreshCells() { refresh(state_,psi_); }
+    // The thrust ledger and budgets in Measurements' definitions; bodyAxialForce is the coil's line, the integral of
+    // (J1 x b0)_z, and its reaction enters deviceThrust.
+    [[nodiscard]] Measurements measurements() const;
+    struct Field {
+        double magneticEnergy{};     // integral of b1^2 / 2 dV [J]
+        double interactionEnergy{};  // integral of b0 . b1 dV [J], the coil's
+        double jouleHeat{};          // integral over time of eta_m J^2 dV [J] (diagnostic; booked inside E)
+        double maxDivergence{};      // largest |sum of CT face fluxes| / (|B|max face area) over cells, this state
+        double maxInduced{}, maxApplied{}, maxSpeed{}, maxAlfven{}, minBeta{};
+        std::uint64_t fallbacks{};
+    };
+    [[nodiscard]] Field field() const;
+    // The shared ledger's inputs from the exit column (LEDGER.md): elements of the exit face rings (cell values),
+    // the available power as the inflow's total enthalpy flow less its dead-state part (no bound or unmixed part:
+    // one working gas, no ionization model yet), no wall heat.
+    [[nodiscard]] ledger::Inputs ledgerInputs(double storage) const;
+    [[nodiscard]] const Mesh& mesh() const { return mesh_; }
+    [[nodiscard]] const Medium& medium() const { return medium_; }
+    [[nodiscard]] const std::vector<State>& state() const { return state_; }
+    [[nodiscard]] const std::vector<double>& flux() const { return psi_; }  // psi1 at nodes, b units
+    [[nodiscard]] double time() const { return time_; }
+    [[nodiscard]] std::size_t node(int i, int j) const { return static_cast<std::size_t>(i)*(mesh_.nr+1)+j; }
+    [[nodiscard]] double nodeRadius(int i, int j) const { return mesh_.radius[i]*mesh_.fraction[j]; }
+    // Cell primitives (rho, u_z, u_r, p) and u_theta, b_theta, b1_z, b1_r (b units).
+    struct Cell { double rho{}, uz{}, ur{}, p{}, ut{}, bt{}, bz{}, br{}; };
+    [[nodiscard]] Cell cell(std::size_t q) const;
+    // The cell's induced poloidal field as the exact volume average of curl(psi / r theta) [b units].
+    [[nodiscard]] std::array<double, 2> cellField(const std::vector<double>& psi, int i, int j) const;
+    [[nodiscard]] double resistivityAt(const Cell& w, double temperature) const;  // eta_m [m^2/s]
+private:
+    struct Rates {
+        double mass{}, energy{}, inlet{}, outlet{}, inletMomentum{}, outletMomentum{}, wallAxial{}, bodyAxial{}, joule{};
+    };
+    MhdDefinition definition_;
+    Mesh mesh_;
+    Medium medium_;
+    std::vector<double> y_;
+    double gasR_{}, floor_{};
+    std::vector<State> state_, stage_, next_, rhs_;
+    std::vector<double> psi_, psiStage_, psiNext_, psiRhs_;
+    std::vector<Cell> cells_, axialLow_, axialHigh_, radialLow_, radialHigh_;
+    std::vector<double> temperature_, sound_, pressureSource_;
+    std::vector<std::array<double, 2>> b0Cell_, b0Axial_, b0Radial_, cross_;
+    std::vector<double> axialEmf_, radialEmf_;
+    std::vector<double> nodeK_, nodeM_, nodeJ_, nodeE_, etaCell_;
+    std::vector<double> axialArea_, radialArea_;
+    double time_{}, dt_{};
+    std::uint64_t steps_{}, rejected_{}, fallbacks_{};
+    double initialMass_{}, initialEnergy_{}, initialMomentum_{};
+    double massFlux_{}, energyFlux_{}, momentumSource_{}, momentumGross_{}, joule_{};
+    Rates last_{}, integrated_{};
+    bool firstOrder_{false};
+    void refresh(const std::vector<State>& s, const std::vector<double>& psi);
+    void reconstruct();
+    void resistive(const std::vector<double>& psi);
+    Rates rhs(const std::vector<State>& s, const std::vector<double>& psi, std::vector<State>& d, std::vector<double>& dpsi);
+    [[nodiscard]] bool admissible(const std::vector<State>& s, const std::vector<double>& psi) const;
+    [[nodiscard]] std::array<double, 2> applied(double z, double r) const;
+};
+} // namespace crucible

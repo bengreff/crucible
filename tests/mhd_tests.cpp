@@ -1,0 +1,295 @@
+// Checks of the MHD step, as pre-registered in docs/evidence/MHD.md, section 5. Run one at a time by name:
+// crucible_mhd_tests a0|a|b|c|d|e|f|g|s (no argument: the quick ones, a0 a f s).
+#include "core/flow.hpp"
+#include "core/medium.hpp"
+#include "core/mhd.hpp"
+
+#include <algorithm>
+#include <cmath>
+#include <cstdio>
+#include <cstring>
+#include <random>
+#include <string>
+#include <vector>
+
+using namespace crucible;
+
+namespace {
+int failures=0;
+const double kRoot=std::sqrt(mhd::kMu0);  // tesla per b unit
+void check(bool ok,const char* name,double value,double bar) {
+    std::printf("%s %-62s %.3e (bar %.1e)\n",ok?"PASS":"FAIL",name,value,bar);
+    std::fflush(stdout);
+    if(!ok) ++failures;
+}
+double sq(double x) { return x*x; }
+std::vector<Primitive> uniform(const Mhd& m,Primitive w) { return std::vector<Primitive>(m.mesh().cells.size(),w); }
+std::vector<double> zeros(const Mhd& m) { return std::vector<double>(m.mesh().cells.size(),0.0); }
+// The linear vacuum field: B_z = B0 - 2 c z, B_r = c r, psi = r^2 (B0 / 2 - c z) (curl-free, divergence-free).
+AppliedField linearField(double b0,double c) {
+    AppliedField f;
+    f.flux=[=](double z,double r){return r*r*(0.5*b0-c*z);};
+    f.field=[=](double z,double r){return std::array<double,2>{b0-2*c*z,c*r};};
+    return f;
+}
+
+// A0: HLLD at zero field against hllc.
+void a0() {
+    const Medium medium=Medium::perfectGas(Gas{1.4,287.05});
+    const double y[1]={1};
+    std::mt19937_64 rng(20261129);
+    std::uniform_real_distribution<double> unit(0.0,1.0);
+    auto state=[&](Primitive& w,Thermal& t) {
+        w.rho=0.1+9.9*unit(rng);w.p=0.1+9.9*unit(rng);
+        const double temp=w.p/(w.rho*medium.gasConstant(y));const auto pr=medium.properties(temp,y);
+        t={pr.e,std::sqrt((pr.cv+pr.r)/pr.cv*pr.r*temp),medium.energyFloor(y)};
+        w.uz=(2*unit(rng)-1)*3*t.a;w.ur=(2*unit(rng)-1)*3*t.a;
+    };
+    double worst=0;long fallbacks=0;
+    for(int n=0;n<10000;++n) {
+        Primitive l,r;Thermal tl,tr;state(l,tl);state(r,tr);
+        const auto g=hllc(l,tl,r,tr,1,0);
+        bool fb=false;
+        const auto h=hlld(FaceMhd{l.rho,l.uz,l.ur,0,l.p,0,0},tl,FaceMhd{r.rho,r.uz,r.ur,0,r.p,0,0},tr,0,fb);
+        if(fb) ++fallbacks;
+        const double ra=std::max(l.rho*tl.a,r.rho*tr.a),ra2=std::max(l.rho*sq(tl.a),r.rho*sq(tr.a)),ra3=std::max(l.rho*tl.a*sq(tl.a),r.rho*tr.a*sq(tr.a));
+        worst=std::max({worst,std::abs(h[0]-g[0])/ra,std::abs(h[1]-g[1])/ra2,std::abs(h[2]-g[2])/ra2,std::abs(h[4]-g[3])/ra3});
+    }
+    std::printf("A0: %ld of 10000 HLLD fluxes took the HLL fallback\n",fallbacks);
+    check(worst<=1e-12,"A0 HLLD against hllc at zero field, worst component",worst,1e-12);
+}
+
+// A: Sod by Flow and by the MHD step with no field.
+void a() {
+    Definition d;d.nz=100;d.nr=4;d.length=1;d.experiment=Case::ShockTube;
+    Flow flow(d);
+    MhdDefinition md;md.gas=d;Mhd mhd(md);
+    std::vector<Primitive> cells(mhd.mesh().cells.size());
+    for(int i=0;i<d.nz;++i) for(int j=0;j<d.nr;++j)
+        cells[mhd.mesh().index(i,j)]=i<d.nz/2?Primitive{1,0,0,1}:Primitive{0.125,0,0,0.1};
+    mhd.setInitialState(cells,zeros(mhd),zeros(mhd),{});
+    double worstDt=0;
+    for(int n=0;n<200;++n) {
+        const double df=flow.step(),dm=mhd.step();
+        worstDt=std::max(worstDt,std::abs(dm-df)/df);
+    }
+    double worst=0;std::size_t identical=0,total=0;
+    for(int k=0;k<4;++k) {
+        double scale=0;
+        for(const auto& u:flow.state()) scale=std::max(scale,std::abs(u[k]));
+        for(std::size_t q=0;q<flow.state().size();++q) {
+            const double a=flow.state()[q][k],b=mhd.state()[q][k];
+            worst=std::max(worst,std::abs(a-b)/scale);
+            identical+=a==b;++total;
+        }
+    }
+    std::printf("A: %zu of %zu conserved values bit for bit identical after 200 steps; t = %.9g (Flow) %.9g (Mhd)\n",
+                identical,total,flow.time(),mhd.time());
+    check(worst<=1e-12,"A zero field: largest relative state difference from Flow",worst,1e-12);
+    check(worstDt<=1e-12,"A zero field: largest relative step-size difference",worstDt,1e-12);
+}
+
+// F: a static applied field stays static.
+void f() {
+    Definition d;d.nz=80;d.nr=12;d.experiment=Case::Nozzle;
+    MhdDefinition md;md.gas=d;md.applied=linearField(1.0,0.5/(2*0.6));
+    Mhd m(md);
+    m.setInitialState(uniform(m,{1e5/(287.05*300),0,0,1e5}),zeros(m),zeros(m),{});
+    for(int n=0;n<1000;++n) m.step();
+    m.refreshCells();const auto fl=m.field();
+    std::printf("F: t = %.6e s after 1000 steps; v_A max %.6e m/s, |b0| max %.6e T\n",m.time(),fl.maxAlfven,fl.maxApplied);
+    check(fl.maxSpeed<=1e-10*fl.maxAlfven,"F static coil field: largest speed over v_A",fl.maxSpeed/fl.maxAlfven,1e-10);
+    check(fl.maxInduced<=1e-12*fl.maxApplied,"F static coil field: largest |b1| over largest |b0|",fl.maxInduced/fl.maxApplied,1e-12);
+}
+
+// C: div B at round-off over 2,000 steps with a moving field.
+void c() {
+    Definition d;d.nz=80;d.nr=12;d.experiment=Case::Nozzle;
+    MhdDefinition md;md.gas=d;Mhd m(md);
+    const double rho=1e5/(287.05*300);
+    auto induced=[](double z,double r){
+        return 0.05*r*r/2+2e-6*r*r/sq(0.01)*std::exp(-(sq(z-0.1)+sq(r-0.008))/sq(0.006));
+    };
+    m.setInitialState(uniform(m,{rho,100,0,1e5}),zeros(m),zeros(m),induced);
+    m.refreshCells();const double first=m.field().maxDivergence;double worst=first;
+    for(int n=0;n<2000;++n) { m.step();m.refreshCells();worst=std::max(worst,m.field().maxDivergence); }
+    const auto fl=m.field();
+    std::printf("C: first state's largest divergence %.3e; t = %.6e s, |b1| max %.4e T, HLL fallbacks %llu\n",first,m.time(),fl.maxInduced,static_cast<unsigned long long>(fl.fallbacks));
+    check(worst<=1e-13,"C CT divergence, largest over cells and steps",worst,1e-13);
+}
+
+// E: budgets with the Lorentz force and Joule heating booked.
+void e() {
+    Definition d;d.nz=80;d.nr=12;d.experiment=Case::Nozzle;d.inletRadius=d.throatRadius;d.backPressure=1;
+    MhdDefinition md;md.gas=d;md.applied=linearField(0.5,0.25/(2*0.6));
+    md.resistivity=Resistivity::Constant;md.magneticDiffusivity=1.0;
+    const double p=1e5,t=300,rho=p/(287.05*t),a=std::sqrt(1.4*287.05*t);
+    md.inflow={true,rho,2*a,0,0,p,0};
+    Mhd m(md);
+    m.setInitialState(uniform(m,{rho,2*a,0,p}),zeros(m),zeros(m),{});
+    for(int n=0;n<500;++n) m.step();
+    m.refreshCells();const auto s=m.measurements();const auto fl=m.field();
+    std::printf("E: t = %.6e s; inlet %.6e N, wall %.6e N, coil (body) %.6e N, device thrust %.6e N, exit plane %.6e N\n",
+                s.time,s.inletMomentumFlux,s.wallAxialForce,s.bodyAxialForce,s.deviceThrust,s.exitPlaneThrust);
+    std::printf("E: Joule %.6e J, |b1| max %.4e T, fallbacks %llu, rejected %llu\n",fl.jouleHeat,fl.maxInduced,
+                static_cast<unsigned long long>(fl.fallbacks),static_cast<unsigned long long>(s.rejectedSteps));
+    check(std::abs(s.massBalanceError)<=1e-12,"E mass balance error",std::abs(s.massBalanceError),1e-12);
+    check(std::abs(s.energyBalanceError)<=1e-12,"E energy balance error",std::abs(s.energyBalanceError),1e-12);
+    check(std::abs(s.momentumBalanceError)<=1e-12,"E axial momentum balance error",std::abs(s.momentumBalanceError),1e-12);
+}
+
+// The slab limit of the duct mesh: a duct of radius 1e6 m, two rows.
+Definition slab(int nz,double gamma) {
+    // The medium as one constant-cp species (Medium::perfectGas's construction), since Definition's own gas must
+    // have gamma below 2 and Brio-Wu's is 2.
+    Definition d;d.nz=nz;d.nr=2;d.length=1;d.experiment=Case::ShockTube;d.inletRadius=1e6;
+    Species species{"gas",Medium::universalGasConstant/1.0,1000,{},{}};
+    species.low[0]=species.high[0]=gamma/(gamma-1);
+    d.species={species};d.composition={1.0};
+    d.totalTemperature=1;d.cfl=0.4;
+    return d;
+}
+// Brio-Wu at time 0.1; rho, u_z, p, b_theta of row 1 per column.
+std::vector<std::array<double,4>> brioWu(int nz) {
+    MhdDefinition md;md.gas=slab(nz,2.0);Mhd m(md);
+    std::vector<Primitive> cells(m.mesh().cells.size());std::vector<double> bt(cells.size());
+    for(int i=0;i<nz;++i) for(int j=0;j<2;++j) {
+        const bool left=(i+0.5)/nz<0.5;const auto q=m.mesh().index(i,j);
+        cells[q]=left?Primitive{1,0,0,1}:Primitive{0.125,0,0,0.1};bt[q]=(left?1:-1)*kRoot;
+    }
+    m.setInitialState(cells,zeros(m),bt,[](double,double r){return 0.75*kRoot*r*r/2;});
+    m.advanceTo(0.1);m.refreshCells();
+    const auto s=m.measurements();const auto fl=m.field();
+    std::printf("B nz %d: steps %llu, mass %.2e, energy %.2e, fallbacks %llu\n",nz,static_cast<unsigned long long>(s.steps),
+                s.massBalanceError,s.energyBalanceError,static_cast<unsigned long long>(fl.fallbacks));
+    if(nz==800) {
+        check(std::abs(s.massBalanceError)<=1e-12,"B mass balance error at nz 800",std::abs(s.massBalanceError),1e-12);
+        check(std::abs(s.energyBalanceError)<=1e-12,"B energy balance error at nz 800",std::abs(s.energyBalanceError),1e-12);
+    }
+    std::vector<std::array<double,4>> out(nz);
+    for(int i=0;i<nz;++i) { const auto w=m.cell(m.mesh().index(i,1));out[i]={w.rho,w.uz,w.p,w.bt}; }
+    return out;
+}
+void b() {
+    const auto ref=brioWu(3200);
+    std::vector<double> errors;
+    std::vector<std::array<double,4>> at800;
+    for(int nz:{200,400,800}) {
+        const auto s=brioWu(nz);const int ratio=3200/nz;double l1=0;
+        for(int i=0;i<nz;++i) { double mean=0;for(int k=0;k<ratio;++k) mean+=ref[i*ratio+k][0];mean/=ratio;l1+=std::abs(s[i][0]-mean)/nz; }
+        errors.push_back(l1);std::printf("B nz %d: L1 rho %.4e\n",nz,l1);
+        if(nz==800) at800=s;
+    }
+    for(int n=0;n<2;++n) {
+        const double order=std::log2(errors[n]/errors[n+1]);
+        check(order>=0.6,n==0?"B L1 rho order, 200 to 400":"B L1 rho order, 400 to 800",order,0.6);
+    }
+    // Diagnostic (not judged): rho near the contact, reference and nz 800.
+    for(double z=0.50;z<0.6101;z+=0.01) std::printf("B rho at z %.2f: ref %.5f, nz 800 %.5f\n",z,ref[static_cast<int>(z*3200)][0],at800[static_cast<int>(z*800)][0]);
+    for(double z:{0.55,0.30}) {
+        const int ic=static_cast<int>(z*800),ir=static_cast<int>(z*3200);
+        const char* names[4]={"rho","u_z","p","b_theta"};
+        for(int k=0;k<4;++k) {
+            const double r=ref[ir][k],c=at800[ic][k];
+            // b_theta is in b units, which are Brio-Wu's code units here (B = b sqrt(mu0)).
+            const double scale=(k==1 || k==3)&&std::abs(r)<0.1?1.0:std::abs(r);
+            const double value=(c-r)/scale;
+            char label[96];std::snprintf(label,sizeof label,"B plateau %s at z %.2f (nz 800 against 3200; ref %.5g)",names[k],z,r);
+            check(std::abs(value)<=0.01,label,std::abs(value),0.01);
+        }
+    }
+}
+
+// D: the Alfven pulse. Returns b_theta of row 1 and the pulse's centroid at t = 0.4.
+struct Pulse { std::vector<double> bt; double centroid0{},centroid{},l1{}; };
+Pulse alfven(int nz,bool applied) {
+    MhdDefinition md;md.gas=slab(nz,5.0/3);
+    if(applied) { md.applied.flux=[](double,double r){return kRoot*r*r/2;};md.applied.field=[](double,double){return std::array<double,2>{kRoot,0};}; }
+    Mhd m(md);
+    const double eps=1e-3;
+    auto pulse=[&](double z){return eps*std::exp(-sq((z-0.3)/0.05));};
+    std::vector<double> bt(m.mesh().cells.size()),ut(bt.size());
+    for(int i=0;i<nz;++i) for(int j=0;j<2;++j) { const auto q=m.mesh().index(i,j);const double z=m.mesh().cells[q].z;bt[q]=pulse(z)*kRoot;ut[q]=-pulse(z); }
+    std::function<double(double,double)> induced;
+    if(!applied) induced=[](double,double r){return kRoot*r*r/2;};
+    m.setInitialState(uniform(m,{1,0,0,1}),ut,bt,induced);
+    Pulse out;
+    auto centroid=[&]{double s=0,w=0;for(int i=0;i<nz;++i){const auto c=m.cell(m.mesh().index(i,1));s+=m.mesh().cells[m.mesh().index(i,1)].z*c.bt;w+=c.bt;}return s/w;};
+    // The cell values are refreshed by the first step's stableDt; the initial centroid is taken from the exact pulse.
+    double s=0,w=0;for(int i=0;i<nz;++i){const double z=(i+0.5)/nz;s+=z*pulse(z);w+=pulse(z);} out.centroid0=s/w;
+    m.advanceTo(0.4);m.refreshCells();
+    out.centroid=centroid();
+    for(int i=0;i<nz;++i) { const auto c=m.cell(m.mesh().index(i,1));out.bt.push_back(c.bt);
+        const double z=(i+0.5)/nz;out.l1+=std::abs(c.bt-pulse(z-0.4))/nz/eps; }
+    return out;
+}
+void dcheck() {
+    std::vector<double> errors;Pulse fine;
+    for(int nz:{100,200,400}) {
+        auto p=alfven(nz,false);errors.push_back(p.l1);
+        std::printf("D nz %d: centroid %.6f -> %.6f, L1 %.4e of eps\n",nz,p.centroid0,p.centroid,p.l1);
+        if(nz==400) fine=p;
+    }
+    const double speed=(fine.centroid-fine.centroid0)/0.4;
+    check(std::abs(speed-1)<=0.005,"D centroid speed over v_A - 1 at nz 400",std::abs(speed-1),0.005);
+    const double order=std::log2(errors[1]/errors[2]);
+    check(order>=1.6,"D L1 b_theta order, 200 to 400",order,1.6);
+    const auto a=alfven(200,false),b=alfven(200,true);
+    double worst=0;for(std::size_t i=0;i<a.bt.size();++i) worst=std::max(worst,std::abs(a.bt[i]-b.bt[i])/1e-3);
+    check(worst<=1e-10,"D guide field as b0 against b1, largest b_theta difference / eps",worst,1e-10);
+}
+
+// G: resistive decay of the Bessel mode.
+struct Decay { double rateError,energy,joule; };
+Decay bessel(int nr) {
+    Definition d;d.nz=4;d.nr=nr;d.length=0.25;d.inletRadius=1;d.experiment=Case::UniformDuct;
+    MhdDefinition md;md.gas=d;md.resistivity=Resistivity::Constant;md.magneticDiffusivity=0.01;
+    Mhd m(md);
+    const double alpha=3.8317059702075125,bb=0.01;
+    m.setInitialState(uniform(m,{1e4,0,0,1}),zeros(m),zeros(m),[&](double,double r){return kRoot*bb*r*std::cyl_bessel_j(1.0,alpha*r)/alpha;});
+    auto norm=[&]{double s=0;for(double x:m.flux()) s+=x*x;return std::sqrt(s);};
+    const double n0=norm();m.refreshCells();const double w0=m.field().magneticEnergy;
+    const double tEnd=1/(0.01*alpha*alpha);
+    m.advanceTo(tEnd);m.refreshCells();
+    const double rate=-std::log(norm()/n0)/tEnd,exact=0.01*alpha*alpha;
+    const auto s=m.measurements();const auto fl=m.field();
+    const double lost=w0-fl.magneticEnergy;
+    std::printf("G nr %d: steps %llu, rate %.8e exact %.8e, energy %.2e, Joule %.6e, magnetic loss %.6e\n",nr,
+                static_cast<unsigned long long>(s.steps),rate,exact,s.energyBalanceError,fl.jouleHeat,lost);
+    return {rate/exact-1,s.energyBalanceError,fl.jouleHeat/lost-1};
+}
+void g() {
+    std::vector<Decay> r;for(int nr:{16,32,64}) r.push_back(bessel(nr));
+    for(int n=0;n<2;++n) {
+        const double order=std::log2(std::abs(r[n].rateError/r[n+1].rateError));
+        check(order>=1.8,n==0?"G decay-rate error order, 16 to 32":"G decay-rate error order, 32 to 64",order,1.8);
+    }
+    check(std::abs(r[2].rateError)<1e-3,"G decay-rate relative error at nr 64",std::abs(r[2].rateError),1e-3);
+    double worst=0;for(const auto& x:r) worst=std::max(worst,std::abs(x.energy));
+    check(worst<=1e-12,"G energy balance error, worst of three",worst,1e-12);
+    check(std::abs(r[2].joule)<=1e-2,"G Joule integral over magnetic loss - 1 at nr 64",std::abs(r[2].joule),1e-2);
+}
+
+// S: Spitzer against the Formulary's hand values.
+void s() {
+    const double hi=spitzerResistivity(1e20,100,1),lo=spitzerResistivity(1e20,1,1);
+    std::printf("S: lnL %.4f and %.4f; eta %.5e and %.5e ohm m\n",coulombLogarithm(1e20,100,1),coulombLogarithm(1e20,1,1),hi,lo);
+    check(std::abs(hi/1.287e-6-1)<=1e-3,"S Spitzer at 100 eV against 1.287e-6 ohm m",std::abs(hi/1.287e-6-1),1e-3);
+    check(std::abs(lo/7.09e-4-1)<=1e-3,"S Spitzer at 1 eV against 7.09e-4 ohm m",std::abs(lo/7.09e-4-1),1e-3);
+}
+} // namespace
+
+int main(int argc,char** argv) {
+    std::vector<std::string> run;
+    for(int n=1;n<argc;++n) run.emplace_back(argv[n]);
+    if(run.empty()) run={"a0","a","f","s"};
+    for(const auto& name:run) {
+        try {
+            if(name=="a0") a0(); else if(name=="a") a(); else if(name=="b") b(); else if(name=="c") c();
+            else if(name=="d") dcheck(); else if(name=="e") e(); else if(name=="f") f(); else if(name=="g") g();
+            else if(name=="s") s(); else { std::printf("unknown check %s\n",name.c_str());++failures; }
+        } catch(const std::exception& x) { std::printf("FAIL %s threw: %s\n",name.c_str(),x.what());++failures; }
+    }
+    std::printf("%d failed\n",failures);
+    return failures?1:0;
+}
