@@ -220,3 +220,10 @@ Judged on tier 1 at n40x's settings, each candidate alone, against n40x. The wor
 ### Not built tonight
 
 - **I3, Anderson acceleration (designed):** depth 4 over the transported fields (bulk, species, rho k, rho omega, every cell), after each damped update: the candidate is the least-squares mix of the last five iterates' updates (the standard type-II form), taken in a cell only where the cell is admissible, the plain update elsewhere; restarted on a rejected attempt. Its check would be check I's.
+
+### Part 2's notes after the code was written (22:45 CST; wording and one added check, before anything is built)
+
+- **Wording:** the red-black smoother as written is a two-colour Gauss-Seidel (`sweeps` passes of red then black), not the symmetric form named in *S* above: a symmetric red, black, black, red repeats the black pass on unchanged inputs (derived), so it buys nothing. The checks are unchanged.
+- **Check R3 (added; the checkpoint is now version 3):** R2's kill and resume with I2 on (`CRUCIBLE_T1_PREDICTOR=2`, n40x's settings otherwise; K from that run's first step over the spacing as R2's). PASS as R2: the state files, the series and the end lines identical. Without the increment before the last in the checkpoint, the resumed first iterate would differ.
+- **Tonight's references are partly gone:** n40x's series was on the RAM disk, which the disk repair wipes. So check I0 reruns n40x on the second build (f2780444, on the old disk, deterministic) beside the part-2 build, and every part-2 check compares against that rerun. b10 and b40 are on the old disk.
+- **The runs are prepared, not launched:** `implicit_tier1/part2.sh` (build at -j 4, then one run at a time: I0, P, K2', I1, I2, R3, S-P, S-T), about 25 minutes at tonight's pace (guessed from n40x's 90 s to 10 ms on the quiet RAM disk and n40's 4 min to 8.5 ms).
