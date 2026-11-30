@@ -89,3 +89,69 @@ The band follows LEDGER.md section 5: discretization (Omega dt halved; the parti
 | C4 dipole limit at 100 a | 1.0e-4 | 1e-3 |
 | C4 error ratio, 100 a over 200 a | 3.9999 | 3.5 to 4.5 |
 | C5 two loops' forces, equal and opposite (4.187e5 N, repelling) | 1.4e-16 | 1e-12 |
+
+**P1 to P7: 12 of 14 pass; P4 and P7a FAIL as registered; P4b, registered after P4's failure, PASSES** (backhouse, gcc 13 Release, 0 warnings, one thread, about 22:29 and 22:33 CST; all measured unless labelled; output in antimatter/particle_checks_2026-11-29.txt).
+
+| Check | Measured | Bar | |
+|---|---|---|---|
+| P1 positions on the analytic gyro-circle (r_g 0.3215 m, orbit through the axis every period) | 9.3e-15 | 1e-10 | PASS |
+| P1 phase per step against 2 atan(Omega dt / 2) | 8.4e-14 | 1e-10 | PASS |
+| P1 period error (predicted 8.333e-6) | 8.333e-6 | 1e-4, and within 1% of the prediction (6.7e-6 off) | PASS |
+| P2 largest change of gamma - 1 over 1e6 steps (trapped: z within +-0.122 m) | 4.1e-14 | 1e-10 | PASS |
+| P3 turning point 16.666771 m against 16.666667 m | 6.3e-6 | 1e-2 | PASS |
+| P3 magnetic moment's largest excursion | 3.1e-6 | 1e-2 | PASS |
+| P3 p_z back at z = 0, against minus its start | 9.1e-4 | 1e-2 | PASS |
+| P4 error ratios (three-loop field) | 0.874, 0.854 | 3.5 to 4.5 | FAIL |
+| P4b error ratios (the bottle; errors 4.49e-2, 1.14e-2, 2.84e-3 m) | 3.956, 4.005 (derived from the errors) | 3.5 to 4.5 | PASS |
+| P5a all faces open: net axial momentum, of sum abs(p) | 0 | 1e-14 | PASS |
+| P5b back face absorbing: eta_n 0.250046 against 1/4 | 4.6e-5 (0.07 sigma) | 2.6e-3 (4 sigma) | PASS |
+| P5c device-side thrust against the ledger's F | 8.4e-16 | 1e-12 | PASS |
+| P6 survival at 0.5, 1, 2 gamma tau, dilation on and off (six) | all within 1.6 sigma | 4 sigma | PASS |
+| P6 decays conserve momentum, energy; the muon's invariant mass | 2.4e-16, 4.0e-16, 1.8e-14 | 1e-12 | PASS |
+| P7a ledger mdot, M, kinetic power against the tallies | 0, 0, 2.5e-13 | 1e-13 | FAIL |
+| P7b decay off: residual, of P_av | 2.5e-13 | 1e-10 | PASS |
+| P7c device-side thrust against the ledger's F | 6.2e-16 | 1e-10 | PASS |
+| P7d decay on: residual (neutrinos 9.3% of P_av in the radiated line) | 2.4e-13 | 1e-10 | PASS |
+
+The two failures:
+- **P4.** The position errors are about 100 m and do not fall with the step. The pion (r_g about 1.6 m in 0.35 T at birth, derived) leaves the three loops' region, and over the 20 periods (9.5e-7 s) it travels about 230 m (derived), so the endpoint is set by its exit direction; that direction depends on the steps taken near the wires, where the field and Omega dt grow without bound. This is the check's design, not the pusher's order: P4b, the same comparison on an orbit that stays in a bounded field, gives ratios 3.956 and 4.005. P4 stays FAIL as registered.
+- **P7a.** The 2.5e-13 is in the kinetic power alone (mdot and M agree exactly). The tallies add 10,000 identical terms (monoenergetic pions, |u| kept by the rotation; the born and escaped tallies agree to 0), while the ledger adds per-element terms through its split formula. Naive summation of 10,000 equal terms rounds systematically, up to (N - 1) eps = 1.1e-12 (derived), so a round-off bar of 1e-13 was too tight for this sum; not demonstrated by a compensated sum yet. P7b, which closes the same energy against the born energy to 2.5e-13, shows no energy is lost or made.
+
+**L6: (b), (c), (d) and (e) PASS; (a) FAILS as registered** (LEDGER.md section 7).
+
+**An unregistered consistency (derived, not a pre-registered check).** In the table below, the fraction leaving by the open back is the adiabatic loss cone of the mirror between the birth point and the peak: (1 - sqrt(1 - B(z_a) / B0)) / 2 = 0.5, 0.25, 0.1464 and 0.0670 for z_a = 0, L/4, L/2, 3L/4 (derived); measured 0.5004, 0.2508, 0.1485, 0.0697 (within 2.2 standard errors of a paired draw).
+
+## 7. The blind prediction (beamed-core case)
+
+Run 29 November 2026, 22:31 to 22:33 CST, on backhouse (one thread, 40,000 pi+ per entry, the same random draws in every entry; all measured); source as committed in ce904fb; output in antimatter/beamed_core_2026-11-29.txt. The paper has not been opened and none of its result values has been looked up. The pions are the brief's: every pion at beta = 0.81 (the brief's mean speed taken as every pion's; the spread entry is synthetic). Decay on (pi -> mu nu with time dilation; muons stable).
+
+**Nozzle efficiency eta_n** (escaped charged axial momentum over the born pions' summed |p|; backward escapes count against it):
+
+| Annihilation point z_a | Back face open | Back face absorbing |
+|---|---|---|
+| 0 (at the 12 T peak) | **0.197 +- 0.004** (central) | 0.447 +- 0.002 |
+| L/4 = 0.95 m | 0.511 +- 0.003 | 0.663 +- 0.002 |
+| L/2 = 1.90 m | 0.659 +- 0.003 | 0.751 +- 0.002 |
+| 3L/4 = 2.85 m | 0.769 +- 0.002 | 0.812 +- 0.001 |
+
+(+- one statistical standard error, treating the antithetic pairs as independent, so conservative.)
+
+**Central entry: z_a = 0 with the back face open, eta_n = 0.197, band [0.189, 0.247]** by LEDGER.md's rule. Why this entry: it is the literal reading of the inputs. The field is described from its peak to the exit, so the only distinguished point upstream of the exit is the peak itself, at the upstream end; "no fringe field outside" leaves nothing behind it to reflect or stop the pions going backward; and in a Geant4 geometry a particle leaving the solenoid's volume backward simply leaves, which the lead's rule counts against the thrust. If the study placed the annihilation point downstream of the peak, or closed the back, the matching row of the table is the prediction for it: the whole table is pre-registered here, not only the central entry.
+
+The central entry's band (deviations of eta_n; the same draws in every run):
+
+| Source | Class | Ends | Deviations |
+|---|---|---|---|
+| step | discretization | Omega dt 0.025, 0.1 | +0.00001, 0.00000 |
+| pion count | discretization | -2, +2 standard errors | -0.0073, +0.0073 |
+| decay | model | off | +0.0396 |
+| length | input | 3.7, 3.9 m | +0.0007, -0.0007 |
+| radius | input | 1.4, 1.6 m | 0.0000, 0.0000 |
+| peak field | input | 11.5, 12.5 T | -0.0002, -0.0001 |
+| speed spread | input | synthetic, beta uniform with sd 0.08 | +0.0027 |
+
+Band [0.1885, 0.2471] (quadrature 0.0074 below, 0.0403 above). The central entry's ledger: thrust ratio 0.220, eta 0.066, axial fraction of the escaped 0.205, transverse 31.5% and non-uniform 54.2% of P_av, neutrinos 9.3%, residual 3e-13 of P_av.
+
+What the numbers say, physically. At 12 T the pions' gyroradius is about 5 cm (derived: 192.8 MeV/c at 90 degrees), 30 times smaller than the bore, so they follow the field lines; as the field falls to zero at the exit their perpendicular momentum turns into axial momentum (the magnetic moment's invariance), and of the pions that leave forward almost all their momentum is axial (axial fraction of the escaped 0.97 with the back absorbing at z_a = 0). So eta_n is set by where the pions are born relative to the peak (the loss cone of the mirror behind them), by what happens to those that go backward, and by the 9% of the energy the neutrinos take; the field's exact length, radius and strength move it by less than 0.001 across the stated brackets. The input that matters most, the annihilation point's position, is the one the brief does not give.
+
+Not modelled (and so not in the band): any material (the solenoid's windings, structure), the pions' own fields, neutral pions and gammas, pi- (the same field gives pi- the mirror image orbit and the same eta_n in an axisymmetric field, guessed), muon decay, a field with fringes or built from coils.

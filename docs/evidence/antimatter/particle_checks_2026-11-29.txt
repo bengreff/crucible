@@ -1,0 +1,60 @@
+crucible_energetic_tests and crucible_ledger_tests, backhouse RAM disk /dev/shm/n29_antimatter, gcc 13 Release, 0 warnings, one thread.
+First run (about 22:29 CST, the source of ce904fb before P4b, L6e and the P7a print were added):
+P1 r_g 3.215226140e-01 m, 6283 steps, phase per step 9.999916667915809e-03 (2 atan(Omega dt / 2) 9.999916667916645e-03), period error 8.333278e-06
+PASS P1 every position on the analytic gyro-circle                  9.326e-15 (bar 1.0e-10)
+PASS P1 phase per step against 2 atan(Omega dt / 2)                 8.360e-14 (bar 1.0e-10)
+PASS P1 period against 2 pi gamma m / (e B)                         8.333e-06 (bar 1.0e-04)
+PASS P1 period error against (Omega dt)^2 / 12                      6.657e-06 (bar 1.0e-02)
+P2 B at birth 5.9201 T, dt 2.2365e-11 s; over 1e6 steps z in [-0.1217, 0.1217] m, r up to 0.2683 m (trapped)
+PASS P2 largest relative change of gamma - 1 over 1e6 steps         4.108e-14 (bar 1.0e-10)
+P3 41470 steps; turned at z 16.666771 m (guiding centre 16.666667 m); back at z = 0 with u_z / u_z0 -0.999086
+PASS P3 the turning point against l (1 / sin^2 - 1)                 6.254e-06 (bar 1.0e-02)
+PASS P3 the magnetic moment's largest excursion                     3.086e-06 (bar 1.0e-02)
+PASS P3 p_z back at z = 0 against minus its start                   9.144e-04 (bar 1.0e-02)
+P4 B at birth 0.3518 T; position errors at Omega dt 0.2, 0.1, 0.05: 9.7190e+01 1.1126e+02 1.3022e+02 m
+FAIL P4 error ratio, Omega dt 0.2 over 0.1                          0.8736 (bar 3.50 to 4.50)
+FAIL P4 error ratio, Omega dt 0.1 over 0.05                         0.8544 (bar 3.50 to 4.50)
+PASS P5a all faces open: net axial momentum, of sum |p|             0.000e+00 (bar 1.0e-14)
+P5b eta_n 0.250046 (1/4, sigma 6.45e-04): 0.07 sigma
+PASS P5b back face absorbing: eta_n against 1/4                     4.646e-05 (bar 2.6e-03)
+PASS P5c device-side thrust against the ledger's F                  8.423e-16 (bar 1.0e-12)
+PASS P6 survival at 0.5 gamma tau, dilation on (0.60461, expected 0.60653) 1.921e-03 (bar 6.2e-03)
+PASS P6 survival at 1.0 gamma tau, dilation on (0.36656, expected 0.36788) 1.319e-03 (bar 6.1e-03)
+PASS P6 survival at 2.0 gamma tau, dilation on (0.13355, expected 0.13534) 1.785e-03 (bar 4.3e-03)
+PASS P6 survival at 0.5 gamma tau, dilation off (0.42746, expected 0.42630) 1.162e-03 (bar 6.3e-03)
+PASS P6 survival at 1.0 gamma tau, dilation off (0.18004, expected 0.18173) 1.690e-03 (bar 4.9e-03)
+PASS P6 survival at 2.0 gamma tau, dilation off (0.03188, expected 0.03303) 1.146e-03 (bar 2.3e-03)
+PASS P6 decays conserve momentum (worst of 1,000)                   2.417e-16 (bar 1.0e-12)
+PASS P6 decays conserve energy (worst of 1,000)                     3.973e-16 (bar 1.0e-12)
+PASS P6 the muon's invariant mass (worst of 1,000)                  1.776e-14 (bar 1.0e-12)
+P7 decay off: 10000 escapes, 0 decays, 9793729 particle steps, 0 left
+FAIL P7a ledger mdot, M and kinetic power against the tallies       2.529e-13 (bar 1.0e-13)
+PASS P7b decay off: the residual, of P_av                           2.529e-13 (bar 1.0e-10)
+PASS P7c device-side thrust against the ledger's F                  6.221e-16 (bar 1.0e-10)
+P7 decay on: 10000 escapes, 1887 decays, 9870928 particle steps, 0 left
+PASS P7d decay on: the residual, of P_av                            2.368e-13 (bar 1.0e-10)
+(C0 to C5 as in field_checks_2026-11-29.txt, unchanged; the two P7 ledger tables are in the beamed-core file's form.)
+FAIL L6a low-speed limit, every line, of the scale              8.291e-07 (bar 1.0e-09)
+FAIL L6a low-speed limit, eta                                   8.291e-07 (bar 1.0e-09)
+PASS L6b kinetic = momentum + non-uniform + transverse          6.052e-16 (bar 1.0e-12)
+PASS L6b jet = momentum + pressure credit                       1.077e-19 (bar 1.0e-12)
+PASS L6b residual closes the lines                              0.000e+00 (bar 1.0e-12)
+PASS L6b non-uniform never negative (lowest, of kinetic)        0.000e+00 (bar -1.0e-12)
+PASS L6b transverse never negative (lowest, of kinetic)         0.000e+00 (bar -1.0e-12)
+L6c analytic: lambda 0.982962913 eta 0.973051930 (gamma 1.705234, gamma_F 1.686229)
+PASS L6c axial fraction at N = 400                              5.263e-08 (bar 1.0e-05)
+PASS L6c thrust ratio at N = 400                                5.263e-08 (bar 1.0e-05)
+PASS L6c eta at N = 400                                         8.300e-08 (bar 1.0e-05)
+PASS L6c axial fraction error ratio, N = 100 over 200           4.000e+00 (bar 3.5e+00)
+PASS L6c thrust ratio error ratio, N = 100 over 200             4.000e+00 (bar 3.5e+00)
+PASS L6c eta error ratio, N = 100 over 200                      4.000e+00 (bar 3.5e+00)
+
+Second run (22:32:37 to 22:33:03 CST, the source of ce904fb):
+L1 to L5 lines identical (diff of the first 23 lines against ledger_before_2026-11-29.txt: no difference)
+L6a the fastest jet speed F / mdot in the sets: (u_F / c)^2 = 3.316e-06
+PASS L6e low-speed limit without pressure, every line           5.980e-11 (bar 1.0e-09)
+PASS L6e low-speed limit without pressure, eta                  2.712e-11 (bar 1.0e-09)
+(L6a to L6c identical to the first run.)
+P4b bottle, B at birth 5.9201 T; position errors at Omega dt 0.2, 0.1, 0.05: 4.4937e-02 1.1360e-02 2.8364e-03 m
+(P4b's two ratio lines passed: the run's failure count was 3, P4's two lines and P7a; ratios 3.956 and 4.005, derived from the errors above.)
+P7a mdot 0.000e+00, M 0.000e+00, kinetic 2.529e-13; born against escaped kinetic energy 0.000e+00

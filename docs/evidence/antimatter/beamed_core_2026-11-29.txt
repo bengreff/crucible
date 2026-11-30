@@ -1,0 +1,38 @@
+crucible_beamed_core, backhouse RAM disk /dev/shm/n29_antimatter, gcc 13 Release, 0 warnings, one thread, run 29 November 2026 22:31:34 to 22:32:37 CST (source as committed in ce904fb)
+Beamed-core case: idealized linear field B0 (1 - z / L) for 0 <= z <= L, r <= R, zero outside; pi+ isotropic at z_a
+Table (decay on, beta 0.81, Omega dt 0.05 at the peak, 40000 pions):
+z_a = 0.00 L, back open            eta_n 0.19678 +- 0.00367  thrust ratio 0.22037  eta 0.06600  axial fraction 0.20478  left by back 0.5004 exit 0.4996 side 0.0000, absorbed 0.0000
+z_a = 0.25 L, back open            eta_n 0.51065 +- 0.00335  thrust ratio 0.51749  eta 0.33390  axial fraction 0.54564  left by back 0.2508 exit 0.7492 side 0.0000, absorbed 0.0000
+z_a = 0.50 L, back open            eta_n 0.65920 +- 0.00278  thrust ratio 0.65436  eta 0.50202  axial fraction 0.70128  left by back 0.1485 exit 0.8515 side 0.0000, absorbed 0.0000
+z_a = 0.75 L, back open            eta_n 0.76889 +- 0.00205  thrust ratio 0.75808  eta 0.64057  axial fraction 0.80461  left by back 0.0697 exit 0.9302 side 0.0001, absorbed 0.0000
+z_a = 0.00 L, back absorbing       eta_n 0.44740 +- 0.00229  thrust ratio 0.58908  eta 0.45968  axial fraction 0.97128  left by back 0.0000 exit 0.4996 side 0.0000, absorbed 0.5004
+z_a = 0.25 L, back absorbing       eta_n 0.66271 +- 0.00201  thrust ratio 0.73546  eta 0.62624  axial fraction 0.95782  left by back 0.0000 exit 0.7492 side 0.0000, absorbed 0.2508
+z_a = 0.50 L, back absorbing       eta_n 0.75064 +- 0.00169  thrust ratio 0.78576  eta 0.68835  axial fraction 0.94059  left by back 0.0000 exit 0.8515 side 0.0000, absorbed 0.1485
+z_a = 0.75 L, back absorbing       eta_n 0.81231 +- 0.00131  thrust ratio 0.82066  eta 0.73245  axial fraction 0.91272  left by back 0.0000 exit 0.9302 side 0.0001, absorbed 0.0697
+
+Central case (z_a = 0, back open, side open, decay on, beta 0.81):
+ledger: mdot 9.487021e-24 kg/s  F_vac 9.296226e-16 N  c 97988882.240 m/s  Isp 9992085.191 s  c_max 444666028.683 m/s
+  available          6.726221e-07 W  100.00000 %
+  jet (eta)          4.439080e-08 W    6.59966 %
+  unmixed            0.000000e+00 W    0.00000 %
+  bound              0.000000e+00 W    0.00000 %
+  thermal            0.000000e+00 W    0.00000 %
+  transverse         2.117941e-07 W   31.48783 %
+  non-uniform        3.642448e-07 W   54.15297 %
+  wall heat          0.000000e+00 W    0.00000 %
+  storage            0.000000e+00 W    0.00000 %
+  pressure credit   -1.040713e-08 W   -1.54725 %
+  residual           2.247284e-19 W    0.00000 %
+  radiated           6.259951e-08 W    9.30679 %
+  relativistic: thrust ratio 0.220365  axial fraction 0.204780  sum dm|u| 3.960152e-15 N
+central                            eta_n 0.19678 +- 0.00367  thrust ratio 0.22037  eta 0.06600  axial fraction 0.20478  left by back 0.5004 exit 0.4996 side 0.0000, absorbed 0.0000
+
+Band of the central eta_n (LEDGER.md section 5):
+  step (Omega dt 0.025, 0.1)           +0.00001 +0.00000
+  pion count (2 standard errors)       -0.00734 +0.00734
+  decay off                            +0.03957 +0.00000
+  length 3.7, 3.9 m                    +0.00066 -0.00069
+  radius 1.4, 1.6 m                    +0.00000 +0.00000
+  peak field 11.5, 12.5 T              -0.00023 -0.00009
+  synthetic speed spread (sd 0.08)     +0.00272 +0.00000
+eta_n 0.1968, band [0.1885, 0.2471] (quadrature 0.0074 below, 0.0403 above)

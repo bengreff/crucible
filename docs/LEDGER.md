@@ -157,3 +157,17 @@ The cause is the one named when the bars were guessed: the elements are cell val
 - **Not yet explained.** Candidates, none checked: (1) the turbulent kinetic energy the exit carries, with its 5/3 factor as in the supply's total enthalpy, which is not an element quantity yet (it would need a mass-weighted k of about 1.5e5 m2/s2, a turbulence intensity near 8%, which is high for a nozzle core: guessed); (2) the energy the turbulence correction and the k clip book as sources (`correctionEnergy`, `clippedTurbulentEnergy`); (3) the exit's diffusive energy flux; (4) the second-order error of extrapolating T and the velocities separately. C1 runs without wall functions, so its booked wall heat (33.4 kW into the walls) is the whole conduction.
 - **Next (L4c, to be registered before it is built):** carry rho k at the exit as its own line; print the three booked source energies beside the lines; and have `Flow` expose the outlet's booked energy flow so the elements' total can be compared with it directly, as mass and thrust are. That last step touches core/flow.cpp, which another worker owned tonight.
 
+
+**L6, the relativistic extension: (b) to (e) PASS, (a) FAILS as registered** (29 November 2026, backhouse RAM disk, gcc 13, 0 warnings; measured; output in docs/evidence/antimatter/particle_checks_2026-11-29.txt).
+
+| Check | Measured | Bar |
+|---|---|---|
+| L6a low-speed limit, every line, of the scale; eta | 8.3e-7; 8.3e-7 | 1e-9 (FAIL) |
+| L6e the same sets without pressure forces, every line; eta | 6.0e-11; 2.7e-11 | 1e-9 |
+| L6b kinetic identity, jet identity, residual | 6.1e-16, 1.1e-19, 0 | 1e-12 |
+| L6b lowest non-uniform, lowest transverse | 0, 0 | -1e-12 |
+| L6c axial fraction, thrust ratio, eta at N = 400 (analytic lambda 0.982962913, eta 0.973051930) | 5.3e-8, 5.3e-8, 8.3e-8 | 1e-5 |
+| L6c error ratios N = 100 over 200 | 4.000, 4.000, 4.000 | at least 3.5 |
+| L6d L1 to L3 and L5 lines against those before the extension | identical (diff of the 23 lines) | identical |
+
+L6a's failure is in its premise, not the arithmetic. In L1's random sets the thrust per mass flow F / mdot is set by the random pressure forces (up to 1e4 N on elements of 1e-3 kg/s), and the run measured (u_F / c)^2 up to 3.3e-6, so the jet line's relativistic correction is real and of that order, not (5 km/s / c)^2. L6e was registered after that failure and before it was run; it removes the pressure forces and passes with 6.0e-11.
