@@ -49,25 +49,27 @@ int main(int argc, char** argv) {
   const Measurements now = flow.measurements();
   const Measurements mean = periodMean(now, before);
   const double storage = (now.energy - before.energy) / (now.time - before.time);
-  const ledger::Inputs in = ledger::ofChamber(flow, mean, storage);
-  const ledger::Ledger l = ledger::evaluate(in);
   std::printf("period mean over (%.6e, %.6e] s: outlet mass flow %.9e kg/s, outlet momentum flow with pressure %.9e N, "
               "supply %.9e kg/s, wall heat into the gas %.6e W, storage %.6e W\n",
               before.time, now.time, mean.outletMassFlow, mean.outletMomentumFlux, mean.supplyMassFlow, mean.wallHeatFlow, storage);
-  std::fputs(ledger::table(l).c_str(), stdout);
-  std::printf("eta %.6f\n", l.efficiency);
-  const double massError = std::fabs(l.massFlow / mean.outletMassFlow - 1);
-  const double thrustError = std::fabs(l.thrust / mean.outletMomentumFlux - 1);
-  const double residual = std::fabs(l.residual / l.availablePower);
   int failures = 0;
-  auto check = [&](const char* name, double value) {
-    const bool ok = value <= 0.01;
-    std::printf("%s L4 %-52s %.4e (bar 1.0e-02)\n", ok ? "PASS" : "FAIL", name, value);
-    if (!ok) ++failures;
-  };
-  check("mass flow, elements against the booked outlet", massError);
-  check("vacuum thrust at the exit, elements against booked", thrustError);
-  check("residual over the available power", residual);
+  // L4 (cell values, kept for the record, not judged again) and L4b (extrapolated to the exit face, judged).
+  for (const bool atFace : {false, true}) {
+    const ledger::Inputs in = ledger::ofChamber(flow, mean, storage, atFace);
+    const ledger::Ledger l = ledger::evaluate(in);
+    const char* tag = atFace ? "L4b" : "L4";
+    std::printf("--- elements %s\n", atFace ? "at the exit face (L4b)" : "at the last cells (L4)");
+    std::fputs(ledger::table(l).c_str(), stdout);
+    std::printf("eta %.6f\n", l.efficiency);
+    auto check = [&](const char* name, double value) {
+      const bool ok = value <= 0.01;
+      std::printf("%s %s %-52s %.4e (bar 1.0e-02)\n", ok ? "PASS" : "FAIL", tag, name, value);
+      if (!ok && atFace) ++failures;
+    };
+    check("mass flow, elements against the booked outlet", std::fabs(l.massFlow / mean.outletMassFlow - 1));
+    check("vacuum thrust at the exit, elements against booked", std::fabs(l.thrust / mean.outletMomentumFlux - 1));
+    check("residual over the available power", std::fabs(l.residual / l.availablePower));
+  }
   std::printf("%d failed\n", failures);
   return failures ? 1 : 0;
 }

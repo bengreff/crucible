@@ -70,7 +70,9 @@ double zeroEnthalpy(const Medium& medium, const double* y);
 
 // The chemical engine's inputs from a Chamber flow at its present state: the exit column's cells as elements, and
 // the available power from the supplies at their present opening plus the igniter. `mean` supplies the wall heat
-// (its period mean); `storage` is dE/dt of the gas [W], zero for a settled run.
-Inputs ofChamber(const Flow& flow, const Measurements& mean, double storage);
+// (its period mean); `storage` is dE/dt of the gas [W], zero for a settled run. With `atFace` each ring's state is
+// extrapolated linearly from the last two columns' cells to the exit face (LEDGER.md, check L4b); without it the
+// last column's cell values are used as they are.
+Inputs ofChamber(const Flow& flow, const Measurements& mean, double storage, bool atFace=true);
 } // namespace ledger
 } // namespace crucible

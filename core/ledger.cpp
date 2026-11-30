@@ -131,7 +131,7 @@ std::vector<double> deadStateHO(const Medium& medium,const double* y) {
     return dead;
 }
 
-Inputs ofChamber(const Flow& flow,const Measurements& mean,double storage) {
+Inputs ofChamber(const Flow& flow,const Measurements& mean,double storage,bool atFace) {
     const Definition& definition=flow.definition();
     const Medium& medium=flow.medium();
     const Mesh& mesh=flow.mesh();
@@ -157,9 +157,21 @@ Inputs ofChamber(const Flow& flow,const Measurements& mean,double storage) {
     const int i=mesh.nz-1;
     for(int j=0;j<mesh.nr;++j) {
         const std::size_t cell=mesh.index(i,j);
-        const Primitive w=flow.cellPrimitive(cell);
-        const std::vector<double> y=flow.massFractions(cell);
-        const double area=mesh.axialArea(mesh.nz,j),t=flow.temperature(cell);
+        Primitive w=flow.cellPrimitive(cell);
+        std::vector<double> y=flow.massFractions(cell);
+        double t=flow.temperature(cell);
+        if(atFace&&i>0) {
+            const std::size_t inner=mesh.index(i-1,j);
+            const Primitive v=flow.cellPrimitive(inner);
+            const std::vector<double> yInner=flow.massFractions(inner);
+            auto face=[](double last,double before) { return 1.5*last-0.5*before; };
+            w.rho=face(w.rho,v.rho);w.uz=face(w.uz,v.uz);w.ur=face(w.ur,v.ur);w.p=face(w.p,v.p);
+            t=face(t,flow.temperature(inner));
+            double sum=0;
+            for(std::size_t k=0;k<n;++k) { y[k]=std::fmax(0.0,face(y[k],yInner[k]));sum+=y[k]; }
+            for(double& v2:y) v2/=sum;
+        }
+        const double area=mesh.axialArea(mesh.nz,j);
         const std::vector<double> dead=deadStateHO(medium,y.data());
         const double h0=zeroEnthalpy(medium,y.data()),hDead=zeroEnthalpy(medium,dead.data());
         Element e;
