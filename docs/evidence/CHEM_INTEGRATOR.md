@@ -1,0 +1,60 @@
+# Our own per-cell stiff integrator: route R (29 November 2026)
+
+Status (29 November 2026, 23:35 CST): the design and its checks, stated before any of the code is written, built or run. Nothing here is measured yet. Every number is labelled measured, derived or guessed.
+
+## 1. Why
+
+H0 (TABLE_ALL.md section 5, measured) counted 33,714 CVODES updates in 0.02 ms of the hot window past t_L, 98.8% of them rich mixing-layer gas (f_H 0.18184 to 0.9998, T 200 to 3,413 K, rho 1.5e-4 to 2.96 kg/m³). A widened Table B does not fit that gas (cover 1 failed its gates). The march calls CVODES there, a CPU library integrator; on the GPU path a CPU fallback caps the device step's gain (SPEED_PLAN.md section 4). Route R replaces that call with an integrator of our own, written so it can become a device kernel.
+
+## 2. The design
+
+**What is held.** The engine's reaction substep (ReactingFlow::react) advances each cell at fixed density and fixed internal energy: ReactionSource::rates gives dT/dt = -Σ u_k ω_k / (ρ c_v) and dY_k/dt = ω_k W_k / ρ on z = [T, Y_1..Y_K], the closed adiabatic constant-volume parcel. Route R integrates the same system over the same dt, from the same start (T from the flow, Y clipped as the CVODES path takes it), and writes back exactly as the CVODES path does (clipped at 0 and normalised; the flow then recomputes T from its conserved energy).
+
+**The scheme: RODAS3** (Sandu, Verwer, Blom, Spee, Carmichael and Potra, "Benchmarking stiff ODE solvers for atmospheric chemistry problems II: Rosenbrock solvers", Atmospheric Environment 31 (1997) 3459-3472; the coefficients as KPP's Rosenbrock integrator lists them for its method 4, Rodas3). A linearly implicit Rosenbrock method, 4 stages, order 3 with an embedded order-2 estimate, L-stable and stiffly accurate, one γ = 1/2 for every stage (one LU per step), 3 rate evaluations per step. In KPP's form (stage vectors K_i carry the factor h):
+- (I/(hγ) - J) K_i = F_i + Σ_{j<i} (c_ij / h) K_j, with F_1 = F_2 = f(z), F_3 = f(z + Σ a_3j K_j), F_4 = f(z + Σ a_4j K_j);
+- a_21 = 0; a_31 = 2, a_32 = 0; a_41 = 2, a_42 = 0, a_43 = 1;
+- c_21 = 4; c_31 = 1, c_32 = -1; c_41 = 1, c_42 = -1, c_43 = -8/3;
+- z_new = z + 2 K_1 + K_3 + K_4; the error estimate is K_4 (E = 0, 0, 0, 1).
+- Checked by hand on y' = λy before the code (derived): with x = hλ the step gives 1 + x + x²/2 + x³/6 + x⁴/48, so the local error is x⁴/24 - x⁴/48 (order 3), and K_4 = x³/24 + O(x⁴) (the order-2 estimate). The nonlinear order conditions are checked by R0 below.
+
+**The Jacobian:** ReactionSource::jacobian, the mechanism's own analytic derivatives (Cantera's net-production derivatives with third bodies and falloff, the NASA-7 heat capacities; checked in TABLE_B.md, "The analytic Jacobian"), evaluated once per sub-step at its start and kept through a rejected attempt from the same start.
+
+**The linear algebra:** a dense LU with partial pivoting of the (K + 1) system, written inline on fixed arrays (the H2/O2 mechanisms have 9 or 10 species; the arrays hold up to 16 unknowns). No library. A zero pivot is a refusal.
+
+**Step control:** the weighted RMS norm of K_4 with weights atol + rtol max(|z_i|, |z_new,i|), the species at the ReactingFlow's atol and T at an absolute rtol kelvin, as ReactionStep gives CVODES (tier 1: rtol 1e-6, atol 1e-12). A step is accepted at norm ≤ 1; the next h is h · min(6, max(0.2, 0.9 norm^(-1/3))), not grown right after a rejection, and the last sub-step lands on dt. The first h is Hairer and Wanner's estimate 0.01 ||z|| / ||f(z)|| in the same norm, at most dt.
+
+**Bounded work and the refusal:** at most 500 attempted sub-steps per cell update (guessed bound). A refusal names its cause (the sub-step cap, a non-finite state, h below 1e-30 s, a zero pivot, the energy projection not converging, or a rate evaluation that threw) and the cell goes to CVODES exactly as without route R. Refusals and sub-steps are counted.
+
+**Conservation, exact by projection after every accepted sub-step:**
+- *Elements.* Every element row c of the element mass-fraction matrix B (b_mk = n_mk W_m / W_k) has c·f = 0 for every z, so c·J = 0, and by induction over the stages c·K_i = 0: a Rosenbrock step keeps linear invariants in exact arithmetic (derived). Round-off is then projected out: Y ← Y + Bᵀ (B Bᵀ)⁻¹ (Z₀ - B Y), the smallest change in Y that restores the start's element mass fractions Z₀, with B Bᵀ (one row per element, at most 6) solved inline. Σ Y is the sum of the element rows, so it is kept too.
+- *Energy.* The held internal energy u(T, Y) is a nonlinear invariant, which the method does not keep. After each accepted sub-step T is reset by Newton's iteration on u(T, Y) = u₀ (u₀ the start's, ReactionSource::internalEnergy and cv on the CPU; the NASA-7 polynomials on a device), at most 20 iterations to |u - u₀| ≤ 1e-13 c_v T; not converging is a refusal.
+
+**No allocation, no library in the integrator.** The integrator is a function template over a system (rates, Jacobian, energy and c_v at z), with every array a fixed-size member of a work struct each worker owns. On the CPU the system is ReactionSource, whose rates and Jacobian are Cantera's (and Cantera's sparse Jacobian allocates). A device kernel needs the same template over our own rate, Jacobian and NASA-7 code; that system is NOT part of this step.
+
+**The route.** Off by default. On with `CRUCIBLE_CHEM_STIFF=1` (read by ReactingFlow's constructor; a CRUCIBLE_* variable, so it is in a restart's signature, as a switch that changes results must be) or ReactingFlow::setStiffRoute(true). With FiniteRate chemistry and no PaSR closure, a cell the skip, the cold limit and routes I, P and C leave to CVODES is first given to route R; a refusal goes on to CVODES. The CVODES fallback's tally (Stats::fallback, the dump) then counts only what CVODES still takes; route R's updates, sub-steps, rejections and refusals by cause are counted in Stats (not checkpointed) and printed in fallbackReport.
+
+## 3. The checks, stated before the code
+
+All on backhouse's RAM disk, in a new executable `crucible_chem_integrator_tests` (tests/chem_integrator_tests.cpp), on tier 1's mechanism (tools/mechanisms/h2o2_highT.yaml) and h2o2.yaml.
+
+**R0, the coefficients:** RODAS3's one-step local error on the scalar nonlinear problem y' = -y² (y(0) = 1, exact 1/(1 + t); for scalar problems the order conditions up to order 4 are all distinct), at h = 0.1, 0.05, 0.025, 0.0125. PASS if the observed local order log2(err(h)/err(h/2)) of z_new is within 3.7 to 4.3 at the last two halvings, and that of the estimate K_4 within 2.7 to 3.3.
+
+**The sampled states (R1 to R3).** The rich mixing-layer class as H0 recorded it: f_H = Z_H / (Z_H + Z_O) at 0.2, 0.3, 0.5, 0.7, 0.9, 0.99 and 0.9998; rho 1.5e-4, 0.03, 0.5 and 3 kg/m³; Y_N2 = 0 (the class has inert species, at amounts not recorded; guessed at 0). Three kinds per (f_H, rho):
+- *fresh:* H2 and O2 at 300, 700, 1,000 and 1,300 K (the ignition-delay states);
+- *burnt:* the constant-(T, v) equilibrium at 1,500, 2,500 and 3,400 K (a hot radical pool);
+- *between:* the mass-weighted mean of the fresh and burnt compositions at 1,000 and 2,000 K, every species present and out of equilibrium.
+Each over dt = 1e-7, 1e-6 and 1e-5 s (the implicit step's cap is 1e-5 s).
+
+**R1, agreement:** route R at the working tolerances (rtol 1e-6, atol 1e-12) against the reference, ReactionStep (CVODES) at rtol 1e-10, atol 1e-20 over the same dt. PASS if on every sample |T_R - T_ref| ≤ 100 rtol T_ref, and |Y_k,R - Y_k,ref| ≤ 100 (rtol |Y_k,ref| + atol) for every species (the floor is 100 atol, 1e-10). The multiple 100 is a stated bar (guessed: local control at rtol over up to hundreds of sub-steps). Reported beside it: the working CVODES route (ReactionStep at 1e-6, 1e-12) by the same measure, the largest ratios over the samples, and their median.
+
+**R2, conservation:** on route R's unclipped end state, PASS if every element mass fraction is within 1e-14 of the start's and |u_end - u₀| ≤ 1e-12 c_v T₀. The working CVODES route's errors by the same measures are reported, not gated.
+
+**R3, counts:** the sub-steps per update (median and largest), the rejections, and the refusals by cause. PASS if refusals are at most 1% of the samples. Each refused sample is excluded from R1 and R2 and listed.
+
+**R4, the replay on H0's dumped states:** H0's dump survived the 22:50 wipe (it was written at 23:01 after the all-clear: `/dev/shm/n29_tables/runs/hot/refused_0.csv`, 4,203 states, read-only to this worker and copied into its own tree). Every row is advanced over its own dt by route R and by the working CVODES, both against the reference, with R1's, R2's and R3's bars on every row. The dump's rows hold the cell's flow T, which the CVODES path starts from, so both start there.
+
+**R5, the default path unchanged:** `crucible_chemistry_skip_tests` and `crucible_chemistry_pair_tests` built with route R's code print the same lines as built from main's reacting_flow.* (an incremental rebuild of the same tree with the two files swapped back), compared with diff.
+
+**R6, the route in the engine:** a duct as chemistry_pair's I1 with columns that go to CVODES (rich H2 and O2 at 1,500 K), one substep of 1e-6 s with route R on and off: on, route R takes every such column and CVODES none; the partial densities on against off within 100 (rtol + atol) of the cell's density.
+
+Counts and accuracies only, no wall times.
