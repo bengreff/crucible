@@ -325,7 +325,7 @@ int checkTable(int nz, int nr, int steps) {
 
 // G6 and G7: chamber_study's C1 eqt run from t = 0 on the CPU (ReactingFlow) and on the device side by side, compared at
 // every 2 us sample (docs/evidence/GPU_PORT.md), then the shared ledger from each side's final state.
-int runC1(int nz, int nr, double end) {
+int runC1(int nz, int nr, double end, bool deviceOnly) {
   const char* path = std::getenv("CRUCIBLE_EQ_TABLE");
   if (!path) throw std::runtime_error("G6 needs CRUCIBLE_EQ_TABLE (Table A for h2o2.yaml).");
   const auto table = EquilibriumTable::load(path);
@@ -362,10 +362,39 @@ int runC1(int nz, int nr, double end) {
   reacting.useEquilibriumTable(table, 0);
   std::printf("G6 C1 eqt %dx%d (%zu cells) to %.3f ms on %s, table %s\n", nz, nr, cpu.state().size(), end * 1e3,
               gpu::Solver::deviceName().c_str(), table.provenance.c_str());
+  if (deviceOnly) {
+    // The end-to-end run on the device alone, timed (gpu/bench.sh; for a quiet machine): the same targets, no CPU side.
+    const auto t0 = std::chrono::steady_clock::now();
+    double next = 0;
+    std::uint64_t out = 0;
+    Measurements previous = gpu::measurementsOf(cpu, device), last;
+    while (device.time() < end) {
+      double target = std::min(end, next);
+      if (target <= device.time()) target = std::min(end, device.time() + 2e-6);
+      if (end - target < 1e-12) target = end;
+      while (device.time() < target) { device.step(target - device.time()); out += device.project().outside; }
+      if (device.time() >= next) {
+        const auto now = gpu::measurementsOf(cpu, device);
+        last = periodMean(now, previous);
+        previous = now;
+        next += 2e-6;
+      }
+    }
+    const double wall = since(t0);
+    std::printf("c1 device only %dx%d to %.3f ms: %llu steps, wall %.3f s (%.4e cell updates/s with the 2 us samples' measurements), "
+                "outside %llu; final period means outlet %.9e kg/s p_inj %.9e Pa F_vac %.9e N\n",
+                nz, nr, end * 1e3, static_cast<unsigned long long>(device.steps()), wall,
+                double(cpu.state().size()) * double(device.steps()) / wall, static_cast<unsigned long long>(out), last.outletMassFlow,
+                last.injectorPressure, last.deviceThrust + last.ambientAxialForce);
+    return 0;
+  }
   struct Row { double t, outlet, pInj, fVac; };
   std::vector<Row> cpuRows, devRows;
   Measurements previousC = cpu.measurements(), previousD = gpu::measurementsOf(cpu, device), lastC, lastD;
   double worst[3] = {0, 0, 0}, worstAt[3] = {0, 0, 0}, worstBalance = 0, worstScaled[3] = {0, 0, 0}, worstFloored[3] = {0, 0, 0};
+  // G6b: the residuals' differences in kg and J over the throughput (initial content from the first measurements).
+  const double initialMass = previousC.mass, initialEnergy = previousC.energy;
+  double worstMassThroughput = 0, worstEnergyThroughput = 0;
   std::uint64_t outside = 0;
   double nextSample = 0;
   const auto clock0 = std::chrono::steady_clock::now();
@@ -398,6 +427,14 @@ int runC1(int nz, int nr, double end) {
       }
       worstBalance = std::max({worstBalance, std::abs(lastD.massBalanceError - lastC.massBalanceError),
                                std::abs(lastD.energyBalanceError - lastC.energyBalanceError)});
+      {
+        const double throughput = nowC.integrals.inletMass + nowC.integrals.outletMass;
+        if (throughput > 0) {
+          worstMassThroughput = std::max(worstMassThroughput, std::abs(nowD.massBalanceError - nowC.massBalanceError) * initialMass / throughput);
+          worstEnergyThroughput = std::max(worstEnergyThroughput, std::abs(nowD.energyBalanceError - nowC.energyBalanceError) * std::abs(initialEnergy) /
+                                                                      (throughput * std::abs(nowC.energy / nowC.mass)));
+        }
+      }
       if (cpuRows.size() % 250 == 0) {
         const double wall = std::chrono::duration<double>(std::chrono::steady_clock::now() - clock0).count();
         std::printf("t %.3f ms  cpu: outlet %.6f kg/s p_inj %.6f MPa F_vac %.3f N | device: %.6f %.6f %.3f | worst rel %.3e %.3e %.3e  "
@@ -429,6 +466,10 @@ int runC1(int nz, int nr, double end) {
   const bool judgeable = outside == 0 && fallbacks == 0 && cpu.time() >= end;
   const bool pass6 = worst[0] <= 1e-8 && worst[1] <= 1e-8 && worst[2] <= 1e-8 && worstBalance <= 1e-12;
   const bool pass6a = worstFloored[0] <= 1e-8 && worstFloored[1] <= 1e-8 && worstFloored[2] <= 1e-8 && worstBalance <= 1e-12;
+  const bool pass6b = worstFloored[0] <= 1e-8 && worstFloored[1] <= 1e-8 && worstFloored[2] <= 1e-8 && worstMassThroughput <= 1e-12 &&
+                      worstEnergyThroughput <= 1e-12;
+  std::printf("G6b (budgets over the throughput): mass %.3e, energy %.3e; history floored %.3e %.3e %.3e: %s\n", worstMassThroughput,
+              worstEnergyThroughput, worstFloored[0], worstFloored[1], worstFloored[2], !(outside == 0 && fallbacks == 0 && cpu.time() >= end) ? "NOT JUDGED" : pass6b ? "PASS" : "FAIL");
   std::printf("G6 amended (floored at 1e-3 of the scales): outlet %.3e, p_inj %.3e, F_vac %.3e: %s\n", worstFloored[0], worstFloored[1],
               worstFloored[2], !judgeable ? "NOT JUDGED" : pass6a ? "PASS" : "FAIL");
   std::printf("G6 %dx%d: %s (bound 1e-8 relative, balance 1e-12); cells outside the table: device %llu, cpu fallbacks %ld; steps cpu %lld, "
@@ -459,8 +500,8 @@ int runC1(int nz, int nr, double end) {
   return judgeable && pass6a ? 0 : 1;
 }
 
-int benchGpu(int nz, int nr, int warm, int steps, int reps, bool profile, bool viscous, bool sst) {
-  BenchCase c = makeCase(nz, nr, viscous, sst);
+int benchGpu(int nz, int nr, int warm, int steps, int reps, bool profile, bool viscous, bool sst, bool wallFunctions = false) {
+  BenchCase c = makeCase(nz, nr, viscous, sst || wallFunctions, false, wallFunctions);
   Flow cpu(c.definition);
   initialise(cpu, c);
   gpu::Solver device(gpu::setupFrom(cpu, c.guesses));
@@ -486,8 +527,8 @@ int benchGpu(int nz, int nr, int warm, int steps, int reps, bool profile, bool v
   return 0;
 }
 
-int benchCpu(int nz, int nr, int warm, int steps, int threads, bool viscous, bool sst) {
-  BenchCase c = makeCase(nz, nr, viscous, sst);
+int benchCpu(int nz, int nr, int warm, int steps, int threads, bool viscous, bool sst, bool wallFunctions = false) {
+  BenchCase c = makeCase(nz, nr, viscous, sst || wallFunctions, false, wallFunctions);
   Flow flow(c.definition);
   initialise(flow, c);
   flow.setThreads(threads);
@@ -511,20 +552,20 @@ int main(int argc, char** argv) {
         if (std::string(argv[a]) == name) return true;
       return false;
     };
-    if (mode == "c1" && argc >= 5) return runC1(std::atoi(argv[2]), std::atoi(argv[3]), std::atof(argv[4]));
+    if (mode == "c1" && argc >= 5) return runC1(std::atoi(argv[2]), std::atoi(argv[3]), std::atof(argv[4]), flag(5, "deviceonly"));
     if (mode == "check" && argc >= 5 && flag(5, "table")) return checkTable(std::atoi(argv[2]), std::atoi(argv[3]), std::atoi(argv[4]));
     if (mode == "check" && argc >= 5) return check(std::atoi(argv[2]), std::atoi(argv[3]), std::atoi(argv[4]), flag(5, "viscous"), flag(5, "sst"), flag(5, "cold"), flag(5, "wallfn"));
     if (mode == "gpu" && argc >= 7)
       return benchGpu(std::atoi(argv[2]), std::atoi(argv[3]), std::atoi(argv[4]), std::atoi(argv[5]), std::atoi(argv[6]), flag(7, "profile"),
-                      flag(7, "viscous"), flag(7, "sst"));
+                      flag(7, "viscous"), flag(7, "sst"), flag(7, "wallfn"));
     if (mode == "cpu" && argc >= 7)
-      return benchCpu(std::atoi(argv[2]), std::atoi(argv[3]), std::atoi(argv[4]), std::atoi(argv[5]), std::atoi(argv[6]), flag(7, "viscous"), flag(7, "sst"));
+      return benchCpu(std::atoi(argv[2]), std::atoi(argv[3]), std::atoi(argv[4]), std::atoi(argv[5]), std::atoi(argv[6]), flag(7, "viscous"), flag(7, "sst"), flag(7, "wallfn"));
   } catch (const std::exception& e) {
     std::fprintf(stderr, "error: %s\n", e.what());
     return 1;
   }
   std::fprintf(stderr,
-               "usage: %s c1 <nz> <nr> <end s> | check <nz> <nr> <steps> [viscous | cold | sst | wallfn | table] | gpu <nz> <nr> <warm> <steps> <reps> [profile] [viscous | sst] | "
+               "usage: %s c1 <nz> <nr> <end s> [deviceonly] | check <nz> <nr> <steps> [viscous | cold | sst | wallfn | table] | gpu <nz> <nr> <warm> <steps> <reps> [profile] [viscous | sst] | "
                "cpu <nz> <nr> <warm> <steps> <threads> [viscous | sst]\n",
                argv[0]);
   return 2;

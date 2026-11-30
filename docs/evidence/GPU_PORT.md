@@ -143,6 +143,14 @@ Written and committed on 29 November 2026 at about 23:05 CST.
 
 **G7, the ledger.** At 6 ms, `ledger::evaluate(ledger::ofChamber(flow, mean, 0, true))` from the CPU flow and its last period mean, against the same from an evaluation `Flow` loaded with the device's final state (`setInitialState` from the device's primitives and mass fractions; its schedule replaced by its state at 6 ms, valve fully open and igniter off, since `setInitialState` restarts the clock) and the device's last period mean. **PASS if thrust, exhaust speed, specific impulse, efficiency and the residual line agree to relative 1e-8** (the residual's difference over the available power). Loading through `setInitialState` re-derives the conserved state from the primitives at round-off (about 1e-15), inside that bound.
 
+## Check G6b: the budgets against the throughput (a new check, pre-registered before its run; G6 stays failed)
+
+Written and committed on 29 November 2026 at about 23:22 CST, before the run it judges.
+
+**Why the ambient fill was the wrong scale.** `Flow::measurements()` divides the mass and energy residuals (content less initial content less the integrated boundary exchange) by the initial content. In a chamber started from a 1000 Pa ambient fill, that is about a thousandth of the mass the supply delivers by 6 ms (estimated), so a residual of round-off size in the throughput reads a thousand times larger. G6's registered 1e-12 on the normalised errors therefore asked for about 1e-15 of the throughput, near double precision's floor for a 100,000-step sum. G6's FAIL stays as registered.
+
+**G6b.** G6's case, end time, samples and comparison of the three history quantities (bound 1e-8, the amended floor), run on the **FMA-off build** (not run before; G6 ran the FMA build). The budgets are compared in physical units: at every sample, the difference between the device's and the CPU's mass residual [kg] over the mass throughput so far (the integrated inlet plus outlet mass), and of the energy residual [J] over that throughput times the gas's mean specific energy |E / M| at the sample. **PASS if the three history quantities agree to 1e-8 (relative, floored at 1e-3 of their scales) and both budget differences to 1e-12 of the throughput, at every sample to 6 ms**, judged only if no cell leaves the table.
+
 ## Checks G6 and G7: the results (measured, 29 November, 23:11 to 23:17 CST, RAM-disk build, FMA build, the 5 October Table A)
 
 Raw output: gpu_port/g6_g7_2026-11-29.txt. One run, both sides in lockstep in one process (not a timing).
