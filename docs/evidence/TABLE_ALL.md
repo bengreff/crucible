@@ -1,0 +1,109 @@
+# Tables for every chemistry state: the cover of the CVODES fallback (29 November 2026)
+
+Status (29 November 2026, about 21:57 CST): the fallback measured in tier 1's H2 lead, and the cover designed with its gates, stated before any of its code. SPEED_PLAN.md (section 3, *Tables for every chemistry state*; section 4, *The chemistry fallback*; section 5, item 5) asks that the march never call CVODES: on the GPU path a CPU fallback caps the gain at 1.8 to 3 times. Every number is labelled measured, derived or guessed.
+
+## 1. The fallback as it is (measured, backhouse, 29 November)
+
+**Instrument** (3eb1576): `ReactingFlow::Stats::fallback` counts each CVODES update by Table B's cause, with "outside the axes" split by its axis, and records the refused states' ranges and the thread time inside CVODES. `Stats::hOnly` bins the f_H = 1 updates by Y_H decade and T band. The counts are not checkpointed. Tier 1 prints `fallbackReport` per level beside the skip line.
+
+**Run a0:** tier 1 development, base mesh alone (149 × 16, `CRUCIBLE_T1_LEVELS=0`), explicit, the 20 ms lead from 0 to 1 ms, 4 threads, `rl10_s.bin` (md5 1be4531e), nice 10. Backhouse was shared at load 35 to 49 on 28 threads (another project's jobs), and the run got 75% of one core on average (`/usr/bin/time`), so its wall times are not the machine's pace.
+
+| Route | Updates to 1 ms | Share |
+|---|---|---|
+| Table B | 0 | 0 |
+| Skipped (lever A; 296 of them by the cold limit) | 6,345,218 | 89.2% |
+| CVODES | 771,022 | 10.8% |
+
+The CVODES updates by reason:
+
+| Reason | Updates | CVODES thread time | T [K] | rho [kg/m³] | Y_H |
+|---|---|---|---|---|---|
+| no H or O (Table B's cause) | 241,923 | 4.75 s | 300 to 308 | 0.0110 to 0.0114 | 0 |
+| f_H = 1, no O (H2, H and inerts) | 529,099 | 16.69 s | 201 to 1,261 | 0.0051 to 0.172 | 0 to 5.3e-16 |
+| anything else | 0 | | | | |
+
+The f_H = 1 updates by T band: 271,985 at 200 to 500 K, 253,096 at 500 to 1,000 K, 4,018 at 1,000 to 2,000 K, none above. Every one has Y_H at most 1e-14 (the largest 5.3e-16).
+
+**What the classes are** (inferred from the skip's rule, not traced cell by cell):
+- *No H or O:* the cell's clipped composition is the N2 fill alone (T 300 to 308 K, rho 0.011, the start's 1 kPa N2), yet the skip did not take it. The skip reads the partial densities and counts a negative one as present. So these cells carry a negative trace of some reactive species, which the CVODES path clips to 0. CVODES then integrates pure N2, where every rate is zero.
+- *f_H = 1 at 200 to 500 K:* the same, in H2: the skip takes H2 alone at or below 500 K, so these carry a negative trace of another reactive species.
+- *f_H = 1 above 500 K:* H2 (with N2) heated above the skip's 500 K, from 500 to 1,261 K. With no O present, the only chemistry left is H2's dissociation and the H atoms' recombination.
+- None is the H2 and O2 mixing layer, and none is below the 200 K cold limit: the lead has no O, and the limit froze 296 updates.
+
+**The fallback's share of the wall, a0:** react() took 15.6 s of the run's 183 s (8.5%), and CVODES 21.4 thread-seconds over 4 threads (measured, under the load above). On the base mesh, then, the fallback is about 3 to 9% of the wall (derived: 21.4/4 to 15.6 s over 183 s), not SPEED_PLAN's 33 to 55%. That figure was derived for 3 levels from lever A's Mac timing. a1 (1 level) measures it with finer levels.
+
+## 2. The cover
+
+Neither Table B's f_H axis nor a new table is the right tool for these states. With no O present, f_H = 1 is the degenerate end of Table B's axis (its builder flags f_H 0 and 1 as nodes c cannot describe), and the chemistry left has one degree of freedom. Two rules cover every class measured, without CVODES and without a table.
+
+**Route I, inert after clipping.**
+- *When:* FiniteRate, the cell not skipped, and its clipped mass fractions (as the CVODES path passes them) contain no reactive species.
+- *What:* the cell is set to its clipped, normalised composition, exactly what the CVODES path writes back after an integration that changes nothing.
+- *Why exact* (derived): with no reactive species present every rate of progress is zero (5b's argument), so CVODES returns its start state. The CVODES path then clips and normalises the same vector the route sets. Gate I1 checks this bit for bit.
+
+**Route P, the closed molecule-atom pair (X2 and X: H2 and H, or O2 and O).**
+- *When:*
+  - FiniteRate without the PaSR closure, the cell not skipped and not cold;
+  - every species with a positive clipped mass fraction is X2, X or inert (no reaction changes it), and X2 or X is present;
+  - T is at least 200 K and the medium's tLow of X2 and X, and at most their tHigh (200 to 6,000 K in h2o2_highT), where the medium's NASA-7 data are the mechanism's own (ReactingFlow checks the low and high ranges against Cantera's);
+  - the mechanism passed the pair's check at construction (below).
+- *The chemistry* (derived): every reaction direction that can start from {X2, X, inerts} has the form 2X + M_r ⇌ X2 + M_r. M_r is a three-body collider with the mechanism's efficiencies, or a named spectator such as 2H + H2 ⇌ 2H2. The other directions need a species that is absent, so their rates are zero. With x = [X] and A = 2[X2] + [X] (conserved):
+  - dx/dt = −2 G (x² − [X2]/K_c), with G = Σ_r k_r(T) M_r;
+  - k_r = A_r T^b_r exp(−E_r/(R T)) is the recombination's forward rate, read from Cantera at construction (Arrhenius rates only);
+  - K_c = exp(−(g°_X2 − 2 g°_X)/(R T)) R T / p° comes from the medium's NASA-7 data and the mechanism's reference pressure p°. Cantera computes the reverse rates the same way.
+- *The integration* (derived): over a sub-step with G, K_c and T frozen, the equation is a Riccati equation with the exact solution δ(t) = d δ0 E / (d + δ0 (1 − E)). Here δ = x − x_eq, x_eq is the positive root of x² + x/(2K_c) − A/(2K_c), d is the distance between the two roots, and E = exp(−2 G d t). It is stable at any step length and lands on x_eq in the stiff limit.
+  - Each sub-step is a predictor (G, K_c at the start) and a corrector (G, K_c and T at the predicted midpoint), and T comes from the fixed internal energy by the medium's inversion after each stage.
+  - A sub-step is halved until its predicted T change is at most 1e-4 T and its X change at most 1% of A. After 100,000 sub-steps the cell falls back to CVODES, counted.
+- *The pair's check at construction:* every direction startable from {X2, X, inerts} must change only X2 and X (the skip's existing closure check) and be of the form above with an Arrhenius rate. Otherwise route P is off for that X, printed with the reaction. In h2o2_highT and h2o2.yaml the reactions are expected (inferred from the files) to be 2H + M ⇌ H2 + M (efficiencies H2 0, H2O 0, AR 0.63), 2H + H2 ⇌ 2H2, and 2O + M ⇌ O2 + M. The routes are off unless set (`ReactingFlow::setPairRoutes`), so every existing test keeps its path. Tier 1 sets them on (`CRUCIBLE_CHEM_ROUTES`, default 1) only after gate P3 passes.
+
+**Order in `react()`:** Table B, the skip, the cold limit, route I, route P, CVODES. The skip's and Table B's code and stored values do not change. No table is rebuilt.
+
+**What this cover leaves to CVODES** (not in the lead; by design, measured later):
+- cells with H and O both present off Table B's f_H band (the mixing layer after t_L, before and after ignition);
+- O-only gas with species other than O2, O and inerts;
+- gas above 6,000 K;
+- route P's sub-step cap.
+
+The plan for the first is to widen Table B's f_H axis toward 0 and 1, with its own gates in TABLE_B.md's style. It is stated when the hot window's counts exist, not tonight.
+
+## 3. The gates, stated before the code
+
+**I1 (route I, exact).** A duct as in `chemistry_skip` 4 (`tests/chemistry_pair_tests.cpp`, both mechanisms), with columns of:
+- N2 at 300 K with a negative trace of H2 (Y −1e-15), of O2 (−1e-15) and of H (−1e-16), and N2 alone at 1,500 K with a negative trace of H2;
+- for route P (gate P2(e)): H2 with N2 (X_H2 0.5) with a negative O2 trace (−1e-15), at 300 K and at 800 K; and pure N2, which the skip takes.
+
+One reaction substep of 1e-6 s with the routes on and one with them off, each on its own flow from the same state:
+- (a) with the routes on, the negative-trace N2 columns are taken by route I, the H2 columns by route P, the pure N2 by the skip, and none is integrated; with them off, every column but the pure N2 is integrated;
+- (b) route I's columns: partial densities and conserved state equal the routes-off result bit for bit.
+
+**P1 (the pair's check).** For each mechanism, the construction finds the reactions named above for H and for O, prints them, and turns route P on for both.
+
+**P2 (route P against CVODES on sampled states).**
+- *The samples:* X = H and X = O (X2 with or without N2) at:
+  - T 300, 500, 800, 1,200, 1,600, 2,000, 2,500, 3,000, 3,500 and 4,000 K;
+  - rho 1e-3, 1e-2, 0.1, 1 and 10 kg/m³;
+  - N2 mass fraction 0 and 0.5;
+  - start atom fraction Y_X 0, 1e-15, 1e-10 and 0.01, and two placed by the pair's equilibrium at the start T and rho (Cantera's equilibrateTV): half of Y_X,eq, and Y_X,eq + (Y_X,max − Y_X,eq)/2 (above it), Y_X,max being all the X element as atoms;
+  - step lengths 1e-7, 1e-5 and 1e-3 s.
+- *The reference:* `ReactionStep` (CVODES, the full mechanism) at rtol 1e-10 and atol 1e-20.
+- *The bars,* at every sample:
+  - (a) |Y_k,route − Y_k,ref| ≤ 1e-6 max(Y_X,ref, Y_X,start) + 1e-16 for X and X2;
+  - (b) |T_route − T_ref| ≤ 1e-6 T_ref;
+  - (c) the inert species' Y unchanged bit for bit, and the X atoms conserved to 1e-14 relative;
+  - (d) no sample hits the sub-step cap;
+  - (e) on I1's duct, the H2 columns' partial densities with the routes on within 1e-14 of the cell's density of the routes-off (CVODES at tier 1's tolerances) result.
+- *Reported, not gated:* tier 1's own CVODES (rtol 1e-6, atol 1e-12) against the same reference, by the same measures, and route P's sub-step counts.
+- *Why these bars:* tier 1's CVODES runs at rtol 1e-6, so a route within 1e-6 of a tight reference is no worse than the integrator it replaces. The 1e-16 absolute floor is 1e-4 of tier 1's atol.
+
+**P3 (the run level: tier 1's lead, bounded).** b0 and b1 rerun a0 and a1 (base mesh and 1 level, 0 to 1 ms, 4 threads) with the routes on.
+- (a) CVODES updates in the lead: **0** at both. Any that remain are reported by reason; they are not a pass.
+- (b) The series: every column of `_series.csv` (outlet flow, F_vac, both Isp_vac, p0, face pressure, c*, both wall heats) within **1e-5 relative** of the fallback run's at every 10 μs sample to 1 ms. The relative difference is |Δ| / max(|ref|, 1e-30), and a value undefined (NaN) in both counts as equal.
+  - *Why 1e-5* (derived): route P agrees with tier 1's CVODES to about its rtol 1e-6 in each cell. Lever A's skip changed cells by at most 1e-14 and moved the series 3.3e-8 by 0.1 ms, so the flow amplifies a cell's change about 1e6 times over that span (derived from SPEED.md 5b). The atol-sized differences here (1e-12) would then give a few 1e-6; 1e-5 leaves a margin over that.
+- (c) Budgets (a) and (c) under 1e-11, as in every tier 1 run.
+- (d) The wall, reported, not gated: the shared machine makes it noisy. For a fair comparison, a fallback run (routes off) and a routes-on run start together, from the same binary and at the same nice, on the base mesh.
+
+**Unchanged (regression):** `ctest -R "chemistry_skip|reaction"` passes as before. Table B's code, its tables and its runtime are not touched.
+
+## 4. Results
+
+(Filled in as measured, below this line; the sections above are not edited after this commit.)
