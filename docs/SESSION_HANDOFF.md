@@ -2,6 +2,16 @@
 
 23 October 2026 · branch `main` (one line). The spray worker (step 5) on `main`; inquiry2 works in `.claude/worktrees/inquiry2` (RL10 contour, AMR, table generalisation, and transport cost in `core/medium.*`, `core/transport.cpp`, `core/flow.*`, `contour.*`: not touched from here). The 6 October state is in this file's git history (`git show 15d6777:docs/SESSION_HANDOFF.md`).
 
+## 25 November 2026, 10:55 CST: i10s STOPPED and HELD (Ben: "stop all tasks being run by you on the backhouse computer")
+
+Stopped by the USAAIO session, by PID (runh.sh 765 first so no `done` file was written, then t1_f 786). It was the
+only Claude job left on backhouse; it had used one core for 1 d 19 h since the 23 Nov boot with no new checkpoint
+(`ck.ckpt` is from 14 Nov 14:42, `ck.ckpt.prev` 5 Nov) and no log line since its restart, so it was stuck or not
+checkpointing; nothing past 14 Nov was lost. `/home/greff/crucible_p0/agree/i10s/.resume_hold` now makes
+resume.sh skip it (CrucibleResume at boot, CrucibleResumeWatch every 30 min). No `done` file. To resume (Ben's
+call): `rm .../agree/i10s/.resume_hold` then `bash /home/greff/resume/resume.sh agree_i10s`. Every other
+registered job has a `done` file.
+
 ## Stopped at (5 November, about 03:40 CST; inquiry, the speed brief: SPEED_PLAN.md, the implicit port, the spray's sub-step)
 
 **Parked by the Director at the usage line (week 48%).** Commits: 28865e3, 7eb8956, 37fde78, cb1f4cb, 95f0ed3, 37a4ba7, 80e4b18 and this park commit, all on `main` and pushed.
