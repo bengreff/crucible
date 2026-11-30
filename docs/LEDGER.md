@@ -157,6 +157,21 @@ The cause is the one named when the bars were guessed: the elements are cell val
 - **Not yet explained.** Candidates, none checked: (1) the turbulent kinetic energy the exit carries, with its 5/3 factor as in the supply's total enthalpy, which is not an element quantity yet (it would need a mass-weighted k of about 1.5e5 m2/s2, a turbulence intensity near 8%, which is high for a nozzle core: guessed); (2) the energy the turbulence correction and the k clip book as sources (`correctionEnergy`, `clippedTurbulentEnergy`); (3) the exit's diffusive energy flux; (4) the second-order error of extrapolating T and the velocities separately. C1 runs without wall functions, so its booked wall heat (33.4 kW into the walls) is the whole conduction.
 - **Next (L4c, to be registered before it is built):** carry rho k at the exit as its own line; print the three booked source energies beside the lines; and have `Flow` expose the outlet's booked energy flow so the elements' total can be compared with it directly, as mass and thrust are. That last step touches core/flow.cpp, which another worker owned tonight.
 
+**L4c, pre-registered** (29 November, about 22:46 CST, by the runfail worker, before its code in `core/ledger.*` and `tests/ledger_c1.cpp` is written; nothing of it is built, backhouse being closed). The same run as L4 and L4b (C1 64 x 12 to 8 ms, the period mean over the last millisecond, elements at the exit face).
+- **What changes, all additive.**
+  - `Element` gains `turbulentEnthalpy` [J/kg], 5/3 k: the engine's total enthalpy is h + u^2 / 2 + 5/3 k (`core/flow.hpp`, the supply's definition). `Ledger` gains the line `turbulent` [W], the sum of dm times it, and the residual subtracts it. With no turbulence the line is zero and is not printed, so L1 to L3, L5 and L6 keep their lines and digits.
+  - `ofChamber` fills it from the exit's rho k (`Flow::turbulence()`), extrapolated to the face as the other fields are and floored at zero.
+  - `Inputs` gains `enthalpyZero`, the supply's dead-state enthalpy on the medium's own zero, and `totalEnergyFlow(inputs)` returns the efflux's total energy flow on that zero: the sum of dm (enthalpyZero + unmixed + bound + thermal + turbulent + (u_a^2 + u_t^2) / 2).
+  - `Flow` books the inlet's and the outlet's total energy flows (`Measurements::inletEnergyFlow`, `outletEnergyFlow`, with integrals; `night_2026-11-29/runfail.md`), so the driver has their period means.
+- **Judged, each at 1%, on the exit-face elements:**
+  1. mass flow against the booked outlet (L4b: 0.025%);
+  2. vacuum thrust against the booked (L4b: 0.65%);
+  3. **the elements' total energy flow against the booked period-mean outlet energy flow, their difference over the available power;**
+  4. the residual over the available power, now with the turbulent line.
+- **Reported beside them, not judged:** the turbulent line; the booked inlet energy flow plus the igniter against the power the ledger takes from the supplies (their difference over the available power: the supply side's own check); the booked budget's closure, inlet + igniter + wall heat - outlet - storage over the available power, which is the engine's and should be at round-off but for the turbulence correction's energy; and the three booked source energies as mean powers over the window (`correctionEnergy`, `clippedTurbulentEnergy`, `prescribedTurbulentEnergy`).
+- **What each outcome would say.** If 3 passes and 4 fails, the elements carry what the engine sends out and the 1.9% is on the supply side or in a booked source: the reported lines say which. If 3 fails by about the residual, the elements miss energy the outlet carries (the exit's conduction and viscous work, or the extrapolation). If the turbulent line is about 1.9% of the available power, candidate (1) was the cause.
+- **Expected:** 1 and 2 pass as before. No firm prediction for 3 and 4: candidate (1) needs a mass-weighted k near 1.5e5 m2/s2 (guessed high for a nozzle core), so 4 is more likely to fail again, with 3 and the reported lines locating the rest.
+
 
 **L6, the relativistic extension: (b) to (e) PASS, (a) FAILS as registered** (29 November 2026, backhouse RAM disk, gcc 13, 0 warnings; measured; output in docs/evidence/antimatter/particle_checks_2026-11-29.txt).
 

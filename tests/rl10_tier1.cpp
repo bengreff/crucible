@@ -520,7 +520,12 @@ int runCase(const Setup& s) {
   auto sample = [&]() {
     Sample x;
     x.t = amr.time();
-    const Measurements composite = amr.measurements(), mean = periodMean(composite, previousComposite);
+    // The implicit step's passing branch (steps over the sample spacing) keeps the step end's own rates here: its
+    // samples are interpolated between step ends, and a mean since the last call would lag by half a step. Its own
+    // period means come from the composite's integrals, interpolated at the samples (IMPLICIT_TIER1.md; the implicit
+    // worker's, after this port).
+    const Measurements composite = amr.measurements();
+    const Measurements mean = s.implicitDt > kSample ? composite : periodMean(composite, previousComposite);
     previousComposite = composite;
     x.mdot = mean.outletMassFlow;
     x.fvac = mean.inletMomentumFlux + mean.wallAxialForce + mean.bodyAxialForce;
