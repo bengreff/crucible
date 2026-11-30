@@ -1,5 +1,5 @@
 // Checks of the MHD step, as pre-registered in docs/evidence/MHD.md, section 5. Run one at a time by name:
-// crucible_mhd_tests a0|a|a2|b|b2|c|d|d2|e|f|g|h|i|s (no argument: the quick ones, a0 a f s).
+// crucible_mhd_tests a0|a|a2|b|b2|c|d|d2|e|f|g|h|i|i2|s (no argument: the quick ones, a0 a f s).
 #include "core/flow.hpp"
 #include "core/medium.hpp"
 #include "core/mhd.hpp"
@@ -420,6 +420,43 @@ void i() {
     check(order>=1.8,"I largest b_theta order, 32 to 64",order,1.8);
 }
 
+// I2 (MHD.md section 16): the rotation in a vacuum field whose lines do not reach the side wall (k R the first zero of
+// J1, so the wall is a field line). Returns the largest and the volume-weighted RMS |b_theta| over S.
+std::array<double,2> isorotation2(int n) {
+    const double b0=1,eps=0.05,k=3.8317059702075125,omega=0.1,p0=1;
+    MhdDefinition md;md.gas=cylinder(n,n,1.0);
+    md.applied.flux=[=](double z,double r){return kRoot*(b0*r*r/2+eps*r*std::cyl_bessel_j(1.0,k*r)*std::cosh(k*(z-0.5)));};
+    md.applied.field=[=](double z,double r){
+        return std::array<double,2>{kRoot*(b0+eps*k*std::cyl_bessel_j(0.0,k*r)*std::cosh(k*(z-0.5))),
+                                    -kRoot*eps*k*std::cyl_bessel_j(1.0,k*r)*std::sinh(k*(z-0.5))};
+    };
+    Mhd m(md);
+    std::vector<Primitive> cells(m.mesh().cells.size());std::vector<double> ut(cells.size());
+    for(std::size_t q=0;q<cells.size();++q) {
+        const auto& cell=m.mesh().cells[q];
+        cells[q]=Primitive{1,0,0,p0+0.5*omega*omega*cell.radialSecondMoment};ut[q]=omega*cell.r;
+    }
+    m.setInitialState(cells,ut,zeros(m),{});
+    m.advanceTo(1.0);m.refreshCells();
+    double largest=0,sum=0,volume=0;
+    for(std::size_t q=0;q<cells.size();++q) {
+        const double b=std::abs(m.cell(q).bt),v=m.mesh().cells[q].volume;
+        largest=std::max(largest,b);sum+=b*b*v;volume+=v;
+    }
+    const double scale=omega*eps*k*0.5818652*std::sinh(k*0.5);
+    const auto s=m.measurements();
+    std::printf("I2 n %d: steps %llu, largest |b_theta| over S %.4e, RMS over S %.4e (S %.5f), mass %.2e, energy %.2e\n",n,
+                static_cast<unsigned long long>(s.steps),largest/scale,std::sqrt(sum/volume)/scale,scale,s.massBalanceError,s.energyBalanceError);
+    return {largest/scale,std::sqrt(sum/volume)/scale};
+}
+void i2() {
+    std::vector<std::array<double,2>> r;for(int n:{16,32,64}) r.push_back(isorotation2(n));
+    check(r[2][0]<1e-2,"I2 largest b_theta over S at 64",r[2][0],1e-2);
+    const double largestOrder=std::log2(r[1][0]/r[2][0]),rmsOrder=std::log2(r[1][1]/r[2][1]);
+    check(largestOrder>=0.9,"I2 largest b_theta order, 32 to 64",largestOrder,0.9);
+    check(rmsOrder>=1.4,"I2 RMS b_theta order, 32 to 64",rmsOrder,1.4);
+}
+
 // S: Spitzer against the Formulary's hand values.
 void s() {
     const double hi=spitzerResistivity(1e20,100,1),lo=spitzerResistivity(1e20,1,1);
@@ -437,7 +474,7 @@ int main(int argc,char** argv) {
         try {
             if(name=="a0") a0(); else if(name=="a") a(); else if(name=="b") b(); else if(name=="c") c();
             else if(name=="d") dcheck(); else if(name=="e") e(); else if(name=="f") f(); else if(name=="g") g();
-            else if(name=="s") s(); else if(name=="b2") b2(); else if(name=="d2") d2(); else if(name=="h") h(); else if(name=="i") i(); else if(name=="a2") a2(); else { std::printf("unknown check %s\n",name.c_str());++failures; }
+            else if(name=="s") s(); else if(name=="b2") b2(); else if(name=="d2") d2(); else if(name=="h") h(); else if(name=="i") i(); else if(name=="a2") a2(); else if(name=="i2") i2(); else { std::printf("unknown check %s\n",name.c_str());++failures; }
         } catch(const std::exception& x) { std::printf("FAIL %s threw: %s\n",name.c_str(),x.what());++failures; }
     }
     std::printf("%d failed\n",failures);
