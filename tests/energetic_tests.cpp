@@ -2,6 +2,7 @@
 // pre-registered in docs/evidence/ANTIMATTER.md, section 4.
 #include "core/coil.hpp"
 #include "core/energetic.hpp"
+#include "core/flow.hpp"
 #include "core/ledger.hpp"
 
 #include <algorithm>
@@ -386,9 +387,108 @@ void ledgerOnEscapes() {
             check(std::fabs(l.residual)/l.availablePower<=1e-10,"P7b decay off: the residual, of P_av",std::fabs(l.residual)/l.availablePower,1e-10);
             const double cross=std::fabs(population.deviceImpulse()-l.thrust)/t.bornScalarMomentum;
             check(cross<=1e-10,"P7c device-side thrust against the ledger's F",cross,1e-10);
+            // P7e: the same sums compensated (Neumaier), by the tally's formula and by the ledger's split formula.
+            struct Compensated {
+                double sum{},carry{};
+                void add(double x) {
+                    const double t2=sum+x;
+                    carry+=std::fabs(sum)>=std::fabs(x)?(sum-t2)+x:(x-t2)+sum;
+                    sum=t2;
+                }
+                [[nodiscard]] double value() const { return sum+carry; }
+            } byTally,byLedger;
+            double naive=0;
+            for(const auto& e:population.escaped()) {
+                const double ut=std::hypot(e.ux,e.uy),u2=e.ux*e.ux+e.uy*e.uy+e.uz*e.uz;
+                const double g=std::sqrt(1+u2/(kC*kC)),gz=std::sqrt(1+e.uz*e.uz/(kC*kC));
+                const double tallyTerm=e.weight*e.mass*u2/(g+1);
+                naive+=tallyTerm;
+                byTally.add(tallyTerm);
+                const double dm=e.weight*e.mass;
+                byLedger.add(dm*e.uz*e.uz/(gz+1)+dm*ut*ut/(g+gz));
+            }
+            const double agree=std::fabs(byTally.value()/byLedger.value()-1),drift=std::fabs(naive/byTally.value()-1);
+            std::printf("P7e naive tally sum %s the tally's own; its distance from the compensated sum %.3e\n",naive==t.escapedEnergy?"equals":"differs from",drift);
+            check(agree<=1e-14,"P7e compensated sums by the two formulas agree",agree,1e-14);
+            check(drift>=0.5*2.529e-13,"P7e the naive sum's drift is at least half of P7a's 2.5e-13",drift,0.5*2.529e-13);
+            // D3: with a Flow attached and stopping off, the same tallies bit for bit.
+            Definition definition;
+            Flow medium(definition);
+            Population attached(nozzle,settings,medium);
+            isotropicPairs(attached,10000,11,kU);
+            attached.run(dt,1e-5);
+            const energetic::Tally& a2=attached.tally();
+            const bool same=a2.escapedMomentum==t.escapedMomentum&&a2.escapedEnergy==t.escapedEnergy&&a2.fieldImpulse==t.fieldImpulse
+                            &&a2.steps==t.steps&&a2.escapedScalarMomentum==t.escapedScalarMomentum;
+            check(same,"D3 a Flow attached, stopping off: the tallies bit for bit",same?0.0:1.0,0);
         } else {
             check(std::fabs(l.residual)/l.availablePower<=1e-10,"P7d decay on: the residual, of P_av",std::fabs(l.residual)/l.availablePower,1e-10);
         }
+    }
+}
+
+// D1 and D2: deposition into a medium through Flow::exchange.
+void deposition() {
+    const field::Uniform none(0);
+    const double beta=0.5,u=beta/std::sqrt(1-beta*beta)*kC,rho=100;
+    const double zOverA=499.19,excitation=85.7*1.602176634e-19;  // air (PDG), declared for the perfect gas
+    const double m=energetic::kPionMass,k0=m*u*u/(std::sqrt(1+u*u/(kC*kC))+1);
+    const double rate=energetic::betheStopping(m,energetic::kElementaryCharge,u,zOverA,excitation)*rho;  // J/m
+    energetic::Settings settings;
+    settings.stopping.on=true;
+    settings.stopping.zOverA=zOverA;
+    settings.stopping.excitation=excitation;
+    std::printf("D: pi+ at beta 0.5, kinetic %.4f MeV, Bethe loss %.4f MeV/m at rho 100 kg/m^3\n",k0/1.602176634e-13,rate/1.602176634e-13);
+    {
+        Definition definition;
+        Flow flow(definition);
+        flow.setUniform(Primitive{rho,0,0,1e7});
+        const double before=flow.measurements().energy;
+        Population population(none,settings,flow);
+        for(int k=0;k<1000;++k) {
+            Particle p=energetic::pion(1,0,0,u,1e11);
+            p.z=0.05;
+            population.add(p);
+        }
+        population.run(0.01*k0/(rate*beta*kC),1e-6);
+        const Measurements after=flow.measurements();
+        const energetic::Tally& t=population.tally();
+        std::printf("D1 deposited %.6e J, stopped %.0f, coarse steps %ld\n",t.depositedEnergy,t.stoppedCount,t.coarseLosses);
+        const double e1=std::fabs(after.exchangedEnergy/t.depositedEnergy-1),e2=std::fabs(after.exchangedMomentum/t.depositedMomentum-1);
+        const double e3=std::fabs((after.energy-before)/t.depositedEnergy-1);
+        const double e4=std::fabs(t.bornEnergy-(t.escapedEnergy+t.absorbedEnergy+population.inFlightEnergy()+t.depositedEnergy))/t.bornEnergy;
+        check(e1<=1e-12,"D1 the Flow's exchanged energy against the deposited",e1,1e-12);
+        check(e2<=1e-12,"D1 the Flow's exchanged axial momentum against the deposited",e2,1e-12);
+        check(e3<=1e-12,"D1 the gas's energy rise against the deposited",e3,1e-12);
+        check(e4<=1e-12,"D1 the population's energy identity with deposition",e4,1e-12);
+    }
+    {
+        Definition definition;
+        Flow flow(definition);
+        flow.setUniform(Primitive{rho,0,0,1e7});
+        Population population(none,settings,flow);
+        Particle p=energetic::pion(1,0,0,u,1);
+        p.z=0.05;
+        population.add(p);
+        const double dt=0.001*k0/(rate*beta*kC);
+        double path=0;
+        while(!population.particles().empty()&&population.time()<1e-6) {
+            const Particle& q=population.particles().front();
+            path=q.path+dt*std::sqrt(q.ux*q.ux+q.uy*q.uy+q.uz*q.uz)/q.gamma();
+            population.advance(dt);
+        }
+        // The continuous-slowing-down range from beta gamma 0.577 to 0.1 by Simpson's rule on 2,000 intervals.
+        const double lo=0.1,hi=u/kC;
+        const int n=2000;
+        auto f=[&](double bg) {
+            const double g=std::sqrt(1+bg*bg);
+            return m*kC*kC*(bg/g)/(energetic::betheStopping(m,energetic::kElementaryCharge,bg*kC,zOverA,excitation)*rho);
+        };
+        double sum=f(lo)+f(hi);
+        for(int k=1;k<n;++k) sum+=(k%2?4:2)*f(lo+(hi-lo)*k/n);
+        const double range=sum*(hi-lo)/(3*n);
+        std::printf("D2 stopped after %.6f m; CSDA range %.6f m\n",path,range);
+        check(std::fabs(path/range-1)<=1e-2,"D2 the path to stopping against the CSDA range",std::fabs(path/range-1),1e-2);
     }
 }
 } // namespace
@@ -408,6 +508,7 @@ int main(int argc,char** argv) {
         zeroField();
         decays();
         ledgerOnEscapes();
+        deposition();
     }
     std::printf("%d failed\n",failures);
     return failures?1:0;

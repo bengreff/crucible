@@ -5,6 +5,8 @@
 #include <cstdint>
 #include <vector>
 
+namespace crucible { class Flow; }
+
 // Energetic charged products as a relativistic particle population in an applied field (docs/evidence/ANTIMATTER.md,
 // section 2). The population's form follows the spray's parcels (core/spray.hpp): a weight (real particles per
 // macro-particle), its own random stream, and running totals of what it exchanges with the device. Escaping
@@ -29,6 +31,7 @@ struct Particle {
     Species species{Species::Other};
     std::uint64_t random{};
     double born{};  // lab time of birth [s]
+    double path{};  // distance travelled since birth [m] (the spray parcel's `distance`)
     [[nodiscard]] double gamma() const;
     [[nodiscard]] double r() const;
 };
@@ -43,8 +46,21 @@ struct Boundary {
     Face back{Face::Open}, exit{Face::Open}, side{Face::Open};
 };
 
+// Energy loss in a medium (ANTIMATTER.md, section 8): the Bethe mean rate, no density effect or shell corrections.
+// zOverA [mol/kg] and excitation, the mean excitation energy I [J], are taken from the medium's species when zero.
+struct Stopping {
+    bool on{false};
+    double zOverA{0}, excitation{0};
+    double floorBetaGamma{0.1};  // below it the particle is stopped where it is
+    double coarseFraction{0.05}; // steps losing more than this fraction of the kinetic energy are counted
+};
+// The Bethe mean mass stopping power [J m^2/kg] of a particle of rest mass `mass` [kg], charge [C] and momentum per
+// rest mass u [m/s] in a material of zOverA [mol/kg] and mean excitation energy [J]: -dE/dx = it times the density.
+double betheStopping(double mass,double charge,double u,double zOverA,double excitation);
+
 struct Settings {
     Boundary boundary;
+    Stopping stopping;
     bool decay{false};      // charged pions decay to muons (pi -> mu nu), the muons stable (ANTIMATTER.md)
     bool dilation{true};    // the proper age advances by dt / gamma (false: by dt)
     std::uint64_t seed{1};
@@ -59,6 +75,10 @@ struct Tally {
     double fieldImpulse{};      // the axial momentum the field gave the particles (minus the coils' impulse)
     double decays{}, decayReleased{};  // decays, and the kinetic energy they released (rest-mass difference) [J]
     double radiatedEnergy{}, radiatedMomentum{};  // the neutrinos' energy and axial momentum
+    // Into the medium (Flow::exchange): kinetic energy lost, its axial momentum, the magnitude of the azimuthal
+    // momentum the swirl-free gas cannot take (its energy is still deposited), particles stopped in the medium.
+    double depositedEnergy{}, depositedMomentum{}, droppedSwirl{}, stoppedCount{};
+    long coarseLosses{};
     long steps{};               // particle steps taken
 };
 
@@ -72,6 +92,9 @@ struct Escape {
 class Population {
 public:
     Population(const field::Field& field,Settings settings);
+    // With a medium: with settings.stopping.on, each step's energy loss inside the medium's mesh goes to its cells
+    // through Flow::exchange at the end of advance(), as the spray's exchange.
+    Population(const field::Field& field,Settings settings,Flow& medium);
     // A particle born now (its lab birth time is the population's time); draws its decay age if it decays.
     void add(Particle particle);
     // Moves every live particle across dt: drift dt/2, the Boris rotation in the field there, drift dt/2; then
@@ -91,8 +114,11 @@ public:
     [[nodiscard]] double deviceImpulse() const;
     // The ledger's inputs for the efflux over a period [s] (rates are the totals divided by it): each escape one
     // relativistic element; available power the born kinetic energy plus the decays' release; wall heat the
-    // absorbed kinetic energy; storage what is still in flight; radiated the neutrinos.
+    // absorbed kinetic energy; storage what is still in flight plus what was deposited in the medium; radiated the
+    // neutrinos. A combined ledger with the medium's own elements must not add the deposition again.
     [[nodiscard]] ledger::Inputs efflux(double period) const;
+    // The last advance()'s deposits per cell of the medium, Flow::exchange's input (ns + 3 per cell, no mass).
+    [[nodiscard]] const std::vector<double>& exchanged() const { return amounts_; }
 
     // The step alone, for tests: one drift-kick-drift of a particle across dt; returns the axial impulse per rest
     // mass the field gave it [m/s].
@@ -110,6 +136,13 @@ private:
     Tally tally_;
     double time_{};
     std::uint64_t nextId_{};
+    Flow* medium_{};
+    std::size_t speciesCount_{};
+    std::vector<double> amounts_, zOverA_, zLnI_;  // per cell deposits; per species Z/A [mol/kg] and Z ln(I) / A
+    // The cell of the medium's mesh holding (z, r), or -1 outside it.
+    [[nodiscard]] int locate(double z,double r) const;
+    // The step's loss in the medium; false if the particle stopped (it is then removed).
+    bool deposit(Particle& particle,double dt);
     // Which face (0 back, 1 exit, 2 side) the step from (z0, r0) to (z1, r1) crossed first, or -1.
     [[nodiscard]] int crossed(double z0,double r0,double z1,double r1) const;
 };

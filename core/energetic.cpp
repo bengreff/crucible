@@ -1,5 +1,9 @@
 #include "core/energetic.hpp"
+#include "core/flow.hpp"
 
+#include <algorithm>
+#include <array>
+#include <cctype>
 #include <cmath>
 #include <limits>
 #include <numbers>
@@ -20,7 +24,52 @@ std::uint64_t mix(std::uint64_t z) {
     return z^(z>>31);
 }
 bool isPion(Species s) { return s==Species::PionPlus||s==Species::PionMinus; }
+constexpr double kMeVJoule=1.602176634e-13;
+constexpr double kElectronMass=9.1093837015e-31;  // kg
+// Atoms the stopping model knows: symbol, Z, mean excitation energy per atom [eV] (ANTIMATTER.md, section 8).
+struct Atom { const char* symbol; double z, excitation; };
+constexpr std::array<Atom,6> kAtoms{{{"Ar",18,188.0},{"He",2,41.8},{"H",1,19.2},{"C",6,78.0},{"N",7,82.0},{"O",8,95.0}}};
+// Electrons and sum Z ln(I [J]) per molecule of a species named by its formula (H2O, OH, N2, AR, ...); false if it
+// holds an atom the model does not know.
+bool electrons(const std::string& name,double& z,double& zLnI) {
+    z=zLnI=0;
+    std::size_t i=0;
+    while(i<name.size()) {
+        const Atom* found=nullptr;
+        std::size_t width=0;
+        for(const Atom& a:kAtoms) {
+            const std::size_t n=std::char_traits<char>::length(a.symbol);
+            if(i+n>name.size()) continue;
+            bool match=true;
+            for(std::size_t k=0;k<n;++k)
+                match=match&&std::toupper(static_cast<unsigned char>(name[i+k]))==std::toupper(static_cast<unsigned char>(a.symbol[k]));
+            // A one-letter symbol must not be the start of a two-letter one written in mixed case (Ar, He).
+            if(match&&n==1&&i+1<name.size()&&std::islower(static_cast<unsigned char>(name[i+1]))) match=false;
+            if(match&&n>width) { found=&a;width=n; }
+        }
+        if(!found) return false;
+        i+=width;
+        double count=0;
+        bool digits=false;
+        while(i<name.size()&&std::isdigit(static_cast<unsigned char>(name[i]))) { count=10*count+(name[i++]-'0');digits=true; }
+        const double atoms=digits?count:1;
+        z+=atoms*found->z;
+        zLnI+=atoms*found->z*std::log(found->excitation*1.602176634e-19);
+    }
+    return z>0;
+}
 } // namespace
+
+double betheStopping(double mass,double charge,double u,double zOverA,double excitation) {
+    const double mec2=kElectronMass*kC*kC;
+    const double bg2=u*u/(kC*kC),g=std::sqrt(1+bg2),beta2=bg2/(1+bg2);
+    const double ratio=kElectronMass/mass;
+    const double wMax=2*mec2*bg2/(1+2*g*ratio+ratio*ratio);
+    const double zc=charge/kElementaryCharge;
+    const double k=0.307075*kMeVJoule*1e-4;  // K = 4 pi N_A r_e^2 m_e c^2 [J m^2/mol]
+    const double bracket=0.5*std::log(2*mec2*bg2*wMax/(excitation*excitation))-beta2;
+    return k*zc*zc*zOverA*bracket/beta2;
+}
 
 double uniform(std::uint64_t& state) {
     state+=0x9E3779B97F4A7C15ull;
@@ -42,6 +91,79 @@ Particle pion(int sign,double ux,double uy,double uz,double weight) {
 }
 
 Population::Population(const field::Field& field,Settings settings):field_(field),settings_(settings) {}
+
+Population::Population(const field::Field& field,Settings settings,Flow& medium):field_(field),settings_(settings),medium_(&medium) {
+    const auto& species=medium.medium().species();
+    speciesCount_=species.size();
+    for(const auto& s:species) {
+        double z,zLnI;
+        const bool known=electrons(s.name,z,zLnI);
+        // molarMass in kg/kmol is g/mol: Z / M [mol/g], times 1000 for mol/kg.
+        zOverA_.push_back(known?1000*z/s.molarMass:std::numeric_limits<double>::quiet_NaN());
+        zLnI_.push_back(known?1000*zLnI/s.molarMass:std::numeric_limits<double>::quiet_NaN());
+    }
+    amounts_.assign(medium.mesh().cells.size()*(speciesCount_+3),0.0);
+}
+
+int Population::locate(double z,double r) const {
+    const Mesh& mesh=medium_->mesh();
+    if(!(z>=0&&z<mesh.dz*mesh.nz&&r>=0)) return -1;
+    const int i=std::min(static_cast<int>(z/mesh.dz),mesh.nz-1);
+    const double wall=mesh.wallRadiusAt(i,z);
+    if(r>wall) return -1;
+    const auto it=std::upper_bound(mesh.fraction.begin(),mesh.fraction.end(),r/wall);
+    const int j=std::clamp(static_cast<int>(it-mesh.fraction.begin())-1,0,mesh.nr-1);
+    return static_cast<int>(mesh.index(i,j));
+}
+
+bool Population::deposit(Particle& p,double dt) {
+    const double r=p.r();
+    const int cell=locate(p.z,r);
+    if(cell<0) return true;
+    const Stopping& stopping=settings_.stopping;
+    double zOverA=stopping.zOverA,excitation=stopping.excitation;
+    if(!(zOverA>0)||!(excitation>0)) {
+        const std::vector<double> y=medium_->massFractions(static_cast<std::size_t>(cell));
+        double za=0,zl=0;
+        for(std::size_t k=0;k<speciesCount_;++k) {
+            if(y[k]==0) continue;
+            za+=y[k]*zOverA_[k];
+            zl+=y[k]*zLnI_[k];
+        }
+        if(!(za>0)) throw std::runtime_error("Population: the medium's species need a declared Z/A and I for stopping");
+        if(!(zOverA>0)) zOverA=za;
+        if(!(excitation>0)) excitation=std::exp(zl/za);
+    }
+    const double rho=medium_->cellPrimitive(static_cast<std::size_t>(cell)).rho;
+    const double u2=squared(p.ux,p.uy,p.uz),u=std::sqrt(u2),g=std::sqrt(1+u2/(kC*kC));
+    const double k0=p.mass*u2/(g+1);
+    bool stop=u/kC<stopping.floorBetaGamma;
+    double loss=k0,scale=0;
+    if(!stop) {
+        loss=betheStopping(p.mass,p.charge,u,zOverA,excitation)*rho*dt*u/g;
+        if(!(loss<k0)) { stop=true;loss=k0; }
+        else {
+            if(loss>stopping.coarseFraction*k0) ++tally_.coarseLosses;
+            // The kinetic energy left, k1 = m c^2 (gamma1 - 1), and |u1| = c sqrt((gamma1 - 1)(gamma1 + 1)).
+            const double x=(k0-loss)/(p.mass*kC*kC);
+            scale=kC*std::sqrt(x*(x+2))/u;
+        }
+    }
+    const double w=p.weight;
+    const double dpx=w*p.mass*p.ux*(1-scale),dpy=w*p.mass*p.uy*(1-scale),dpz=w*p.mass*p.uz*(1-scale);
+    double dpr=0,dpt=std::hypot(dpx,dpy);
+    if(r>0) { dpr=(dpx*p.x+dpy*p.y)/r;dpt=std::fabs(dpy*p.x-dpx*p.y)/r; }
+    double* a=&amounts_[static_cast<std::size_t>(cell)*(speciesCount_+3)];
+    a[speciesCount_]+=dpz;
+    a[speciesCount_+1]+=dpr;
+    a[speciesCount_+2]+=w*loss;
+    tally_.depositedEnergy+=w*loss;
+    tally_.depositedMomentum+=dpz;
+    tally_.droppedSwirl+=dpt;
+    if(stop) { tally_.stoppedCount+=w;return false; }
+    p.ux*=scale;p.uy*=scale;p.uz*=scale;
+    return true;
+}
 
 void Population::add(Particle p) {
     p.born=time_;
@@ -124,6 +246,8 @@ int Population::crossed(double z0,double r0,double z1,double r1) const {
 
 void Population::advance(double dt) {
     const Boundary& b=settings_.boundary;
+    const bool stopping=medium_&&settings_.stopping.on;
+    if(stopping) std::fill(amounts_.begin(),amounts_.end(),0.0);
     std::size_t kept=0;
     for(std::size_t k=0;k<live_.size();++k) {
         Particle p=live_[k];
@@ -133,6 +257,8 @@ void Population::advance(double dt) {
         tally_.fieldImpulse+=p.weight*p.mass*du;
         const double g=p.gamma();
         p.age+=settings_.dilation?dt/g:dt;
+        p.path+=dt*std::sqrt(squared(p.ux,p.uy,p.uz))/g;
+        if(stopping&&!deposit(p,dt)) continue;
         const int face=crossed(z0,r0,p.z,p.r());
         if(face>=0) {
             const Boundary::Face kind=face==0?b.back:face==1?b.exit:b.side;
@@ -165,6 +291,7 @@ void Population::advance(double dt) {
     }
     live_.resize(kept);
     time_+=dt;
+    if(stopping) medium_->exchange(amounts_);
 }
 
 void Population::run(double dt,double maxTime) {
@@ -198,7 +325,7 @@ ledger::Inputs Population::efflux(double period) const {
     }
     in.availablePower=(tally_.bornEnergy+tally_.decayReleased)/period;
     in.wallHeat=tally_.absorbedEnergy/period;
-    in.storage=inFlightEnergy()/period;
+    in.storage=(inFlightEnergy()+tally_.depositedEnergy)/period;
     in.radiated=tally_.radiatedEnergy/period;
     in.radiatedMomentum=tally_.radiatedMomentum/period;
     return in;
