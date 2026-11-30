@@ -15,7 +15,20 @@
 // Step C's check 3 (AMR.md, Step C: setup), case c3: 1(b)'s case with its two levels moved by a caller's tag one
 // base column per regrid (every 2 base steps), 400 base steps: check accepts every pattern (each regrid changes it),
 // and 1(b)'s bounds hold on every level's active cells.
-// Arguments: any of 1a 1b 3a 3b c3 (default all) and a thread count (default 4). Step B2's checks (AMR.md,
+// The composite's period means, case pm (docs/evidence/PERIOD_MEAN.md, *Not fixed tonight*; stated 29 November 2026,
+// about 22:35 CST, before Amr::measurements was written): 1(a)'s chamber and levels with both supplies opening from
+// t = 0 on a 2 ms ramp, so the inlet face, the outlet and the wall are each shared between levels. After one base
+// step, 20 sample periods of 4.3 times that step, the last step of each shortened to land on the sample.
+// Amr::measurements() is the composite's Measurements: the levels' booked boundary rates and their integrals summed,
+// and the composite's mass, energy and axial momentum. Pass, over every period:
+//   (a) the period mean's net axial momentum rate (periodMean of two composites) times the period is the change of
+//       the composite's P_z, within 1e-10 of the largest inlet momentum per period;
+//   (b) the period mean's inlet less outlet mass flow times the period is the change of the composite's mass, within
+//       1e-10 of the largest inlet mass per period;
+//   (c) the levels' last-step rates, summed (what tier 1's series and amr_c4 reported before), miss (a) by more than
+//       1,000 times the period mean's miss, so the check fails if the old reporting comes back;
+//   (d) the composite's own last-step rates are those sums, exactly.
+// Arguments: any of 1a 1b 3a 3b c3 pm (default all) and a thread count (default 4). Step B2's checks (AMR.md,
 // Step B2: setup): b1 runs B1 (with the temperature-guess reset) instead of B2, ghost=N sets the ghost
 // width, and dump=PREFIX writes each run's active cells, steps and budget to PREFIX_<case>.bin.
 #include "core/amr.hpp"
@@ -139,6 +152,82 @@ void quiescentChamber() {
     std::printf("      printed, not judged: %d x %d alone after 1,000 steps (t = %.4e s): |u| / a0 %.3e, |p / p0 - 1| %.3e\n",
                 s.nz, s.nr, f.measurements().time, e.speed, e.pressure);
   }
+}
+
+// pm: the composite's period means (the criteria are in the header).
+void periodMeans() {
+  std::printf("pm   the composite's period means: 1(a)'s chamber, its supplies opening from t = 0, base 150 x 16 plus two levels\n");
+  constexpr double p0 = 1e6, t0 = 300;
+  Definition d = rl10Wall(150, 150, 16, 1.7347);
+  d.experiment = Case::Chamber;
+  d.backPressure = d.totalPressure = p0;
+  d.ambientTemperature = d.totalTemperature = t0;
+  d.outletRelaxation = 0;
+  Supply core;
+  core.innerRadius = 0;
+  core.outerRadius = 0.05;
+  core.massFlow = 1;
+  core.totalTemperature = t0;
+  core.composition = {1.0};
+  core.opens = 0;
+  core.ramp = 2e-3;
+  Supply annulus = core;
+  annulus.innerRadius = 0.05;
+  annulus.outerRadius = 0.1;
+  d.supplies = {core, annulus};
+  Amr amr(d, 2);
+  configure(amr);
+  amr.setThreads(threads);
+  const Mesh& base = amr.level(0).mesh();
+  int throat = 0;
+  for (int i = 1; i < base.nz; ++i)
+    if (base.radius[i] + base.radius[i + 1] < base.radius[throat] + base.radius[throat + 1]) throat = i;
+  amr.setActive(1, pattern(amr.level(1), [&](int i, int j) { return (j >> 1) >= 12 || ((i >> 1) >= throat - 10 && (i >> 1) < throat + 10); }));
+  amr.setActive(2, pattern(amr.level(2), [&](int i, int j) {
+    const int i1 = i >> 1, j1 = j >> 1;
+    return j1 >= 26 || (i1 >= 2 * throat - 18 && i1 < 2 * throat + 18);
+  }));
+  const double first = amr.step(), period = 4.3 * first, start = amr.time();
+  auto net = [](const Measurements& x) { return x.inletMomentumFlux - x.outletMomentumFlux + x.wallAxialForce + x.bodyAxialForce; };
+  // The levels' last-step rates, summed: what the composite histories reported before.
+  auto lastStep = [&] {
+    Measurements s;
+    for (int l = 0; l < amr.levels(); ++l) {
+      const auto m = amr.level(l).measurements();
+      s.inletMassFlow += m.inletMassFlow, s.outletMassFlow += m.outletMassFlow;
+      s.inletMomentumFlux += m.inletMomentumFlux, s.outletMomentumFlux += m.outletMomentumFlux;
+      s.wallAxialForce += m.wallAxialForce, s.bodyAxialForce += m.bodyAxialForce;
+      s.wallHeatFlow += m.wallHeatFlow, s.plateHeatFlow += m.plateHeatFlow;
+    }
+    return s;
+  };
+  Measurements previous = amr.measurements();
+  double worstMomentum = 0, worstLast = 0, worstMass = 0, scale = 0, massScale = 0, sums = 0;
+  for (int k = 1; k <= 20; ++k) {
+    amr.advanceTo(start + k * period);
+    const Measurements now = amr.measurements(), mean = periodMean(now, previous), last = lastStep();
+    const double span = now.time - previous.time;
+    worstMomentum = std::max(worstMomentum, std::abs(net(mean) * span - (now.axialMomentum - previous.axialMomentum)));
+    worstLast = std::max(worstLast, std::abs(net(last) * span - (now.axialMomentum - previous.axialMomentum)));
+    worstMass = std::max(worstMass, std::abs((mean.inletMassFlow - mean.outletMassFlow) * span - (now.mass - previous.mass)));
+    scale = std::max(scale, std::abs(mean.inletMomentumFlux) * span);
+    massScale = std::max(massScale, std::abs(mean.inletMassFlow) * span);
+    for (double v : {now.inletMassFlow - last.inletMassFlow, now.outletMassFlow - last.outletMassFlow,
+                     now.inletMomentumFlux - last.inletMomentumFlux, now.outletMomentumFlux - last.outletMomentumFlux,
+                     now.wallAxialForce - last.wallAxialForce, now.bodyAxialForce - last.bodyAxialForce,
+                     now.wallHeatFlow - last.wallHeatFlow, now.plateHeatFlow - last.plateHeatFlow})
+      sums = std::max(sums, std::abs(v));
+    previous = now;
+  }
+  std::printf("  20 periods of %.3e s (4.3 base steps of %.3e s), to t = %.4e s after %llu base steps (%llu redone)\n", period, first,
+              amr.time(), static_cast<unsigned long long>(amr.steps()), static_cast<unsigned long long>(amr.rejectedSteps()));
+  std::printf("  |net rate x period - change of P_z|: %.3e N s with the period's rates, %.3e N s with the last step's (scale %.3e N s)\n",
+              worstMomentum, worstLast, scale);
+  check(worstMomentum <= 1e-10 * scale, "(pm a) the period means close the momentum budget, over the scale", worstMomentum / scale, 1e-10);
+  check(worstMass <= 1e-10 * massScale, "(pm b) the period means close the mass budget, over the scale", worstMass / massScale, 1e-10);
+  check(worstLast > 1e3 * worstMomentum, "(pm c) the last step's rates miss it by over 1,000 times as much (the ratio)",
+        worstLast / worstMomentum, 1e3);
+  check(sums == 0, "(pm d) the composite's last-step rates are the levels' sums", sums, 0);
 }
 
 // 1(b): uniform axial flow in a stretched-ring cylinder.
@@ -446,13 +535,13 @@ int main(int argc, char** argv) {
   std::set<std::string> cases;
   for (int k = 1; k < argc; ++k) {
     const std::string a = argv[k];
-    if (a == "1a" || a == "1b" || a == "3a" || a == "3b" || a == "c3") cases.insert(a);
+    if (a == "1a" || a == "1b" || a == "3a" || a == "3b" || a == "c3" || a == "pm") cases.insert(a);
     else if (a == "b1") b1 = true;
     else if (a.rfind("ghost=", 0) == 0) ghost = std::atoi(a.c_str() + 6);
     else if (a.rfind("dump=", 0) == 0) dumpPrefix = a.substr(5);
     else threads = std::max(1, std::atoi(a.c_str()));
   }
-  if (cases.empty()) cases = {"1a", "1b", "3a", "3b", "c3"};
+  if (cases.empty()) cases = {"1a", "1b", "3a", "3b", "c3", "pm"};
   std::printf("AMR step %s, criteria 1 and 3 (%d threads%s)\n", b1 ? "B1" : "B2", threads,
               ghost > 0 ? (", ghost width " + std::to_string(ghost)).c_str() : "");
   if (cases.count("1b")) uniformFlow();
@@ -460,6 +549,7 @@ int main(int argc, char** argv) {
   if (cases.count("3b")) sod();
   if (cases.count("3a")) acousticPulse();
   if (cases.count("1a")) quiescentChamber();
+  if (cases.count("pm")) periodMeans();
   std::printf("%s (%d failure%s)\n", failures ? "FAILED" : "PASSED", failures, failures == 1 ? "" : "s");
   return failures ? 1 : 0;
 }

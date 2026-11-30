@@ -201,12 +201,43 @@ way), R1 (`runs/r1`, `done` reads exit 0), the other checks (`log/ct.done`).
 3. The moving-window settle judge the lead also listed is already built (tier1_run_definition.md, "Built on 24
    October"; R4 (d) to (g) in tier 1's selftest, 0 failed on the fixed build).
 
-## Commits (after the rebase onto main at 694e1ea, 22:30 CST)
+## Commits on main (fast-forwarded by the lead to cc91307, about 22:33 CST)
 
-The text above and the tests' headers name the pre-registration commits by their SHAs before the rebase. The same
-commits on the rebased line:
-- 84a69e9 is now eecf1af (the i10s diagnosis; F4's text survives as `runfail/f4_spray_tests.patch`, since the spray
+The text above and the tests' headers name the pre-registration commits by their SHAs on my branch before two
+rebases. On `main` they are:
+- 84a69e9 is 2dfb056 (the i10s diagnosis; F4's text survives as `runfail/f4_spray_tests.patch`, since the spray
   worker's own fix and check landed in `tests/spray_tests.cpp` first and that file is theirs);
-- 2e49f4e is now 62ad399 (the explicit failure's mechanism, check 5 and R1 registered);
-- 224f083 is the fix; 9596945 is R1 and the other checks.
-If main moves again before the fast-forward these change once more; the commit subjects identify them.
+- 2e49f4e is fe060dd (the explicit failure's mechanism, check 5 and R1 registered);
+- f2296f5 is the fix (224f083 before the second rebase); 4ea3700 is R1 and the other checks; cc91307 the notes.
+
+## The periodMean port (the lead's next item). Checks pre-registered; code NOT BUILT
+
+Backhouse is off limits from 22:45 CST until the lead's all-clear (the Linux disk is being repaired; the RAM disk
+is wiped). My last ssh was at 22:30:02 and found nothing of mine running. Everything below is written on the Mac
+and is not compiled or run until then.
+
+**What is ported** (PERIOD_MEAN.md, *Not fixed tonight*): tier 1's series and `tests/amr_c4.cpp` sum each level's
+`measurements()`, which are the last step's rates. The last base step before a sample is shortened to land on it.
+- `Amr::measurements()` (new): the composite's `Measurements`. The levels' booked boundary rates and their time
+  integrals are summed (each boundary face is booked by the one level that owns its cell, `Flow::isOwned`), and the
+  mass, energy and axial momentum are the composite's content. The fields that belong to one mesh are left at zero.
+- Tier 1's series takes `periodMean(now, previous)` of two composites for the outlet flow, the gas's part of F_vac,
+  and the wall and plate heat. The previous sample's composite is in the driver's checkpoint, so **tier 1's
+  checkpoint format changes**: a checkpoint from an older binary does not load.
+- The spray's part of F_vac (`ledger().injectionThrust + wallThrust`) is still the last step's. Its integrals live in
+  `core/spray.*`, the spray worker's; not ported here.
+- With the implicit step every step ends on a sample, so its series does not change (derived from the driver's loop).
+  The explicit series changes: its mdot, F_vac, q_wall and q_face become period means.
+
+**Checks, pre-registered** (written 29 November at about 22:35 CST, before `Amr::measurements` was written).
+- **pm** in `tests/amr_subcycling_tests.cpp` (`crucible_amr_subcycling_tests pm` runs it alone): 1(a)'s chamber on
+  the base plus two levels with both supplies opening from 0, 20 periods of 4.3 base steps. (a) the period means
+  close the composite's axial momentum budget over every period within 1e-10 of the inlet's momentum per period;
+  (b) the mass budget likewise; (c) the levels' summed last-step rates miss (a) by over 1,000 times as much; (d) the
+  composite's own last-step rates equal those sums exactly.
+- **P2, the run:** tier 1 development on the base alone, explicit, e1s's settings, to 1 ms (about 45 s on one
+  thread, derived from R1). The end block prints the series' outlet flow summed over its sample periods against
+  the composite's booked outlet mass, and the hot-gas wall heat likewise. Pass: both within 1e-10 relative, and
+  the run's budgets under 1e-11 as before.
+- Tier 1's selftest keeps 0 failed; a restart of P2's run from a checkpoint gives the same series (RESTART.md's
+  tier 1 case, on the new format). Not judged tonight unless time allows; listed so it is not forgotten.
