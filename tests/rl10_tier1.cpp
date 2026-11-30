@@ -1565,6 +1565,8 @@ int main(int argc, char** argv) {
                                              : turbulenceMode == 2 ? Flow::TurbulenceTimeError::Rms
                                                                    : Flow::TurbulenceTimeError::Off;
         setup.implicit.pseudoCflMax = env("CRUCIBLE_T1_PSEUDO_MAX", 0);
+        setup.implicit.andersonDepth = static_cast<int>(env("CRUCIBLE_T1_ANDERSON", 0));                // I3
+        setup.implicit.turbulenceRelaxation = env("CRUCIBLE_T1_TURBULENCE_RELAX", 0);                    // I4
         setup.implicit.predictorOrder = static_cast<int>(env("CRUCIBLE_T1_PREDICTOR", 1));
         if (setup.implicit.predictorOrder != 1 && setup.implicit.predictorOrder != 2)
           throw std::invalid_argument("CRUCIBLE_T1_PREDICTOR: 1 or 2");
@@ -1586,6 +1588,8 @@ int main(int argc, char** argv) {
                                           : "without rho k and rho omega (the bulk alone)",
                     dt > kSample ? "a step longer than the 10 us sample spacing passes samples, read from its interpolant"
                                  : "every step ends on the next sample");
+        std::printf("  Anderson depth %d; the turbulence's own relaxation %.3g (0: off)\n", setup.implicit.andersonDepth,
+                    setup.implicit.turbulenceRelaxation);
         std::printf("  pseudo CFL schedule %s; first iterate order %d; smoother %s\n",
                     setup.implicit.pseudoCflMax > 0 ? strf("up to %.3g", setup.implicit.pseudoCflMax).c_str() : "off",
                     setup.implicit.predictorOrder,

@@ -500,6 +500,10 @@ public:
         int predictorOrder{1};
         Smoother smoother{Smoother::LuSgs};
         int smootherSweeps{2};
+        // I3 (Anderson acceleration over the last andersonDepth differences, 0 off) and I4 (rho k and rho omega damped
+        // apart from the bulk, their update scaled by turbulenceRelaxation; 0 off): IMPLICIT_TIER1.md part 2, check I.
+        int andersonDepth{0};
+        double turbulenceRelaxation{0};
         std::function<void()> project;
     };
     // A print-only probe of the last accepted step (IMPLICIT_TIER1.md part 2, check P; not checkpointed, each step rewrites
@@ -565,6 +569,7 @@ private:
     std::vector<double> implicitKnown_, implicitDelta_, implicitDiagonal_, implicitAxialRate_, implicitRadialRate_;
     std::vector<double> implicitNu_, implicitAxialViscous_, implicitRadialViscous_;
     std::vector<double> implicitRhs_, implicitOld_;  // the red-black and Jacobi smoothers' right-hand side and last pass
+    std::vector<double> andersonX_, andersonG_, andersonWeight_;  // I3's iterates before and after each update, packed
     ImplicitStats implicitStats_;
     ImplicitProbe implicitProbe_;
     void implicitSweeps(double diagonalTime, double pseudoCfl, Smoother smoother = Smoother::LuSgs, int sweeps = 2);

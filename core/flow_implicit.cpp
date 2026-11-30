@@ -287,6 +287,19 @@ double Flow::implicitStep(double dt,const ImplicitControl& control) {
         }
         std::array<double,4> scale{};
         std::array<double,2> turbulenceScale{};
+        // I3 (IMPLICIT_TIER1.md part 2): the last depth + 1 iterates before (andersonX_) and after (andersonG_) each damped
+        // update, packed per cell as the sweeps' unknowns, oldest first; restarted with each attempt.
+        const std::size_t depth=control.andersonDepth>0?static_cast<std::size_t>(control.andersonDepth):0,cells=n*nv;
+        std::size_t stored=0;bool weighted=false;
+        if(depth) { andersonX_.assign((depth+1)*cells,0.0);andersonG_.assign((depth+1)*cells,0.0);andersonWeight_.assign(cells,0.0); }
+        const auto pack=[&](double* out) {
+            for(std::size_t q=0;q<n;++q) {
+                double* o=out+q*nv;
+                for(int k=0;k<4;++k) o[k]=stage_[q][k];
+                for(std::size_t k=0;k<ns_;++k) o[4+k]=speciesStage_[q*ns_+k];
+                for(std::size_t k=0;k<nt_;++k) o[4+ns_+k]=turbulenceStage_[q*nt_+k];
+            }
+        };
         if(!failed) try {
             for(;;++it) {
                 if(control.project) project(stage_,speciesStage_,turbulenceStage_);
@@ -342,11 +355,51 @@ double Flow::implicitStep(double dt,const ImplicitControl& control) {
                     if(dm>0 && d0>dm) pseudo=std::min(control.pseudoCflMax,control.pseudoCfl*d0/dm);
                 }
                 implicitSweeps(a*dt,pseudo,control.smoother,control.smootherSweeps);
+                // I3: the iterate before the update, in the history's newest slot (the oldest dropped when full).
+                std::size_t slot=0;
+                if(depth) {
+                    if(stored==depth+1) {
+                        std::copy(andersonX_.begin()+static_cast<std::ptrdiff_t>(cells),andersonX_.end(),andersonX_.begin());
+                        std::copy(andersonG_.begin()+static_cast<std::ptrdiff_t>(cells),andersonG_.end(),andersonG_.begin());
+                        --stored;
+                    }
+                    slot=stored++;
+                    pack(andersonX_.data()+slot*cells);
+                }
                 // Each cell's update, damped until the cell is admissible (density and rho omega at most halved, rho k
                 // floored at 0 in the iterate; the final state's clip is booked).
                 for(std::size_t q=0;q<n;++q) {
                     const double* du=implicitDelta_.data()+q*nv;
                     const bool held=prescribed(q);
+                    if(nt_ && control.turbulenceRelaxation>0) {
+                        // I4 (IMPLICIT_TIER1.md part 2): the bulk and species damped alone with the turbulence as it was,
+                        // then rho k and rho omega, scaled by the relaxation, damped alone with the new bulk.
+                        double thetaB=1;
+                        if(du[0]<-0.5*stage_[q][0]) thetaB=0.5*stage_[q][0]/(-du[0]);
+                        Conserved u{};
+                        const double* t0=turbulenceStage_.data()+q*nt_;
+                        for(int halve=0;;++halve) {
+                            for(int k=0;k<4;++k) u[k]=stage_[q][k]+thetaB*du[k];
+                            for(std::size_t k=0;k<ns_;++k) trial[k]=speciesStage_[q*ns_+k]+thetaB*du[4+k];
+                            if(admissible(u,trial.data(),t0)) break;
+                            if(halve==20) { thetaB=0;break; }
+                            thetaB*=0.5;
+                        }
+                        if(thetaB>0) { stage_[q]=u;std::copy(trial.begin(),trial.end(),speciesStage_.begin()+static_cast<std::ptrdiff_t>(q*ns_)); }
+                        if(held) continue;
+                        const double r=control.turbulenceRelaxation,dw=du[4+ns_+1],omega=t0[1];
+                        double thetaT=r;
+                        if(thetaT*dw<-0.5*omega) thetaT=0.5*omega/(-dw);
+                        for(int halve=0;;++halve) {
+                            for(std::size_t k=0;k<nt_;++k) trialTurbulence[k]=t0[k]+thetaT*du[4+ns_+k];
+                            trialTurbulence[0]=std::max(trialTurbulence[0],0.0);
+                            if(admissible(stage_[q],speciesStage_.data()+q*ns_,trialTurbulence.data())) break;
+                            if(halve==20) { thetaT=0;break; }
+                            thetaT*=0.5;
+                        }
+                        if(thetaT>0) std::copy(trialTurbulence.begin(),trialTurbulence.end(),turbulenceStage_.begin()+static_cast<std::ptrdiff_t>(q*nt_));
+                        continue;
+                    }
                     double theta=1;
                     if(du[0]<-0.5*stage_[q][0]) theta=0.5*stage_[q][0]/(-du[0]);
                     if(nt_ && !held) {
@@ -366,6 +419,76 @@ double Flow::implicitStep(double dt,const ImplicitControl& control) {
                     if(theta>0) {
                         stage_[q]=u;std::copy(trial.begin(),trial.end(),speciesStage_.begin()+static_cast<std::ptrdiff_t>(q*ns_));
                         std::copy(trialTurbulence.begin(),trialTurbulence.end(),turbulenceStage_.begin()+static_cast<std::ptrdiff_t>(q*nt_));
+                    }
+                }
+                // I3: the iterate after the update in the same slot; with two or more stored, the type-II Anderson mix
+                // g_m - sum_i gamma_i (g_(i+1) - g_i), gamma the weighted least-squares fit of f_m = g_m - x_m by the
+                // differences f_(i+1) - f_i (normal equations, a ridge of 1e-12 of their trace).
+                if(depth) {
+                    pack(andersonG_.data()+slot*cells);
+                    if(stored>=2) {
+                        if(!weighted) for(std::size_t q=0;q<n;++q) {
+                            const double v=m.cells[q].volume;double* w=andersonWeight_.data()+q*nv;
+                            for(std::size_t k=0;k<4;++k) w[k]=scale[k]>0?v/sq(scale[k]):0.0;
+                            for(std::size_t k=0;k<ns_;++k) w[4+k]=scale[0]>0?v/sq(scale[0]):0.0;
+                            for(std::size_t k=0;k<nt_;++k) w[4+ns_+k]=!prescribed(q) && turbulenceScale[k]>0?v/sq(turbulenceScale[k]):0.0;
+                        }
+                        weighted=true;
+                        const std::size_t p=stored-1;
+                        const double* X=andersonX_.data();const double* G=andersonG_.data();
+                        // f_j at component c: G[j cells + c] - X[j cells + c]; column i: f_(i+1) - f_i.
+                        const auto f=[&](std::size_t j,std::size_t c) { return G[j*cells+c]-X[j*cells+c]; };
+                        std::vector<double> A(p*p,0.0),b(p,0.0),gamma(p,0.0);
+                        for(std::size_t c=0;c<cells;++c) {
+                            const double w=andersonWeight_[c];
+                            if(w==0) continue;
+                            const double last=f(p,c);
+                            for(std::size_t i=0;i<p;++i) {
+                                const double di=f(i+1,c)-f(i,c);
+                                b[i]+=w*di*last;
+                                for(std::size_t j=0;j<=i;++j) A[i*p+j]+=w*di*(f(j+1,c)-f(j,c));
+                            }
+                        }
+                        double trace=0;
+                        for(std::size_t i=0;i<p;++i) { for(std::size_t j=0;j<i;++j) A[j*p+i]=A[i*p+j];trace+=A[i*p+i]; }
+                        for(std::size_t i=0;i<p;++i) A[i*p+i]+=1e-12*trace;
+                        // Gaussian elimination with partial pivoting; a zero or non-finite pivot skips the mix.
+                        bool solved=trace>0 && std::isfinite(trace);
+                        for(std::size_t col=0;col<p && solved;++col) {
+                            std::size_t pivot=col;
+                            for(std::size_t r=col+1;r<p;++r) if(std::abs(A[r*p+col])>std::abs(A[pivot*p+col])) pivot=r;
+                            if(!(std::abs(A[pivot*p+col])>0) || !std::isfinite(A[pivot*p+col])) { solved=false;break; }
+                            if(pivot!=col) { for(std::size_t j=0;j<p;++j) std::swap(A[col*p+j],A[pivot*p+j]);std::swap(b[col],b[pivot]); }
+                            for(std::size_t r=col+1;r<p;++r) {
+                                const double factor=A[r*p+col]/A[col*p+col];
+                                for(std::size_t j=col;j<p;++j) A[r*p+j]-=factor*A[col*p+j];
+                                b[r]-=factor*b[col];
+                            }
+                        }
+                        if(solved) for(std::size_t i=p;i-->0;) {
+                            double s=b[i];
+                            for(std::size_t j=i+1;j<p;++j) s-=A[i*p+j]*gamma[j];
+                            gamma[i]=s/A[i*p+i];
+                            if(!std::isfinite(gamma[i])) solved=false;
+                        }
+                        // Each cell takes the mix where it is admissible (rho k floored at 0, a wall-function cell's
+                        // turbulence the update's), else keeps the update.
+                        if(solved) for(std::size_t q=0;q<n;++q) {
+                            const bool held=prescribed(q);
+                            const auto mixed=[&](std::size_t c) {
+                                double x=G[p*cells+c];
+                                for(std::size_t i=0;i<p;++i) x-=gamma[i]*(G[(i+1)*cells+c]-G[i*cells+c]);
+                                return x;
+                            };
+                            Conserved u{};
+                            for(int k=0;k<4;++k) u[static_cast<std::size_t>(k)]=mixed(q*nv+static_cast<std::size_t>(k));
+                            for(std::size_t k=0;k<ns_;++k) trial[k]=mixed(q*nv+4+k);
+                            for(std::size_t k=0;k<nt_;++k) trialTurbulence[k]=held?turbulenceStage_[q*nt_+k]:mixed(q*nv+4+ns_+k);
+                            if(nt_) trialTurbulence[0]=std::max(trialTurbulence[0],0.0);
+                            if(!admissible(u,trial.data(),nt_?trialTurbulence.data():nullptr)) continue;
+                            stage_[q]=u;std::copy(trial.begin(),trial.end(),speciesStage_.begin()+static_cast<std::ptrdiff_t>(q*ns_));
+                            std::copy(trialTurbulence.begin(),trialTurbulence.end(),turbulenceStage_.begin()+static_cast<std::ptrdiff_t>(q*nt_));
+                        }
                     }
                 }
             }

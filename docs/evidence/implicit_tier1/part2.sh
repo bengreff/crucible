@@ -5,7 +5,7 @@
 #   copy this work's tree (git archive HEAD) to $ROOT/p2/src first, then:
 #   ROOT=... setsid -f nohup bash part2.sh > $ROOT/p2/part2.out 2>&1 < /dev/null
 # Builds the part-2 tree at -j 4, then one run at a time (each at most 15 min), then writes $ROOT/p2/judge.txt.
-# About 25 min in all (guessed). References: b10 on the old disk; n40x is rerun here (x40) on the second build
+# About 30 min in all (guessed). References: b10 on the old disk; n40x is rerun here (x40) on the second build
 # (f2780444), since its RAM-disk copy is gone. If runfail's period-mean port is on main by then, the rate columns of
 # I0's comparisons take the 1e-12 bar of its amendment (the state columns stay bit for bit).
 set -u
@@ -41,6 +41,9 @@ run p10 $NEW 10e-6 10e-3 $X                                   # I0: against b10
 run pP $NEW 40e-6 8.5e-3 CRUCIBLE_T1_TIME_TURBULENCE=1        # check P: the probe on n40's settings
 run pK $NEW 40e-6 10e-3 CRUCIBLE_T1_TIME_TURBULENCE=2         # K2': F2
 run pI1 $NEW 40e-6 10e-3 $X CRUCIBLE_T1_PSEUDO_MAX=1e3        # I1
+run pI3 $NEW 40e-6 10e-3 $X CRUCIBLE_T1_ANDERSON=4            # I3
+run pI4 $NEW 40e-6 10e-3 $X CRUCIBLE_T1_TURBULENCE_RELAX=1    # I4, judged
+run pI4b $NEW 40e-6 10e-3 $X CRUCIBLE_T1_TURBULENCE_RELAX=1.5 # I4 over-relaxed, reported
 run pI2 $NEW 40e-6 10e-3 $X CRUCIBLE_T1_PREDICTOR=2 CRUCIBLE_STATE_OUT=$P/runs/pI2/state.bin   # I2, and R3's A
 k=$(grep -o "after sample [0-9]*" $P/runs/pI2/pI2.log | head -1 | grep -o "[0-9]*$")
 if [ -n "$k" ]; then                                          # R3, as R2 with I2 on
@@ -65,7 +68,7 @@ work() { grep "inner iterations: " $P/runs/$1/$1.log | tail -1; grep -A14 "^--- 
   echo "### P"; grep -E "^--- t (5|5.5|6|6.5|7|7.5|8|8.5)00 ms" -A14 $P/runs/pP/pP.log | grep -E "^--- t|probe:"
   echo "### K2'"; cat $P/runs/pK/done; grep "^end \[" $P/runs/pK/pK.log; python3 -B $C $(ser pK) $(ser x40) 0.5 10
   grep -A12 "^--- t 10.000 ms" $P/runs/pK/pK.log | grep -E "implicit:|parts"
-  for r in x40 pI1 pI2 pS; do echo "### $r"; cat $P/runs/$r/done; work $r; [ $r != x40 ] && python3 -B $C $(ser $r) $(ser x40) 0.5 10; done
+  for r in x40 pI1 pI2 pI3 pI4 pI4b pS; do echo "### $r"; cat $P/runs/$r/done; work $r; [ $r != x40 ] && python3 -B $C $(ser $r) $(ser x40) 0.5 10; done
   echo "### R3"; cat $P/runs/r3_K.txt 2>/dev/null
   cmp $P/runs/pI2/state.bin $P/runs/r3b/state.bin && echo "state identical"
   cmp $(ser pI2) $(ser r3b) && echo "series identical"
