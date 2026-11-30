@@ -1,5 +1,5 @@
 // Checks of the MHD step, as pre-registered in docs/evidence/MHD.md, section 5. Run one at a time by name:
-// crucible_mhd_tests a0|a|b|b2|c|d|d2|e|f|g|h|i|s (no argument: the quick ones, a0 a f s).
+// crucible_mhd_tests a0|a|a2|b|b2|c|d|d2|e|f|g|h|i|s (no argument: the quick ones, a0 a f s).
 #include "core/flow.hpp"
 #include "core/medium.hpp"
 #include "core/mhd.hpp"
@@ -87,6 +87,41 @@ void a() {
                 identical,total,flow.time(),mhd.time());
     check(worst<=1e-12,"A zero field: largest relative state difference from Flow",worst,1e-12);
     check(worstDt<=1e-12,"A zero field: largest relative step-size difference",worstDt,1e-12);
+}
+
+// A2 (MHD.md section 13): two species against Flow.
+void a2() {
+    Definition d;d.nz=100;d.nr=4;d.length=1;d.experiment=Case::ShockTube;
+    for(double molar:{28.0,4.0}) {
+        Species sp{molar==28.0?"heavy":"light",molar,1000,{},{}};sp.low[0]=sp.high[0]=1.4/(1.4-1);d.species.push_back(sp);
+    }
+    d.composition={1.0,0.0};
+    Flow flow(d);
+    MhdDefinition md;md.gas=d;Mhd mhd(md);
+    const std::size_t n=mhd.mesh().cells.size();
+    std::vector<Primitive> cells(n);std::vector<double> y(2*n);
+    for(int i=0;i<d.nz;++i) for(int j=0;j<d.nr;++j) {
+        const auto q=mhd.mesh().index(i,j);const bool left=i<d.nz/2;
+        cells[q]=left?Primitive{1,0,0,1}:Primitive{0.125,0,0,0.1};
+        y[2*q]=left?1.0:0.0;y[2*q+1]=left?0.0:1.0;
+    }
+    flow.setInitialState(cells,y);
+    mhd.setInitialState(cells,zeros(mhd),zeros(mhd),{},y);
+    double worstDt=0;
+    for(int k=0;k<200;++k) { const double df=flow.step(),dm=mhd.step();worstDt=std::max(worstDt,std::abs(dm-df)/df); }
+    double worst=0;std::size_t identical=0,total=0;
+    for(int k=0;k<4;++k) {
+        double scale=0;for(const auto& u:flow.state()) scale=std::max(scale,std::abs(u[k]));
+        for(std::size_t q=0;q<n;++q) { const double a=flow.state()[q][k],b=mhd.state()[q][k];worst=std::max(worst,std::abs(a-b)/scale);identical+=a==b;++total; }
+    }
+    for(std::size_t k=0;k<2;++k) {
+        double scale=0;for(std::size_t q=0;q<n;++q) scale=std::max(scale,std::abs(flow.partialDensities()[2*q+k]));
+        for(std::size_t q=0;q<n;++q) { const double a=flow.partialDensities()[2*q+k],b=mhd.partialDensities()[2*q+k];
+            worst=std::max(worst,std::abs(a-b)/scale);identical+=a==b;++total; }
+    }
+    std::printf("A2: %zu of %zu bulk and partial-density values bit for bit identical after 200 steps\n",identical,total);
+    check(worst<=1e-12,"A2 two species: largest relative difference from Flow",worst,1e-12);
+    check(worstDt<=1e-12,"A2 two species: largest relative step-size difference",worstDt,1e-12);
 }
 
 // F: a static applied field stays static.
@@ -402,7 +437,7 @@ int main(int argc,char** argv) {
         try {
             if(name=="a0") a0(); else if(name=="a") a(); else if(name=="b") b(); else if(name=="c") c();
             else if(name=="d") dcheck(); else if(name=="e") e(); else if(name=="f") f(); else if(name=="g") g();
-            else if(name=="s") s(); else if(name=="b2") b2(); else if(name=="d2") d2(); else if(name=="h") h(); else if(name=="i") i(); else { std::printf("unknown check %s\n",name.c_str());++failures; }
+            else if(name=="s") s(); else if(name=="b2") b2(); else if(name=="d2") d2(); else if(name=="h") h(); else if(name=="i") i(); else if(name=="a2") a2(); else { std::printf("unknown check %s\n",name.c_str());++failures; }
         } catch(const std::exception& x) { std::printf("FAIL %s threw: %s\n",name.c_str(),x.what());++failures; }
     }
     std::printf("%d failed\n",failures);

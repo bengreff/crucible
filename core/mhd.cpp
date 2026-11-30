@@ -20,6 +20,13 @@ using V8=std::array<double,kVars>;
 V8 pack(const Mhd::Cell& c) { return {c.rho,c.uz,c.ur,c.p,c.ut,c.bt,c.bz,c.br}; }
 Mhd::Cell unpack(const V8& v) { return {v[0],v[1],v[2],v[3],v[4],v[5],v[6],v[7]}; }
 bool even(int k) { return k==0 || k==1 || k==3 || k==6; }
+// Mass fractions from partial densities: negatives clipped, then normalised (Flow's rule, copied with it).
+void normalise(const double* partial,std::size_t n,double* y) {
+    double sum=0;
+    for(std::size_t k=0;k<n;++k) { y[k]=std::max(partial[k],0.0);sum+=y[k]; }
+    if(!(sum>0)) throw std::runtime_error("Mhd: no species mass in a cell.");
+    for(std::size_t k=0;k<n;++k) y[k]/=sum;
+}
 }
 
 AppliedField appliedField(const field::Field& coils) {
@@ -111,7 +118,7 @@ Mhd::Mhd(MhdDefinition d):definition_(std::move(d)),mesh_(definition_.gas),mediu
     if(m.nz<3) throw std::invalid_argument("Mhd: at least 3 columns.");
     if(!m.uniform) throw std::invalid_argument("Mhd: a directly built mesh (uniform columns).");
     y_=definition_.gas.massFractions();
-    gasR_=medium_.gasConstant(y_.data());floor_=medium_.energyFloor(y_.data());
+    gasR_=medium_.gasConstant(y_.data());ns_=medium_.size();
     const std::size_t n=m.cells.size(),nodes=static_cast<std::size_t>(m.nz+1)*(m.nr+1);
     for(auto* v:{&state_,&stage_,&next_,&rhs_}) v->assign(n,State{});
     for(auto* v:{&psi_,&psiStage_,&psiNext_,&psiRhs_}) v->assign(nodes,0.0);
@@ -131,6 +138,8 @@ Mhd::Mhd(MhdDefinition d):definition_(std::move(d)),mesh_(definition_.gas),mediu
         for(std::size_t q=0;q<n;++q) b0Cell_[q]=applied(m.cells[q].z,m.cells[q].r);
     }
     nodeK_.assign(nodes,0);nodeM_.assign(nodes,0);nodeJ_.assign(nodes,0);nodeE_.assign(nodes,0);
+    for(auto* v:{&partial_,&partialStage_,&partialNext_,&partialRhs_,&fractions_,&yAxialLow_,&yAxialHigh_,&yRadialLow_,&yRadialHigh_})
+        v->assign(n*ns_,0.0);
 }
 std::array<double,2> Mhd::applied(double z,double r) const {
     auto b=definition_.applied.field(z,r);
@@ -152,16 +161,24 @@ std::array<double,2> Mhd::cellField(const std::vector<double>& ps,int i,int j) c
 }
 void Mhd::setInitialState(const std::vector<Primitive>& cells,const std::vector<double>& swirl,const std::vector<double>& toroidal,
                           const std::function<double(double,double)>& inducedFlux) {
+    std::vector<double> fractions;
+    for(std::size_t q=0;q<cells.size();++q) fractions.insert(fractions.end(),y_.begin(),y_.end());
+    setInitialState(cells,swirl,toroidal,inducedFlux,fractions);
+}
+void Mhd::setInitialState(const std::vector<Primitive>& cells,const std::vector<double>& swirl,const std::vector<double>& toroidal,
+                          const std::function<double(double,double)>& inducedFlux,const std::vector<double>& y) {
     const auto& m=mesh_;
-    if(cells.size()!=state_.size() || swirl.size()!=cells.size() || toroidal.size()!=cells.size())
+    if(cells.size()!=state_.size() || swirl.size()!=cells.size() || toroidal.size()!=cells.size() || y.size()!=cells.size()*ns_)
         throw std::invalid_argument("Mhd: initial field does not match the mesh.");
     for(int i=0;i<=m.nz;++i) for(int j=0;j<=m.nr;++j)
         psi_[node(i,j)]=inducedFlux && nodeRadius(i,j)>0 ? inducedFlux(i*m.dz,nodeRadius(i,j))/kRootMu0 : 0.0;
     for(int i=0;i<m.nz;++i) for(int j=0;j<m.nr;++j) {
         const auto q=m.index(i,j);const auto& w=cells[q];
         if(!(w.rho>0) || !(w.p>0)) throw std::runtime_error("Mhd: non-admissible initial state.");
-        const double t=w.p/(w.rho*gasR_);
-        const auto u=conservative(w,medium_.internalEnergy(t,y_.data()));
+        const double* yq=y.data()+q*ns_;
+        const double t=w.p/(w.rho*medium_.gasConstant(yq));
+        const auto u=conservative(w,medium_.internalEnergy(t,yq));
+        for(std::size_t k=0;k<ns_;++k) partial_[q*ns_+k]=w.rho*yq[k];
         const auto b=cellField(psi_,i,j);const double bt=toroidal[q]/kRootMu0;
         state_[q]={u[0],u[1],u[2],u[3]+(0.5*w.rho*sq(swirl[q])+0.5*(sq(b[0])+sq(b[1])+sq(bt))),w.rho*swirl[q],bt};
         temperature_[q]=t;
@@ -187,33 +204,39 @@ double Mhd::resistivityAt(const Cell& w,double t) const {
 }
 // Positive density, finite values and internal energy above the floor, without touching the temperature guesses
 // (as Flow::admissible, so a rejected attempt leaves the same guesses as the gas step's).
-bool Mhd::admissible(const std::vector<State>& s,const std::vector<double>& psi) const {
+bool Mhd::admissible(const std::vector<State>& s,const std::vector<double>& psi,const std::vector<double>& partial) const {
     const auto& m=mesh_;
     for(int i=0;i<m.nz;++i) for(int j=0;j<m.nr;++j) {
-        const auto& u=s[m.index(i,j)];
+        const auto q=m.index(i,j);const auto& u=s[q];const double* rk=partial.data()+q*ns_;
+        double sum=0;
+        for(std::size_t k=0;k<ns_;++k) { if(!std::isfinite(rk[k])) return false;sum+=std::max(rk[k],0.0); }
+        if(!(sum>0)) return false;
+        const double floor=medium_.energyFloorOfClipped(rk)/sum;
         for(double x:u) if(!std::isfinite(x)) return false;
         if(!(u[0]>0)) return false;
         const auto b=cellField(psi,i,j);
         const double kinetic=(sq(u[1])+sq(u[2]))/(2*u[0]);
         const double e=(u[3]-kinetic-sq(u[4])/(2*u[0])-0.5*(sq(b[0])+sq(b[1])+sq(u[5])))/u[0];
-        if(!(e>floor_)) return false;
+        if(!(e>floor)) return false;
     }
     return true;
 }
 // Cell primitives and temperatures of a state, as Flow::refresh (the same arithmetic for the gas part).
-void Mhd::refresh(const std::vector<State>& s,const std::vector<double>& psi) {
+void Mhd::refresh(const std::vector<State>& s,const std::vector<double>& psi,const std::vector<double>& partial) {
     const auto& m=mesh_;
     for(int i=0;i<m.nz;++i) for(int j=0;j<m.nr;++j) {
         const auto q=m.index(i,j);const auto& u=s[q];
+        double* y=fractions_.data()+q*ns_;
+        normalise(partial.data()+q*ns_,ns_,y);
         const auto b=cellField(psi,i,j);
         for(double x:u) if(!std::isfinite(x)) throw std::runtime_error("Mhd: non-finite state.");
         if(!(u[0]>0)) throw std::runtime_error("Mhd: non-positive density.");
         const double kinetic=(sq(u[1])+sq(u[2]))/(2*u[0]);
         const double e=(u[3]-kinetic-sq(u[4])/(2*u[0])-0.5*(sq(b[0])+sq(b[1])+sq(u[5])))/u[0];
-        if(!(e>floor_)) throw std::runtime_error("Mhd: internal energy at or below the floor.");
-        const double t=medium_.temperature(e,y_.data(),temperature_[q]);
+        if(!(e>medium_.energyFloor(y))) throw std::runtime_error("Mhd: internal energy at or below the floor.");
+        const double t=medium_.temperature(e,y,temperature_[q]);
         if(!std::isfinite(t)) throw std::runtime_error("Mhd: no temperature.");
-        const auto props=medium_.properties(t,y_.data());
+        const auto props=medium_.properties(t,y);
         temperature_[q]=t;sound_[q]=std::sqrt((props.cv+props.r)/props.cv*props.r*t);
         cells_[q]={u[0],u[1]/u[0],u[2]/u[0],u[0]*props.r*t,u[4]/u[0],u[5],b[0],b[1]};
     }
@@ -271,6 +294,50 @@ void Mhd::reconstruct() {
         radialLow_[q]=unpack(lo);radialHigh_[q]=unpack(hi);
         pressureSource_[q]=c[3]*cell.radialPressureMeasure+slope[3]*(cell.volume-cell.r*cell.radialPressureMeasure);
     }
+    // Mass fractions by Flow's rules: axial minmod inside, the end columns' one-sided slope kept within [-Y, Y]; radially
+    // the axis row's r^2 curvature and the wall row's one-sided slope, each bounded to half the cell value at its reach.
+    auto Y=[&](std::size_t q,std::size_t k){return fractions_[q*ns_+k];};
+    for(int i=0;i<m.nz;++i) for(int j=0;j<m.nr;++j) {
+        const auto q=m.index(i,j);
+        for(std::size_t k=0;k<ns_;++k) {
+            const double yc=Y(q,k);double slope=0;
+            if(second) {
+                if(i==0 || i==m.nz-1) {
+                    const double sign=i==0?-1:1;
+                    const auto n1=m.index(i==0?1:m.nz-2,j),n2=m.index(i==0?2:m.nz-3,j);
+                    slope=std::clamp(sign*minmod(yc-Y(n1,k),Y(n1,k)-Y(n2,k)),-yc,yc);
+                } else slope=minmod(yc-Y(m.index(i-1,j),k),Y(m.index(i+1,j),k)-yc);
+            }
+            yAxialLow_[q*ns_+k]=yc+-1*0.5*slope;yAxialHigh_[q*ns_+k]=yc+1*0.5*slope;
+        }
+    }
+    for(int i=0;i<m.nz;++i) for(int j=0;j<m.nr;++j) {
+        const auto q=m.index(i,j);const auto& cell=m.cells[q];
+        const double low=m.radialFaceRadius(i,j)-cell.r,high=m.radialFaceRadius(i,j+1)-cell.r;
+        auto y=[&](int b,std::size_t k){return fractions_[m.index(i,b)*ns_+k];};
+        auto centroidSlope=[&](int a,int b,std::size_t k){return (y(b,k)-y(a,k))/(m.cells[m.index(i,b)].r-m.cells[m.index(i,a)].r);};
+        for(std::size_t k=0;k<ns_;++k) {
+            const double c=y(j,k);double lowValue=c,highValue=c;
+            if(second && j==0) {
+                if(m.nr>=3) {
+                    auto moment=[&](int b){return m.cells[m.index(i,b)].radialSecondMoment;};
+                    double curvature=minmod((y(1,k)-c)/(moment(1)-moment(0)),(y(2,k)-y(1,k))/(moment(2)-moment(1)));
+                    const double reach=std::max(m.radialFaceSecondMoment(i,1)-cell.radialSecondMoment,cell.radialSecondMoment);
+                    curvature=std::clamp(curvature,-0.5*c/reach,0.5*c/reach);
+                    highValue+=curvature*(m.radialFaceSecondMoment(i,1)-cell.radialSecondMoment);
+                }
+            } else if(second) {
+                double slope=0;
+                if(j<m.nr-1) slope=minmod(centroidSlope(j-1,j,k),centroidSlope(j,j+1,k));
+                else if(m.nr>=3) {
+                    const double reach=std::max(-low,high);
+                    slope=std::clamp(minmod(centroidSlope(j-1,j,k),centroidSlope(j-2,j-1,k)),-0.5*c/reach,0.5*c/reach);
+                }
+                lowValue+=slope*low;highValue+=slope*high;
+            }
+            yRadialLow_[q*ns_+k]=lowValue;yRadialHigh_[q*ns_+k]=highValue;
+        }
+    }
 }
 // J_theta = -div((1/r) grad psi) at the nodes from two linear triangles per cell with a lumped mass, 1/r at the cell
 // centre (exact for a uniform field on straight columns), and E_theta = eta_m J_theta (the spike's operator). The
@@ -319,29 +386,27 @@ void Mhd::resistive(const std::vector<double>& ps) {
         nodeE_[k]=e/v*nodeJ_[k];
     }
 }
-Mhd::Rates Mhd::rhs(const std::vector<State>& s,const std::vector<double>& psi,std::vector<State>& d,std::vector<double>& dpsi) {
+Mhd::Rates Mhd::rhs(const std::vector<State>& s,const std::vector<double>& psi,const std::vector<double>& partial,
+                    std::vector<State>& d,std::vector<double>& dpsi,std::vector<double>& dpartial) {
     const auto& m=mesh_;const auto& df=definition_;
-    refresh(s,psi);
+    refresh(s,psi,partial);
     reconstruct();
     const bool resist=df.resistivity!=Resistivity::Ideal,split=df.applied.present();
     if(resist) resistive(psi);
     std::fill(cross_.begin(),cross_.end(),std::array<double,2>{0,0});
     const std::size_t axialCount=axialArea_.size(),radialCount=radialArea_.size();
     std::vector<State> axialFlux(axialCount),radialFlux(radialCount);
+    // Species fluxes times the face area, stride ns_ (Flow's axialTransported_ and radialTransported_), and the two
+    // sides' face compositions.
+    std::vector<double> axialSpecies(axialCount*ns_),radialSpecies(radialCount*ns_),yl(ns_),yr(ns_);
     Rates rt{};
     // One face: the flux of the six cell variables per unit area, the EMF (u x b)_theta, and the cross stress C . n.
     auto face=[&](const Cell& l,const Cell& r,double nz,double nr,double bn1,const std::array<double,2>& b0,bool wall,
-                  State& f,double& emf,std::array<double,2>& cn) {
+                  State& f,double& emf,std::array<double,2>& cn,const Thermal& tl,const Thermal& tr) {
         const double b0n=b0[0]*nz+b0[1]*nr,b0t=-b0[0]*nr+b0[1]*nz;
         const double bn=bn1+b0n;
         auto tangential=[&](const Cell& c){return -c.bz*nr+c.br*nz;};
         const double btl=tangential(l)+b0t,btr=tangential(r)+b0t;
-        auto thermalOf=[&](const Cell& c) {
-            const double t=c.p/(c.rho*medium_.gasConstant(y_.data()));
-            const auto props=medium_.properties(t,y_.data());
-            return Thermal{props.e,std::sqrt((props.cv+props.r)/props.cv*props.r*t),floor_};
-        };
-        const Thermal tl=thermalOf(l),tr=thermalOf(r);
         cn={0,0};
         if(bn==0 && btl==0 && btr==0 && l.bt==0 && r.bt==0) {
             // Zero field: the gas step's own kernel; u_theta rides on the mass flux (upwind), with its kinetic energy.
@@ -371,19 +436,32 @@ Mhd::Rates Mhd::rhs(const std::vector<State>& s,const std::vector<double>& psi,s
         }
         if(wall) { f[0]=0;f[3]=0;f[5]=0; }  // impermeable, perfectly conducting: no mass, no Poynting, no E_t
     };
+    // A face side's Thermal at its composition, normalised in place first (Flow::faceThermal).
+    auto thermalOf=[&](const Cell& c,std::vector<double>& y) {
+        normalise(y.data(),ns_,y.data());
+        const double t=c.p/(c.rho*medium_.gasConstant(y.data()));
+        const auto props=medium_.properties(t,y.data());
+        return Thermal{props.e,std::sqrt((props.cv+props.r)/props.cv*props.r*t),medium_.energyFloor(y.data())};
+    };
     // Axial faces.
     for(int i=0;i<=m.nz;++i) for(int j=0;j<m.nr;++j) {
         const auto fi=static_cast<std::size_t>(i)*m.nr+j;
         const auto il=m.index(std::max(0,i-1),j),ir=m.index(std::min(m.nz-1,i),j);
         Cell l=axialHigh_[il],r=axialLow_[ir];
+        std::copy_n(yAxialHigh_.begin()+static_cast<std::ptrdiff_t>(il*ns_),ns_,yl.begin());
+        std::copy_n(yAxialLow_.begin()+static_cast<std::ptrdiff_t>(ir*ns_),ns_,yr.begin());
         if(i==0) {
-            l=r;
+            l=r;std::copy(y_.begin(),y_.end(),yl.begin());  // the inlet composition, as Flow's
             if(df.inflow.enabled) { const auto& in=df.inflow;l=Cell{in.rho,in.uz,in.ur,in.p,in.ut,in.bTheta/kRootMu0,0,0}; }
         }
-        if(i==m.nz) r=l;
+        const Thermal tl=thermalOf(l,yl);
+        if(i==m.nz) { r=l;yr=yl; }
+        const Thermal tr=thermalOf(r,yr);
         const double bn1=2*pi*(psi[node(i,j+1)]-psi[node(i,j)])/axialArea_[fi];
         State f{};double emf=0;std::array<double,2> cn{};
-        face(l,r,1,0,bn1,b0Axial_[fi],false,f,emf,cn);
+        face(l,r,1,0,bn1,b0Axial_[fi],false,f,emf,cn,tl,tr);
+        {const auto& y=f[0]>=0?yl:yr;const double a=axialArea_[fi];
+         for(std::size_t k=0;k<ns_;++k) axialSpecies[fi*ns_+k]=a*f[0]*y[k];}
         if(resist) {
             const double e=0.5*(nodeE_[node(i,j)]+nodeE_[node(i,j+1)]);
             const double br=i==0?(df.inflow.enabled?0:cells_[ir].br):i==m.nz?cells_[il].br:0.5*(l.br+r.br);
@@ -402,12 +480,16 @@ Mhd::Rates Mhd::rhs(const std::vector<State>& s,const std::vector<double>& psi,s
         const auto ar=m.radialAreaVector(i,j);const double a=radialArea_[fi],nz=ar[0]/a,nr=ar[1]/a;
         const auto il=m.index(i,j-1);
         Cell l=radialHigh_[il],r;
+        std::copy_n(yRadialHigh_.begin()+static_cast<std::ptrdiff_t>(il*ns_),ns_,yl.begin());
         const bool wall=j==m.nr;
-        if(wall) { r=l;const double un=l.uz*nz+l.ur*nr;r.uz-=2*un*nz;r.ur-=2*un*nr; }
-        else r=radialLow_[m.index(i,j)];
+        if(wall) { r=l;const double un=l.uz*nz+l.ur*nr;r.uz-=2*un*nz;r.ur-=2*un*nr;yr=yl; }
+        else { r=radialLow_[m.index(i,j)];std::copy_n(yRadialLow_.begin()+static_cast<std::ptrdiff_t>(m.index(i,j)*ns_),ns_,yr.begin()); }
+        const Thermal tl=thermalOf(l,yl),tr=thermalOf(r,yr);
         const double bn1=2*pi*(psi[node(i,j)]-psi[node(i+1,j)])/a;
         State f{};double emf=0;std::array<double,2> cn{};
-        face(l,r,nz,nr,bn1,b0Radial_[fi],wall,f,emf,cn);
+        face(l,r,nz,nr,bn1,b0Radial_[fi],wall,f,emf,cn,tl,tr);
+        {const auto& y=f[0]>=0?yl:yr;
+         for(std::size_t k=0;k<ns_;++k) radialSpecies[fi*ns_+k]=a*f[0]*y[k];}
         if(resist && !wall) {
             const double e=0.5*(nodeE_[node(i,j)]+nodeE_[node(i+1,j)]);
             f[3]+=e*(0.5*(l.bz+r.bz)*nr-0.5*(l.br+r.br)*nz);
@@ -439,6 +521,13 @@ Mhd::Rates Mhd::rhs(const std::vector<State>& s,const std::vector<double>& psi,s
         }
         for(double& v:u) v/=cell.volume;
         d[q]=u;
+        for(std::size_t k=0;k<ns_;++k) {
+            double sk=0;
+            sk+=axialSpecies[a0*ns_+k];sk-=axialSpecies[a1*ns_+k];
+            if(j>0) sk+=radialSpecies[r0*ns_+k];
+            sk-=radialSpecies[r1*ns_+k];
+            dpartial[q*ns_+k]=sk/cell.volume;
+        }
         if(resist) {
             const double jc=0.25*(nodeJ_[node(i,j)]+nodeJ_[node(i+1,j)]+nodeJ_[node(i,j+1)]+nodeJ_[node(i+1,j+1)]);
             rt.joule+=etaCell_[q]*jc*jc*cell.volume;
@@ -459,7 +548,7 @@ Mhd::Rates Mhd::rhs(const std::vector<State>& s,const std::vector<double>& psi,s
 }
 double Mhd::stableDt() {
     const auto& m=mesh_;
-    refresh(state_,psi_);
+    refresh(state_,psi_,partial_);
     double dt=std::numeric_limits<double>::infinity();
     for(int i=0;i<m.nz;++i) for(int j=0;j<m.nr;++j) {
         const auto q=m.index(i,j);const auto& w=cells_[q];
@@ -486,20 +575,23 @@ double Mhd::step(double maxDt) {
     std::string why;
     for(int attempt=0;attempt<14;++attempt) {
         try {
-            const Rates r1=rhs(state_,psi_,rhs_,psiRhs_);
+            const std::size_t np=partial_.size();
+            const Rates r1=rhs(state_,psi_,partial_,rhs_,psiRhs_,partialRhs_);
             for(std::size_t q=0;q<n;++q) for(int k=0;k<6;++k) stage_[q][k]=state_[q][k]+dt*rhs_[q][k];
+            for(std::size_t k=0;k<np;++k) partialStage_[k]=partial_[k]+dt*partialRhs_[k];
             for(std::size_t k=0;k<nodes;++k) psiStage_[k]=psi_[k]+dt*psiRhs_[k];
-            if(!admissible(stage_,psiStage_)) throw std::runtime_error("Mhd: stage not admissible.");
-            const Rates r2=rhs(stage_,psiStage_,rhs_,psiRhs_);
+            if(!admissible(stage_,psiStage_,partialStage_)) throw std::runtime_error("Mhd: stage not admissible.");
+            const Rates r2=rhs(stage_,psiStage_,partialStage_,rhs_,psiRhs_,partialRhs_);
             for(std::size_t q=0;q<n;++q) for(int k=0;k<6;++k) next_[q][k]=0.5*(state_[q][k]+stage_[q][k]+dt*rhs_[q][k]);
+            for(std::size_t k=0;k<np;++k) partialNext_[k]=0.5*(partial_[k]+partialStage_[k]+dt*partialRhs_[k]);
             for(std::size_t k=0;k<nodes;++k) psiNext_[k]=0.5*(psi_[k]+psiStage_[k]+dt*psiRhs_[k]);
-            if(!admissible(next_,psiNext_)) throw std::runtime_error("Mhd: step not admissible.");
+            if(!admissible(next_,psiNext_,partialNext_)) throw std::runtime_error("Mhd: step not admissible.");
             auto mean=[](double x,double y){return 0.5*(x+y);};
             last_={mean(r1.mass,r2.mass),mean(r1.energy,r2.energy),mean(r1.inlet,r2.inlet),mean(r1.outlet,r2.outlet),
                    mean(r1.inletMomentum,r2.inletMomentum),mean(r1.outletMomentum,r2.outletMomentum),
                    mean(r1.wallAxial,r2.wallAxial),mean(r1.bodyAxial,r2.bodyAxial),mean(r1.joule,r2.joule),
                    mean(r1.wallCross,r2.wallCross)};
-            state_.swap(next_);psi_.swap(psiNext_);time_+=dt;dt_=dt;++steps_;
+            state_.swap(next_);psi_.swap(psiNext_);partial_.swap(partialNext_);time_+=dt;dt_=dt;++steps_;
             massFlux_+=dt*last_.mass;energyFlux_+=dt*last_.energy;joule_+=dt*last_.joule;
             momentumSource_+=dt*(last_.inletMomentum-last_.outletMomentum+last_.wallAxial+last_.bodyAxial);
             momentumGross_+=dt*(std::abs(last_.inletMomentum)+std::abs(last_.outletMomentum)+std::abs(last_.wallAxial)+std::abs(last_.bodyAxial));
@@ -581,7 +673,7 @@ Mhd::Field Mhd::field() const {
 ledger::Inputs Mhd::ledgerInputs(double storage) const {
     const auto& m=mesh_;
     ledger::Inputs in;
-    const double h0=ledger::zeroEnthalpy(medium_,y_.data());
+    const double h0=ledger::zeroEnthalpy(medium_,y_.data());  // the inflow's (the definition's composition)
     // Power in: the inflow's total enthalpy flow, with its bound part (MhdDefinition::boundEnthalpy), less its
     // dead-state enthalpy (one working gas; h0 is the medium's h at 0 K, boundEnthalpy above the dead state).
     double inflowEnergy=0;
@@ -599,7 +691,8 @@ ledger::Inputs Mhd::ledgerInputs(double storage) const {
         const auto q=m.index(i,j);const auto& w=cells_[q];const double area=m.axialArea(m.nz,j);
         ledger::Element e;
         e.massFlow=w.rho*w.uz*area;e.axialVelocity=w.uz;e.transverseSpeed=std::hypot(w.ur,w.ut);e.pressureForce=w.p*area;
-        e.thermalEnthalpy=medium_.enthalpy(temperature_[q],y_.data())-h0;
+        const double* y=fractions_.data()+q*ns_;
+        e.thermalEnthalpy=medium_.enthalpy(temperature_[q],y)-ledger::zeroEnthalpy(medium_,y);
         e.boundEnthalpy=bound;
         in.elements.push_back(e);
     }

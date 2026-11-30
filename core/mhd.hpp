@@ -70,12 +70,16 @@ public:
     // field's flux function r A1_theta [T m^2] at (z, r) (empty: none). Resets the budgets.
     void setInitialState(const std::vector<Primitive>& cells, const std::vector<double>& swirl,
                          const std::vector<double>& toroidal, const std::function<double(double, double)>& inducedFlux);
+    // The same with per-cell mass fractions, cell-major (cells.size() x species), as Flow::setInitialState's.
+    void setInitialState(const std::vector<Primitive>& cells, const std::vector<double>& swirl,
+                         const std::vector<double>& toroidal, const std::function<double(double, double)>& inducedFlux,
+                         const std::vector<double>& massFractions);
     double step(double maxDt=std::numeric_limits<double>::infinity());
     void advanceTo(double time);
     double stableDt();
     // Recompute the cell primitives from the current state: cell(), field() and measurements() read them, and a step
     // leaves its second stage's (as Flow's do, so the temperature guesses follow the gas step's sequence).
-    void refreshCells() { refresh(state_,psi_); }
+    void refreshCells() { refresh(state_,psi_,partial_); }
     // The thrust ledger and budgets in Measurements' definitions; bodyAxialForce is the coil's line, the integral of
     // (J1 x b0)_z, and its reaction enters deviceThrust.
     [[nodiscard]] Measurements measurements() const;
@@ -99,6 +103,8 @@ public:
     [[nodiscard]] const Medium& medium() const { return medium_; }
     [[nodiscard]] const std::vector<State>& state() const { return state_; }
     [[nodiscard]] const std::vector<double>& flux() const { return psi_; }  // psi1 at nodes, b units
+    // Partial densities rho Y_k, cell-major (MHD.md section 13), as Flow::partialDensities.
+    [[nodiscard]] const std::vector<double>& partialDensities() const { return partial_; }
     [[nodiscard]] double time() const { return time_; }
     [[nodiscard]] std::size_t node(int i, int j) const { return static_cast<std::size_t>(i)*(mesh_.nr+1)+j; }
     [[nodiscard]] double nodeRadius(int i, int j) const { return mesh_.radius[i]*mesh_.fraction[j]; }
@@ -116,8 +122,13 @@ private:
     MhdDefinition definition_;
     Mesh mesh_;
     Medium medium_;
-    std::vector<double> y_;
-    double gasR_{}, floor_{};
+    std::vector<double> y_;  // the definition's composition: the inflow's (and the z = 0 face's, as Flow's inlet)
+    double gasR_{};
+    // Species (MHD.md section 13): partial densities (state, stages, derivative), cell mass fractions and their face
+    // values, cell-major with stride ns_.
+    std::size_t ns_{};
+    std::vector<double> partial_, partialStage_, partialNext_, partialRhs_;
+    std::vector<double> fractions_, yAxialLow_, yAxialHigh_, yRadialLow_, yRadialHigh_;
     std::vector<State> state_, stage_, next_, rhs_;
     std::vector<double> psi_, psiStage_, psiNext_, psiRhs_;
     std::vector<Cell> cells_, axialLow_, axialHigh_, radialLow_, radialHigh_;
@@ -132,11 +143,12 @@ private:
     double massFlux_{}, energyFlux_{}, momentumSource_{}, momentumGross_{}, joule_{};
     Rates last_{}, integrated_{};
     bool firstOrder_{false};
-    void refresh(const std::vector<State>& s, const std::vector<double>& psi);
+    void refresh(const std::vector<State>& s, const std::vector<double>& psi, const std::vector<double>& partial);
     void reconstruct();
     void resistive(const std::vector<double>& psi);
-    Rates rhs(const std::vector<State>& s, const std::vector<double>& psi, std::vector<State>& d, std::vector<double>& dpsi);
-    [[nodiscard]] bool admissible(const std::vector<State>& s, const std::vector<double>& psi) const;
+    Rates rhs(const std::vector<State>& s, const std::vector<double>& psi, const std::vector<double>& partial,
+              std::vector<State>& d, std::vector<double>& dpsi, std::vector<double>& dpartial);
+    [[nodiscard]] bool admissible(const std::vector<State>& s, const std::vector<double>& psi, const std::vector<double>& partial) const;
     [[nodiscard]] std::array<double, 2> applied(double z, double r) const;
 };
 } // namespace crucible
