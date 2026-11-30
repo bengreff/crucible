@@ -44,6 +44,7 @@
 #include <cstring>
 #include <cstdio>
 #include <cstdlib>
+#include <deque>
 #include <exception>
 #include <memory>
 #include <numbers>
@@ -55,7 +56,9 @@
 #include "adapters/reaction.hpp"
 #include "cantera/core.h"
 #include "core/amr.hpp"
+#include "core/evaluation.hpp"
 #include "core/flow.hpp"
+#include "core/ledger.hpp"
 #include "core/manifold_runtime.hpp"
 #include "core/manifold_table.hpp"
 #include "core/spray.hpp"
@@ -207,6 +210,19 @@ RunCheck runCheck(long k, long leadK, const std::vector<double>& face, const std
   return r;
 }
 
+// The evaluation's judge (docs/evidence/EVALUATION.md, section 4): settle() itself on a full 20 ms window of 10 us
+// samples, so the band's settling contribution is the judged SE; not judged (NaN) for any other length.
+evaluation::Judged judgeSeries(const std::vector<double>& x) {
+  evaluation::Judged j;
+  if (x.size() != static_cast<std::size_t>(kWindow)) {
+    j.se = std::nan("");
+    return j;
+  }
+  const Settle t = settle(x, 1e-5, 20e-3);
+  j.se = t.se, j.batch = t.batch, j.shortBatches = t.shortBatches;
+  return j;
+}
+
 void frozenStagnationChecks();
 
 // R4 (tier1_run_definition.md, *The run mode*): the judge on synthetic 10 us series over 40 to 60 ms, (a) to (c), and
@@ -264,6 +280,19 @@ int selftest() {
         strf("(g) c* drifting 0.1%% per ms: the ceiling at t_L + %.2f ms, unsettled %.0f (expected 60, 1); no check between "
              "checks or after the ceiling %.0f", g * 1e-2, gc == SettleCheck::Ceiling,
              between.check == SettleCheck::None && beyond.check == SettleCheck::None));
+  {  // E1 (docs/evidence/EVALUATION.md, registered before this was written): the settling contribution, by hand.
+    std::vector<double> x, flat(2000, 100.0);
+    for (int n = 0; n < 2000; ++n) x.push_back(100 + (n % 2 ? -1.0 : 1.0) + 0.01 * ((n / 100) % 2 ? -1.0 : 1.0));
+    ledger::Contribution a, b;
+    evaluation::Judged ja, jb;
+    const bool ka = evaluation::settling(x, 100, judgeSeries, a, &ja), kb = evaluation::settling(flat, 100, judgeSeries, b, &jb);
+    const double hand = 0.01 / std::sqrt(19.0);  // the 1 ms batch means 100 +- 0.01 (20 of them); the 2 ms ones all 100
+    const double miss = std::max(std::abs(a.second / hand - 1), std::abs(-a.first / hand - 1));
+    check("E1", ka && miss <= 1e-9 && ja.batch == 1e-3 && !ja.shortBatches,
+          strf("(a) the settling contribution -%.15g +%.15g against the hand value %.15g (relative %.2e)", -a.first, a.second, hand,
+               miss) + strf(", batch %.0f ms, shorter than 10 tau %.0f", ja.batch * 1e3, ja.shortBatches));
+    check("E1", kb && b.first == 0 && b.second == 0, strf("(b) a constant series: -%.3g +%.3g (expected 0 and 0)", -b.first, b.second));
+  }
   frozenStagnationChecks();
   std::printf("%d check(s) failed\n", failures);
   return failures ? 1 : 0;
@@ -557,6 +586,52 @@ int runCase(const Setup& s) {
     return x;
   };
 
+  // The evaluation (docs/evidence/EVALUATION.md): at every sample a record of the exit rings of every level's owned
+  // exit cells and the running totals, the last kWindow + 1 held (the first is the window's start). Not in the
+  // checkpoint: after a restart the window refills, and one shorter than 20 ms says so and is not judged for settling.
+  // In the implicit step's passing mode the rings and totals are the step end's (development only).
+  std::deque<evaluation::Record> records;
+  auto takeRecord = [&](const Sample& x) {
+    evaluation::Record r;
+    r.totals = evaluation::gasTotals(amr.measurements());
+    r.totals.igniterEnergy = amr.level(0).measurements().igniterEnergy;  // the composite leaves it at zero
+    const Spray::Ledger& liquid = spray.ledger();
+    r.totals.injectedMass = liquid.injectedMass, r.totals.injectedEnergy = liquid.injectedEnergy;
+    r.totals.outflowMass = liquid.outflowMass, r.totals.outflowEnergy = liquid.outflowEnergy;
+    r.totals.outflowMomentum = liquid.outflowMomentum, r.totals.wallLoss = liquid.wallLoss;
+    r.totals.liquidEnergy = spray.liquidEnergy();
+    for (int l = 0; l < amr.levels(); ++l) {
+      const std::vector<evaluation::Ring> rings = evaluation::exitRings(
+          amr.level(l), [&](std::size_t q) { return owned(l, q); }, [&](std::size_t q) { return l == 0 || amr.active(l)[q] != 0; },
+          true, &r.unextrapolated);
+      r.rings.insert(r.rings.end(), rings.begin(), rings.end());
+    }
+    r.thrust = x.fvac;
+    r.cstar = x.cstar;
+    records.push_back(std::move(r));
+    if (records.size() > static_cast<std::size_t>(kWindow) + 1) records.pop_front();
+  };
+  std::optional<evaluation::Result> evaluated;
+  auto evaluateWindow = [&](bool judged, bool settled, const std::string& name) {
+    if (records.size() < 2) {
+      std::printf("the evaluation (%s): fewer than two samples held, none made\n", name.c_str());
+      return;
+    }
+    evaluation::Setup setup;
+    setup.medium = &amr.level(0).medium();
+    setup.supplies = evaluation::gasSupplies(amr.level(0));
+    setup.liquidComposition = s.o2;
+    setup.chamberFlow = s.chamberFlow;
+    setup.inletFlow = kEngineFuel + kOxidizer;
+    setup.judge = judgeSeries;
+    const bool full = records.size() == static_cast<std::size_t>(kWindow) + 1;
+    setup.label = label + ": " + name + (full ? "" : " (fewer than 20 ms of samples held)");
+    setup.judged = judged && full;
+    setup.settled = settled;
+    const std::vector<evaluation::Record> window(records.begin() + 1, records.end());
+    evaluated = evaluation::evaluate(records.front().totals, window, setup);
+  };
+
   // Budgets (a) to (c) as A2's (SPRAY.md, Spray on AMR), over the gas's initial content.
   double mass0 = 0, energy0 = 0;
   for (std::size_t q = 0; q < base.state().size(); ++q) {
@@ -800,6 +875,7 @@ int runCase(const Setup& s) {
                  label.c_str());
     const Sample x0 = sample();
     if (passing) ends.push_back(x0);
+    takeRecord(x0);
     print(x0);
   }
   auto save = [&] {
@@ -879,6 +955,7 @@ int runCase(const Setup& s) {
     std::fprintf(csv, "%.17g,%.17g,%.17g,%.17g,%.17g,%.17g,%.17g,%.17g,%.17g,%.17g,%.17g,%.0f\n", x.t, x.mdot, x.fvac, x.ispChamber,
                  x.ispInlet, x.p0, x.pFace, x.cstar, x.qWall, x.qFace, x.liquid, x.parcels);
     series.push_back(x);
+    takeRecord(x);
     if (k % 50 == 0 || (last && amr.time() >= runEnd() - 1e-13)) {
       std::fflush(csv);
       print(x);
@@ -933,6 +1010,13 @@ int runCase(const Setup& s) {
       if (c.check == SettleCheck::Settled || c.check == SettleCheck::Ceiling) {
         settledK = k;
         first = window(k, c.check == SettleCheck::Settled ? "the frozen parcel rate, t_s" : "the frozen parcel rate, the ceiling");
+        // The evaluation over the judged window, before the parcel rate doubles (EVALUATION.md, section 1).
+        evaluateWindow(true, c.check == SettleCheck::Settled,
+                       c.check == SettleCheck::Settled ? "the judged window to t_s" : "the window to the ceiling (unsettled)");
+        if (evaluated) {  // written now as well, so a run that stops in its continuation keeps it (the end writes it again)
+          evaluation::write(*evaluated, s.out + "_evaluation.tsv");
+          std::printf("  the evaluation over the judged window: written to %s_evaluation.tsv, printed at the end\n", s.out.c_str());
+        }
         dump("settled");
         if (s.end > static_cast<double>(k) * kSample + 1e-13) {
           spray.setParcelRate(2 * kParcelRate * s.rateFactor);
@@ -985,6 +1069,48 @@ int runCase(const Setup& s) {
     std::printf("\nthe series against the booked integrals%s: outlet mass %.17g kg against %.17g (relative difference %.3e); hot-gas "
                 "wall heat %.17g J against %.17g (%.3e)\n", passing ? " (samples interpolated between step ends)" : "", outlet,
                 booked.outletMass, rel(outlet, booked.outletMass), heat, bookedHeat, rel(heat, bookedHeat));
+  }
+  {
+    // The evaluation (docs/evidence/EVALUATION.md): the judged window's if the run reached t_s, else the run's last
+    // samples, labelled not judged. Printed, and written beside the series.
+    if (!evaluated) evaluateWindow(false, false, "the run's last samples, not the judged window");
+    if (evaluated) {
+      std::printf("\nThe evaluation [%s]\n%s", label.c_str(), evaluation::report(*evaluated).c_str());
+      evaluation::write(*evaluated, s.out + "_evaluation.tsv");
+      std::printf("  written: %s_evaluation.tsv\n", s.out.c_str());
+    }
+    // E3b (EVALUATION.md, section 7): on the base alone with no liquid, the evaluation over the last sample period is
+    // ledger::ofChamber's on level 0 over the same period.
+    if (amr.levels() == 1 && records.size() >= 2) {
+      const evaluation::Record& a = records[records.size() - 2];
+      const evaluation::Record& b = records.back();
+      const bool dry = b.totals.outflowMass == a.totals.outflowMass && b.totals.injectedMass == a.totals.injectedMass;
+      if (dry) {
+        evaluation::Setup setup;
+        setup.medium = &amr.level(0).medium();
+        setup.supplies = evaluation::gasSupplies(amr.level(0));
+        setup.liquidComposition = s.o2;
+        setup.chamberFlow = s.chamberFlow;
+        setup.inletFlow = kEngineFuel + kOxidizer;
+        const evaluation::Result one = evaluation::evaluate(a.totals, {b}, setup);
+        const double span = b.totals.time - a.totals.time;
+        Measurements mean;
+        mean.wallHeatFlow = (b.totals.wallHeat - a.totals.wallHeat) / span;
+        const double storage = (b.totals.gasEnergy - a.totals.gasEnergy) / span;
+        const ledger::Ledger x = one.ledger, y = ledger::evaluate(ledger::ofChamber(amr.level(0), mean, storage, true));
+        const double scale = std::abs(y.availablePower);
+        const double lines[] = {x.unmixed - y.unmixed, x.bound - y.bound, x.thermal - y.thermal, x.turbulent - y.turbulent,
+                                x.transverse - y.transverse, x.nonUniform - y.nonUniform, x.wallHeat - y.wallHeat, x.storage - y.storage,
+                                x.pressureCredit - y.pressureCredit, x.residual - y.residual, x.jetPower - y.jetPower,
+                                x.availablePower - y.availablePower};
+        double worst = std::max({std::abs(rel(x.massFlow, y.massFlow)), std::abs(rel(x.thrust, y.thrust)),
+                                 std::abs(rel(x.efficiency, y.efficiency))});
+        for (double v : lines) worst = std::max(worst, std::abs(v) / scale);
+        std::printf("%s E3b the evaluation over the last period against ofChamber on level 0: worst %.3e (bar 1e-12; igniter %.6e W "
+                    "now, %.6e W over the period)\n", worst <= 1e-12 ? "PASS" : "FAIL", worst, amr.level(0).igniterPower(),
+                    (b.totals.igniterEnergy - a.totals.igniterEnergy) / span);
+      }
+    }
   }
   std::printf("\nend [%s]: %ld samples, the grid to %.3g s; face area to %.3g at worst; %ld non-finite values; %ld samples with p0 or c* "
               "undefined (no forward flux); worst budgets (a) %.2e, (b) %.2e, (c) %.2e; %ld base steps shortened by the exchange "
