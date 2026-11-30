@@ -19,9 +19,11 @@ Goal: the first step of the GPU port of the gas step (gpu/), checks against the 
 
 - **22:57 all-clear** (backhouse read-write again; tree on /dev/shm/n29_gpu only, nothing on the Linux disk; keepalive down, so runs stay attached to an ssh session). 22:58 to 22:59: gpu/checks.sh built e81d436 without a compiler error and ran G1 to G5 on both builds: **all PASS** (G4 5.7e-15 and 6.6e-15, G5 7.5e-15 and 7.0e-15; G1, G2, G2c, G3 as before, G3 back to its first lines). The rebuilt Table A's builder reported 297 failed nodes and criterion 1 FAIL (flagged to the lead).
 
+- 23:01 the lead: next, the first end-to-end engine run on the device (C1 eqt from t = 0, igniter, valve ramp, Table A after each step) against the CPU history, and the ledger from the device state. G6 and G7 pre-registered (a711f17), the igniter, budgets and measurements written (c8ff5a2 area), built at the first compile; G1 reran identically. Trial to 0.1 ms: the CPU side threw a non-admissible composition from tonight's rebuilt table, so G6 uses the 5 October table (amendment); the registered relative measure is undefined at round-off-noise values, so an amended floored measure is judged beside it (second amendment, 84f4fd8), both recorded before the 6 ms run.
+
 ## Running on backhouse (PIDs)
 
-Nothing: checks.sh ran in the foreground of an ssh session and exited at 22:59.
+- 23:10: G6 and G7, C1 64x12 to 6 ms, `crucible_gpu_bench_fma c1 64 12 6e-3`, attached to my ssh session (local background task bui48dz2l), timeout 1200 s; output teed to /dev/shm/n29_gpu/runs/g6.out. Stopping it means ending that ssh session (the remote dies with it, the keepalive being down).
 
 ## After the all-clear
 
