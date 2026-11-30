@@ -1,0 +1,119 @@
+part3b started 2026-11-29 23:45:24 CST, pid 39476
+built rf 23:45:44: bd743d27, warnings 0
+built pm 23:46:02: 56e015ec, warnings 0
+ran pm40 (pm, cap 40e-6): exit 0 at 23:47:09
+ran pm10 (pm, cap 10e-6): exit 0 at 23:48:25
+ran rf10 (rf, cap 10e-6): exit 0 at 23:49:35
+ran a40 (pm, cap 40e-6): exit 0 at 23:50:29
+R4: k 329, K 380
+ran a40b (pm, cap 40e-6): exit 75 at 23:51:14
+ran a40b (pm, cap 40e-6): exit 0 at 23:51:26
+ran rf40 (rf, cap 40e-6): exit 0 at 23:52:40
+ran pmx (pm, cap x): exit 0 at 23:53:01
+part 3 and R4 judged 2026-11-29 23:53:01 CST
+bd743d27054a1de125c701daf38a45a9  /dev/shm/n29_implicit2/rb/p3/rf/src/build/crucible_rl10_tier1
+56e015ec457aecfea674e8a929b506bd  /dev/shm/n29_implicit2/rb/p3/pm/src/build/crucible_rl10_tier1
+pm40: exit 0
+pm10: exit 0
+rf10: exit 0
+a40: exit 0
+a40b: exit 0
+rf40: exit 0
+pmx: exit 0
+### S2'(a)
+identical (1002 lines)
+### S2'(b)
+the first step over the sample spacing: 1.17023e-05 s, ending at 3.30755348 ms (after sample 329) [DEVELOPMENT (protocol §6): not the reported case]
+/dev/shm/n29_implicit2/rb/p3/runs/pm40/pm40_DEVELOPMENT_series.csv /dev/shm/n29_implicit2/rb/p3/runs/pm10/pm10_DEVELOPMENT_series.csv differ: byte 65130, line 332
+common samples 1000 (to 10.00 ms)
+first differing sample 330 (t 3.30 ms), columns: mdot_kg_s fvac_N isp_chamber_s isp_inlet_s p0_Pa pface_Pa cstar_m_s qwall_W qface_W; identical as text on samples before it
+window [-1, 1000000000.0] ms: 1000 samples
+### S1'
+common samples 1000 (to 10.00 ms)
+first differing sample 330 (t 3.30 ms), columns: mdot_kg_s fvac_N isp_chamber_s isp_inlet_s p0_Pa pface_Pa cstar_m_s qwall_W qface_W; identical as text on samples before it
+window [0.5, 10.0] ms: 951 samples
+  mdot               RMS 4.268e-04  largest 1.759e-03 (at 3.37 ms)  non-finite in run 0
+  F_vac              RMS 3.213e-04  largest 1.289e-03 (at 3.37 ms)  non-finite in run 0
+  p0                 RMS 3.763e-05  largest 2.309e-04 (at 3.40 ms)  non-finite in run 0
+  p_face             RMS 1.194e-04  largest 1.989e-04 (at 3.39 ms)  non-finite in run 0
+  q_wall             RMS 1.098e-03  largest 2.874e-03 (at 5.35 ms)  non-finite in run 0
+  q_face (reported)  RMS 2.348e-03  largest 3.442e-03 (at 3.37 ms)  non-finite in run 0
+### P2'
+-- pm40
+the series against the booked integrals (samples interpolated between step ends): outlet mass 0.025939949835184981 kg against 0.025939949835184981 (relative difference 0.000e+00); hot-gas wall heat -2160.8300537269984 J against -2160.8300537269988 (2.105e-16)
+
+The evaluation [DEVELOPMENT (protocol §6): not the reported case]
+evaluation over (0.000000, 10.000000] ms (10.0000 ms), 1000 samples, NOT the judged window (development), NOT settled [DEVELOPMENT (protocol §6): not the reported case: the run's last samples, not the judged window (fewer than 20 ms of samples held)]
+-- rf40
+the series against the booked integrals (samples interpolated between step ends): outlet mass 0.025941955785133322 kg against 0.025939949835184981 (relative difference 7.733e-05); hot-gas wall heat -2160.3057261491185 J against -2160.8300537269988 (2.427e-04)
+
+The evaluation [DEVELOPMENT (protocol §6): not the reported case]
+evaluation over (0.000000, 10.000000] ms (10.0000 ms), 1000 samples, NOT the judged window (development), NOT settled [DEVELOPMENT (protocol §6): not the reported case: the run's last samples, not the judged window (fewer than 20 ms of samples held)]
+-- pm10
+the series against the booked integrals: outlet mass 0.025931349404788227 kg against 0.025931349404788227 (relative difference 0.000e+00); hot-gas wall heat -2159.2274422156156 J against -2159.2274422156142 (6.318e-16)
+
+The evaluation [DEVELOPMENT (protocol §6): not the reported case]
+evaluation over (0.000000, 10.000000] ms (10.0000 ms), 1000 samples, NOT the judged window (development), NOT settled [DEVELOPMENT (protocol §6): not the reported case: the run's last samples, not the judged window (fewer than 20 ms of samples held)]
+-- rf10
+the series against the booked integrals: outlet mass 0.025931349404788227 kg against 0.025931349404788227 (relative difference 0.000e+00); hot-gas wall heat -2159.2274422156156 J against -2159.2274422156142 (6.318e-16)
+
+The evaluation [DEVELOPMENT (protocol §6): not the reported case]
+evaluation over (0.000000, 10.000000] ms (10.0000 ms), 1000 samples, NOT the judged window (development), NOT settled [DEVELOPMENT (protocol §6): not the reported case: the run's last samples, not the judged window (fewer than 20 ms of samples held)]
+### end lines and budgets
+-- pm40
+end [DEVELOPMENT (protocol §6): not the reported case]: 1000 samples, the grid to 0 s; face area to 0 at worst; 0 non-finite values; 6 samples with p0 or c* undefined (no forward flux); worst budgets (a) 9.53e-14, (b) 0.00e+00, (c) 9.53e-14; 0 base steps shortened by the exchange bound; 0 flashes, 0 kg flashed
+-- pm10
+end [DEVELOPMENT (protocol §6): not the reported case]: 1000 samples, the grid to 2.48e-16 s; face area to 0 at worst; 0 non-finite values; 6 samples with p0 or c* undefined (no forward flux); worst budgets (a) 1.53e-13, (b) 0.00e+00, (c) 1.53e-13; 0 base steps shortened by the exchange bound; 0 flashes, 0 kg flashed
+-- a40
+end [DEVELOPMENT (protocol §6): not the reported case]: 1000 samples, the grid to 0 s; face area to 0 at worst; 0 non-finite values; 6 samples with p0 or c* undefined (no forward flux); worst budgets (a) 1.16e-13, (b) 0.00e+00, (c) 1.16e-13; 0 base steps shortened by the exchange bound; 0 flashes, 0 kg flashed
+-- a40b
+end [DEVELOPMENT (protocol §6): not the reported case]: 1000 samples, the grid to 0 s; face area to 0 at worst; 0 non-finite values; 6 samples with p0 or c* undefined (no forward flux); worst budgets (a) 1.16e-13, (b) 0.00e+00, (c) 1.16e-13; 0 base steps shortened by the exchange bound; 0 flashes, 0 kg flashed
+### R4
+== a40 against a40b: B's legs 1 restart(s): restart: t 3.53165 ms, 353 samples, 1921 base steps, 0 parcels
+  state identical (2062624 bytes)
+  series identical (1002 lines)
+  end lines identical
+### implicit lines at 10 ms
+-- pm40
+  implicit: 2117 steps, 5.32 inner iterations per step (most 76), 0 unconverged (redone), 87 rejected (87 on the time error); the last: 59 iterations, defect 3.735e-07 from 2.440e-04, turbulence 8.897e-05, time error 1.329e-04, step 2.904e-05 s; explicit stable step 3.167e-07 s
+  inner iterations: 11257 accepted, 479 on rejected attempts; the last step's first turbulence defect 1.313e-01; probe: cell 0, 0.000 of the cell norm's sum, volume 0.000e+00 of the mean, rho omega 0.000e+00 of the RMS, not beside a wall-function cell
+-- a40
+  implicit: 2083 steps, 3.71 inner iterations per step (most 38), 0 unconverged (redone), 85 rejected (85 on the time error); the last: 23 iterations, defect 1.579e-05 from 3.609e-04, turbulence 8.906e-05, time error 1.426e-04, step 2.835e-05 s; explicit stable step 3.167e-07 s
+  inner iterations: 7723 accepted, 313 on rejected attempts; the last step's first turbulence defect 1.362e-01; probe: cell 0, 0.000 of the cell norm's sum, volume 0.000e+00 of the mean, rho omega 0.000e+00 of the RMS, not beside a wall-function cell
+-- a40b
+  implicit: 2083 steps, 3.71 inner iterations per step (most 38), 0 unconverged (redone), 85 rejected (85 on the time error); the last: 23 iterations, defect 1.579e-05 from 3.609e-04, turbulence 8.906e-05, time error 1.426e-04, step 2.835e-05 s; explicit stable step 3.167e-07 s
+  inner iterations: 7723 accepted, 313 on rejected attempts; the last step's first turbulence defect 1.362e-01; probe: cell 0, 0.000 of the cell norm's sum, volume 0.000e+00 of the mean, rho omega 0.000e+00 of the RMS, not beside a wall-function cell
+part3b done 23:53:01
+anderson_default started 2026-11-29 23:53:01 CST, pid 39476
+built ad 23:53:28: 9b707b98, warnings 0
+ran adx (ad, cap x): exit 0 at 23:53:46
+ran ad40off (ad, cap 40e-6): exit 0 at 23:54:52
+ran ad40 (ad, cap 40e-6): exit 0 at 23:55:44
+check A judged 2026-11-29 23:55:45 CST, ad 9b707b98
+adx: exit 0
+ad40off: exit 0
+  Anderson depth 0; the turbulence's own relaxation 0 (0: off)
+ad40: exit 0
+  Anderson depth 4; the turbulence's own relaxation 0 (0: off)
+### A(a), the explicit path
+== adx against pmx
+  series identical (52 lines)
+  end lines identical
+### A(b), Anderson off
+== ad40off against pm40
+  series identical (1002 lines)
+  end lines identical
+### A(c), the default against I3's setting
+== ad40 against a40
+  series identical (1002 lines)
+  end lines identical
+### K1(a) on ad (reported)
+K1: laminar case P under the time error, with and without rho k and rho omega in it: every step and the final state identical bit for bit  PASS
+### implicit lines at 10 ms
+-- ad40off
+  implicit: 2117 steps, 5.32 inner iterations per step (most 76), 0 unconverged (redone), 87 rejected (87 on the time error); the last: 59 iterations, defect 3.735e-07 from 2.440e-04, turbulence 8.897e-05, time error 1.329e-04, step 2.904e-05 s; explicit stable step 3.167e-07 s
+  inner iterations: 11257 accepted, 479 on rejected attempts; the last step's first turbulence defect 1.313e-01; probe: cell 0, 0.000 of the cell norm's sum, volume 0.000e+00 of the mean, rho omega 0.000e+00 of the RMS, not beside a wall-function cell
+-- ad40
+  implicit: 2083 steps, 3.71 inner iterations per step (most 38), 0 unconverged (redone), 85 rejected (85 on the time error); the last: 23 iterations, defect 1.579e-05 from 3.609e-04, turbulence 8.906e-05, time error 1.426e-04, step 2.835e-05 s; explicit stable step 3.167e-07 s
+  inner iterations: 7723 accepted, 313 on rejected attempts; the last step's first turbulence defect 1.362e-01; probe: cell 0, 0.000 of the cell norm's sum, volume 0.000e+00 of the mean, rho omega 0.000e+00 of the RMS, not beside a wall-function cell
+anderson_default done 23:55:45
