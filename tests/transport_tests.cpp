@@ -34,10 +34,29 @@
 //      (b) test 1 on these rings meets the criterion of test 1 (order at least 1.8 off the wall
 //          row and the end columns, two finest grids);
 //      (c) test 2 on these rings meets the criteria of test 2.
+//   5. Below the fits' floor (stated 29 November 2026, about 22:05 CST, before the fix was built or this check
+//      run; docs/evidence/night_2026-11-29/runfail.md). Tier 1's explicit lead stopped at 3.108 ms because the
+//      fits, made from 60 K, were evaluated at 5.855 K in the nozzle's cold core, where H2's viscosity polynomial
+//      crosses zero (5.853 K): mu was 6.8e-14 Pa s in one cell against 1.6e-10 to 3.1e-10 in its neighbours.
+//      The rule tested: below the lowest temperature the fits were made over, the fitted polynomials are held
+//      at their value there and only the explicit powers of T continue (mu and lambda as sqrt(T), D as T^1.5 / p:
+//      kinetic theory with the collision integrals frozen at the floor). At and above the floor nothing changes.
+//      Tier 1's medium (h2o2_highT.yaml, fits from 60 K) at 1e5 Pa, for H2, O2, H2 0.73 with O2 0.27 and H2 0.5
+//      with N2 0.5 (moles), on 4,001 temperatures spaced evenly in ln T from 60 K down to 2 K:
+//      (a) the viscosity, the conductivity and every diffusion coefficient are finite and positive;
+//      (b) none of them rises as T falls;
+//      (c) the viscosity and the conductivity, over their values at 60 K, lie between (T / 60)^1.5 and 1
+//          (the bounds hold hard spheres' T^0.5 and Sutherland's low-temperature T^1.5);
+//      (d) pure H2 and pure O2: the viscosity equals (T^(1/4) P(ln 60))^2 below 60 K and (T^(1/4) P(ln T))^2 at
+//          60, 100, 300, 1000 and 3000 K, P the species' own polynomial, to 1e-12.
+//      Reported: H2's viscosity at 5.8553 K. Expected: (b), (c) and (d) FAIL before the fix; all pass with it.
+//      With the argument "floor" the program runs check 5 alone.
 #include <algorithm>
 #include <array>
 #include <cmath>
 #include <cstdio>
+#include <filesystem>
+#include <limits>
 #include <numbers>
 #include <string>
 #include <vector>
@@ -160,9 +179,78 @@ double besselJ0(double x) {
   for (int m = 1; m < 40; ++m) { term *= -(x * x / 4) / (m * m); sum += term; }
   return sum;
 }
+// Check 5: the transport properties below the fits' floor (the criteria are in the header).
+void belowFloor() {
+  std::printf("5. Below the fits' floor (tier 1's medium, fits from 60 K)\n");
+  const std::string mechanism =
+      (std::filesystem::path(__FILE__).parent_path().parent_path() / "tools/mechanisms/h2o2_highT.yaml").string();
+  thermo::ReactionSource source(mechanism);
+  auto medium = source.medium();
+  const double floor = 60;
+  const auto fits = thermo::transportFits(mechanism, floor);
+  medium.setTransport(fits);
+  const std::size_t n = medium.size();
+  auto index = [&](const char* name) {
+    for (std::size_t k = 0; k < n; ++k) if (medium.species()[k].name == name) return k;
+    throw std::runtime_error(std::string("missing species ") + name);
+  };
+  const double p = 1e5;
+  std::vector<double> d(n), d0(n), dPrev(n), work;
+  long notPositive = 0, rising = 0, outside = 0;
+  for (const char* fill : {"H2:1", "O2:1", "H2:0.73,O2:0.27", "H2:0.5,N2:0.5"}) {
+    const auto y = source.massFractions(fill);
+    const auto at60 = medium.transport(floor, p, y.data(), d0.data(), work);
+    auto prev = at60;
+    dPrev = d0;
+    for (int i = 1; i <= 4000; ++i) {
+      const double t = floor * std::exp(std::log(2.0 / floor) * i / 4000);
+      const auto now = medium.transport(t, p, y.data(), d.data(), work);
+      bool positive = std::isfinite(now.viscosity) && now.viscosity > 0 && std::isfinite(now.conductivity) && now.conductivity > 0;
+      bool rose = now.viscosity > prev.viscosity || now.conductivity > prev.conductivity;
+      for (std::size_t k = 0; k < n; ++k) {
+        positive = positive && std::isfinite(d[k]) && d[k] > 0;
+        rose = rose || d[k] > dPrev[k];
+      }
+      const double low = std::pow(t / floor, 1.5), mu = now.viscosity / at60.viscosity, lambda = now.conductivity / at60.conductivity;
+      if (!positive) ++notPositive;
+      if (rose) ++rising;
+      if (!(mu >= low && mu <= 1 && lambda >= low && lambda <= 1)) ++outside;
+      prev = now;
+      dPrev = d;
+    }
+  }
+  check(notPositive == 0, "5a. finite and positive (points failing, of 16,000)", static_cast<double>(notPositive), 0);
+  check(rising == 0, "5b. nothing rises as T falls (points failing)", static_cast<double>(rising), 0);
+  check(outside == 0, "5c. mu, lambda / at 60 K within [(T/60)^1.5, 1] (failing)", static_cast<double>(outside), 0);
+  double worst = 0;
+  for (const char* name : {"H2", "O2"}) {
+    const std::size_t k = index(name);
+    std::vector<double> y(n, 0.0);
+    y[k] = 1;
+    const auto& c = fits.viscosity[k];
+    auto form = [&](double t, double tPoly) {
+      const double l = std::log(tPoly);
+      const double root = std::sqrt(std::sqrt(t)) * (c[0] + l * (c[1] + l * (c[2] + l * (c[3] + l * c[4]))));
+      return root * root;
+    };
+    for (double t : {2.0, 5.8553, 10.0, 20.0, 40.0, 59.0, 60.0, 100.0, 300.0, 1000.0, 3000.0}) {
+      const double mu = medium.transport(t, p, y.data(), d.data(), work).viscosity, expected = form(t, std::max(t, floor));
+      const double error = std::isfinite(mu) ? std::abs(mu / expected - 1) : std::numeric_limits<double>::infinity();
+      worst = std::max(worst, error);
+      if (t == 5.8553 && k == index("H2"))
+        std::printf("  H2 at 5.8553 K: viscosity %.6e Pa s (the rule's %.6e; the polynomial at 5.8553 K gives %.6e)\n", mu, expected, form(t, t));
+    }
+  }
+  check(worst <= 1e-12, "5d. pure H2 and O2 against the rule's form, 11 temperatures", worst, 1e-12);
+}
 }  // namespace
 
-int main() {
+int main(int argc, char** argv) {
+  if (argc > 1 && std::string(argv[1]) == "floor") {
+    belowFloor();
+    std::printf("%d failures\n", failures);
+    return failures == 0 ? 0 : 1;
+  }
   const std::string mechanism = "h2o2.yaml";
   thermo::ReactionSource source(mechanism);
   auto medium = source.medium();
@@ -328,6 +416,7 @@ int main() {
     operatorOrder(b, "4b. ");
     pipeDecay(b, "4c. ");
   }
+  belowFloor();
   std::printf("%d failures\n", failures);
   return failures == 0 ? 0 : 1;
 }

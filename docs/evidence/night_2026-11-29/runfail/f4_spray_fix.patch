@@ -1,0 +1,26 @@
+diff --git a/core/spray.cpp b/core/spray.cpp
+index c417c03..12808d5 100644
+--- a/core/spray.cpp
++++ b/core/spray.cpp
+@@ -804,13 +804,18 @@ void Spray::moveParcel(std::size_t index, double dt, int worker) {
+       // Stage 2's own limits. The predictor can land where the exchange is far stiffer than at stage 1
+       // (a drop heated to just short of saturation, where the surface's vapour fraction climbs steeply
+       // with T), and a corrector over such a step overshoots: the enthalpy below the table, then the
+-      // mass negative (SPEED_PLAN.md 7.6). A step over twice stage 2's limits is retaken at them; the
+-      // factor 2 leaves every smooth sub-step as it was.
++      // mass negative (SPEED_PLAN.md 7.6). A step over twice stage 2's limits is retaken; the factor 2
++      // leaves every smooth sub-step as it was. It is retaken at the larger of those limits and half the
++      // step, not at the limits themselves: they belong to the overshot predictor, not to the drop, and
++      // run to zero as that predictor nears saturation. A condensing drop on its thermal quarter step,
++      // retaken at them, warmed a little each time, which moved its next predictor nearer saturation and
++      // shrank the next limit, down to 8e-22 s a sub-step (the i10s stall, night_2026-11-29/runfail.md).
++      // The step kept is still at most twice stage 2's limits at its own predictor.
+       double limit = step;
+       if (r2.mass > 0) limit = std::min(limit, 0.25 * mq / r2.mass);
+       if (!r2.boiling && r2.stiffness > 0) limit = std::min(limit, 0.25 * mq * liquid_.at(q.t).cp / r2.stiffness);
+       if (step > 2 * limit && retake < 30) {
+-        step = limit;
++        step = std::max(limit, 0.5 * step);
+         continue;
+       }
+       const double fs2 = -2.0 / 3 * r2.mass / std::cbrt(mq);

@@ -95,3 +95,19 @@ edit("core/amr.cpp", [
  "                }\n"
  "            }\n", True),
 ])
+
+# The corrected diffusion's parts in the RF_ADMCELL cells, at every evaluation of the right-hand side from RF_ADMCELL_T0 on.
+edit("core/transport.cpp", [
+("              turbulenceDerivative[q*nt_]+=phiK;turbulenceDerivative[q*nt_+1]+=omega-conventional[1];\n",
+ "              if(const char* list=std::getenv(\"RF_ADMCELL\")) {\n"
+ "                  static const double t0=std::getenv(\"RF_ADMCELL_T0\")?std::atof(std::getenv(\"RF_ADMCELL_T0\")):0;\n"
+ "                  bool mine=false;\n"
+ "                  for(const char* c=list;*c;) { char* end=nullptr;const std::size_t v=std::strtoul(c,&end,10);if(end==c) break;if(v==q) mine=true;c=*end==','?end+1:end; }\n"
+ "                  if(mine && time_>=t0) std::printf(\"ADMTERM t %.9e cell %zu V %.6e T %.6f rho %.6e mu %.6e mut %.6e f1 %.6e snOverMu %.6e floored %d k %.6e w %.6e | k: conv %.6e inner %.6e outer %.6e new %.6e | w: conv %.6e inner %.6e (times %.6e) outer %.6e new %.6e | convective+conv so far %.6e\\n\","
+ "time_,q,m.cells[q].volume,temperature_[q],rho,viscosity_[q],eddy_[q],f1,sn,int(snFloored_[q]),fractions_[q*nw_+ns_],fractions_[q*nw_+ns_+1],conventional[0],corrected[0],corrected[1],k,conventional[1],corrected[2],f1*rho/viscosity_[q]*sn,corrected[3],omega,turbulenceDerivative[q*nt_+1]);\n"
+ "              }\n"
+ "              turbulenceDerivative[q*nt_]+=phiK;turbulenceDerivative[q*nt_+1]+=omega-conventional[1];\n", True),
+])
+s = open(f"{tree}/core/transport.cpp").read()
+s = "#include <cstdio>\n#include <cstdlib>\n" + s
+open(f"{tree}/core/transport.cpp", "w").write(s)
