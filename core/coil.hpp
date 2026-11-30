@@ -1,5 +1,6 @@
 #pragma once
 #include <functional>
+#include <memory>
 #include <vector>
 
 // Applied magnetic fields in (r, z), axisymmetric, with no azimuthal component (docs/evidence/ANTIMATTER.md,
@@ -72,5 +73,24 @@ public:
     [[nodiscard]] double potential(double r,double z) const override;
 private:
     double z0_,z1_,b0_,b1_,radius_;
+};
+
+// A field sampled on a uniform (r, z) grid and read by bilinear interpolation (ANTIMATTER.md, section 11), for a
+// source that is slow to evaluate (fitted coils: 48 loops per point). Nodes at r_i = i h (i = 0 .. nr - 1) and
+// z_j = z0 + j h; the grid covers at least r in [0, rMax] and z in [z0, z1]. Outside it the source is read directly.
+// Bilinear interpolation is exact for B_r's leading term (linear in r).
+class Tabulated final : public Field {
+public:
+    Tabulated(std::shared_ptr<const Field> source,double rMax,double z0,double z1,double spacing);
+    [[nodiscard]] Vector at(double r,double z) const override;
+    [[nodiscard]] double potential(double r,double z) const override;
+    [[nodiscard]] const Field& source() const { return *source_; }
+private:
+    std::shared_ptr<const Field> source_;
+    double z0_{}, h_{}, rTop_{}, zTop_{};
+    int nr_{}, nz_{};
+    std::vector<double> br_, bz_, a_;  // node values at index i nz + j
+    // The cell (i, j) and the weights (tr, tz) of (r, z); false outside the grid.
+    bool place(double r,double z,int& i,int& j,double& tr,double& tz) const;
 };
 } // namespace crucible::field

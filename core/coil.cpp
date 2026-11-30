@@ -1,8 +1,10 @@
 #include "core/coil.hpp"
 
+#include <algorithm>
 #include <cmath>
 #include <numbers>
 #include <stdexcept>
+#include <utility>
 
 namespace crucible::field {
 Elliptic elliptic(double m,double oneMinusM) {
@@ -153,5 +155,50 @@ double LinearParaxial::potential(double r,double z) const {
     if(z<z0_||z>z1_||r>radius_) return 0;
     const double slope=(b1_-b0_)/(z1_-z0_);
     return 0.5*r*(b0_+slope*(z-z0_));
+}
+
+Tabulated::Tabulated(std::shared_ptr<const Field> source,double rMax,double z0,double z1,double spacing)
+    :source_(std::move(source)),z0_(z0),h_(spacing) {
+    if(!source_||!(spacing>0)||!(rMax>0)||!(z1>z0)) throw std::runtime_error("Tabulated: bad grid");
+    nr_=static_cast<int>(std::ceil(rMax/spacing))+1;
+    nz_=static_cast<int>(std::ceil((z1-z0)/spacing))+1;
+    rTop_=(nr_-1)*h_;
+    zTop_=z0_+(nz_-1)*h_;
+    const std::size_t n=static_cast<std::size_t>(nr_)*static_cast<std::size_t>(nz_);
+    br_.resize(n);bz_.resize(n);a_.resize(n);
+    for(int i=0;i<nr_;++i) {
+        for(int j=0;j<nz_;++j) {
+            const double r=i*h_,z=z0_+j*h_;
+            const Vector b=source_->at(r,z);
+            const std::size_t k=static_cast<std::size_t>(i)*static_cast<std::size_t>(nz_)+static_cast<std::size_t>(j);
+            br_[k]=b.r;bz_[k]=b.z;a_[k]=source_->potential(r,z);
+        }
+    }
+}
+
+bool Tabulated::place(double r,double z,int& i,int& j,double& tr,double& tz) const {
+    if(!(r>=0)||r>rTop_||!(z>=z0_)||z>zTop_) return false;
+    const double fr=r/h_,fz=(z-z0_)/h_;
+    i=std::min(static_cast<int>(fr),nr_-2);
+    j=std::min(static_cast<int>(fz),nz_-2);
+    tr=fr-i;tz=fz-j;
+    return true;
+}
+
+Vector Tabulated::at(double r,double z) const {
+    int i,j;
+    double tr,tz;
+    if(!place(r,z,i,j,tr,tz)) return source_->at(r,z);
+    const std::size_t k=static_cast<std::size_t>(i)*static_cast<std::size_t>(nz_)+static_cast<std::size_t>(j),up=k+static_cast<std::size_t>(nz_);
+    auto blend=[&](const std::vector<double>& v) { return (1-tr)*((1-tz)*v[k]+tz*v[k+1])+tr*((1-tz)*v[up]+tz*v[up+1]); };
+    return {blend(br_),blend(bz_)};
+}
+
+double Tabulated::potential(double r,double z) const {
+    int i,j;
+    double tr,tz;
+    if(!place(r,z,i,j,tr,tz)) return source_->potential(r,z);
+    const std::size_t k=static_cast<std::size_t>(i)*static_cast<std::size_t>(nz_)+static_cast<std::size_t>(j),up=k+static_cast<std::size_t>(nz_);
+    return (1-tr)*((1-tz)*a_[k]+tz*a_[k+1])+tr*((1-tz)*a_[up]+tz*a_[up+1]);
 }
 } // namespace crucible::field
