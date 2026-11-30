@@ -70,6 +70,16 @@ Written and committed on 29 November 2026 at about 22:08 CST.
 
 **The comparison and the bound**: as G1 (D(n), the time difference, n = 1, 10, 100, 100 free steps, both builds). Besides G1's sources, `log` now enters every cell's properties (CUDA's within 1 ulp, glibc's correctly rounded in nearly all cases): a 1-ulp change in a property moves a diffusive flux by about 1e-16 relative, again additive over the steps. **PASS if D(n) ≤ 1e-13 × n and the time difference ≤ 1e-13 × n at n = 1, 10 and 100**, for both builds.
 
+## Check G3: SST-2003 on the device (pre-registered before its device code was written or run)
+
+Written and committed on 29 November 2026 at about 22:22 CST.
+
+**The case.** G2's case with SST-2003 on, as tests/step_cost.cpp's viscous configuration: the supply's inflow turbulence I = 0.05 and viscosity ratio 10; the ambient k = 9e-9 a0^2 and omega = 1e-6 rho0 a0^2 / mu0 (step_cost's Spalart-Rumsey values at 1000 Pa and 300 K N2); every cell starting from k = 3/2 (0.05 |u|)^2 + ambient k and omega = rho k / (10 mu) (`Flow::setTurbulence`). Wall-resolved: no wall functions, no property corrections, not the consistent flux. 128x32, 100 free steps, both builds.
+
+**On the device for G3**: k and omega carried by the mass flux like the species (reconstructed, upwinded, the supply's k and omega fluxes, ambient k and omega drawn in at the exit), k inside the energy and the admissibility test, the eddy viscosity and its diffusivities (`Flow::eddyViscosity` with F1 and F2), the turbulent stress, conduction and species flux, the k and omega diffusion, the wall omega of the no-slip cells, the hoop stress with mu_t and 2/3 rho k, the eddy terms of the stable step, and the Strang halves of the sources (`Flow::turbulenceSource`, MPRK22) with the clip of negative rho k.
+
+**The bound**: as G1 and G2. `tanh` (F1, F2) joins the library functions whose last ulp may differ; its result enters the sources and the diffusivities linearly, so a 1-ulp difference moves them by about 1e-16 relative, again additive. **PASS if D(n) ≤ 1e-13 × n and the time difference ≤ 1e-13 × n at n = 1, 10 and 100**, for both builds, with D(n) now also over rho k and rho omega (each scaled by its own largest value).
+
 ## Check G2: the result (measured, 29 November, about 22:14 CST, RAM-disk build)
 
 **PASS** (gpu_port/g2_2026-11-29.txt), 128x32, 100 free steps:
