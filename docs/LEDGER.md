@@ -172,6 +172,22 @@ The cause is the one named when the bars were guessed: the elements are cell val
 - **What each outcome would say.** If 3 passes and 4 fails, the elements carry what the engine sends out and the 1.9% is on the supply side or in a booked source: the reported lines say which. If 3 fails by about the residual, the elements miss energy the outlet carries (the exit's conduction and viscous work, or the extrapolation). If the turbulent line is about 1.9% of the available power, candidate (1) was the cause.
 - **Expected:** 1 and 2 pass as before. No firm prediction for 3 and 4: candidate (1) needs a mass-weighted k near 1.5e5 m2/s2 (guessed high for a nozzle core), so 4 is more likely to fail again, with 3 and the reported lines locating the rest.
 
+**L4c: all four bars PASS; the missing 1.9% was the exit's turbulent kinetic energy** (29 November, 23:10 to 23:19 CST; backhouse RAM disk, gcc 13, one thread, 8 minutes; measured; output in `docs/evidence/night_2026-11-29/runfail/l4c_run.out`). The run reproduces L4's and L4b's numbers to every digit printed.
+
+| Bar | L4b | L4c | Bar |
+|---|---|---|---|
+| mass flow against the booked outlet | 0.025% | 0.025% | 1% |
+| vacuum thrust against the booked 1,675.58 N | 0.65% | 0.65% | 1% |
+| the elements' total energy flow less the booked outlet's, over the available power | not formed | 0.048% | 1% |
+| residual over the available power | +1.94% | +0.073% | 1% |
+
+- **The turbulent line is 99.83 kW, 1.868% of the available 5.343 MW.** With it the residual falls from 103.7 kW to 3.9 kW. That is candidate (1). My registered expectation, that bar 4 would more likely fail again, was wrong.
+- The line implies a mass-weighted k of 1.50e5 m2/s2 at the exit (derived: 99.83 kW over 0.4 kg/s, over 5/3), the size the L4b note worked out. **Whether SST should carry that much k out of this nozzle is a model question the ledger does not answer:** it only shows the engine's own books close once the line is counted.
+- The reported lines: the ledger's power in equals the booked inlet energy flow to 1.5e-16 of the available power, so the supply side is exact; the booked budget (inlet + igniter + wall heat - outlet - storage) closes to 4.8e-16; the three booked source energies (turbulence correction, clipped and prescribed rho k) are all zero over the window on C1.
+- What is left of bar 3's 0.048% and the 0.073% residual is of the size of the exit's conduction and viscous work plus the extrapolation to the face (inferred, not split).
+- **So C1's ledger can be quoted** with the exit-face elements and the turbulent line (fractions of 5.343 MW, L4b's lines with one more): jet 64.84% (eta 0.648), thermal 39.87%, transverse 2.09%, turbulent 1.87%, non-uniform 0.03%, wall heat 0.63%, bound 0.06%, pressure credit 9.45%, residual 0.07%.
+- Not done: the turbulent line in `PulseAccumulator` (its totals name each field; a pulse's ledger has none).
+
 
 **L6, the relativistic extension: (b) to (e) PASS, (a) FAILS as registered** (29 November 2026, backhouse RAM disk, gcc 13, 0 warnings; measured; output in docs/evidence/antimatter/particle_checks_2026-11-29.txt).
 

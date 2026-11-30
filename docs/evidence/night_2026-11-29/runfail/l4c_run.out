@@ -1,0 +1,60 @@
+Sun Nov 29 23:10:31 CST 2026
+L4c run: exit 1
+period mean over (7.000000e-03, 8.000000e-03] s: outlet mass flow 3.999999893e-01 kg/s, outlet momentum flow with pressure 1.675583794e+03 N, supply 4.000000000e-01 kg/s, wall heat into the gas -3.340449e+04 W, storage -4.315393e-02 W
+--- elements at the last cells (L4)
+  available          5.343449e+06 W  100.00000 %
+  jet (eta)          3.536723e+06 W   66.18801 %
+  unmixed           -2.369088e-03 W   -0.00000 %
+  bound              3.309823e+03 W    0.06194 %
+  thermal            2.195998e+06 W   41.09701 %
+  transverse         1.135300e+05 W    2.12466 %
+  non-uniform        1.188700e+03 W    0.02225 %
+  wall heat          3.340449e+04 W    0.62515 %
+  storage           -4.315393e-02 W   -0.00000 %
+  pressure credit   -5.201929e+05 W   -9.73515 %
+  residual          -2.051178e+04 W   -0.38387 %
+eta 0.661880
+FAIL L4 mass flow, elements against the booked outlet        2.2609e-02 (bar 1.0e-02)
+FAIL L4 vacuum thrust at the exit, elements against booked   1.5159e-02 (bar 1.0e-02)
+PASS L4 residual over the available power                    3.8387e-03 (bar 1.0e-02)
+--- elements at the exit face (L4b)
+  available          5.343449e+06 W  100.00000 %
+  jet (eta)          3.464778e+06 W   64.84161 %
+  unmixed           -1.526550e-03 W   -0.00000 %
+  bound              2.991804e+03 W    0.05599 %
+  thermal            2.130278e+06 W   39.86709 %
+  transverse         1.116767e+05 W    2.08997 %
+  non-uniform        1.344086e+03 W    0.02515 %
+  wall heat          3.340449e+04 W    0.62515 %
+  storage           -4.315393e-02 W   -0.00000 %
+  pressure credit   -5.047516e+05 W   -9.44617 %
+  residual           1.037276e+05 W    1.94121 %
+eta 0.648416
+PASS L4b mass flow, elements against the booked outlet        2.5402e-04 (bar 1.0e-02)
+PASS L4b vacuum thrust at the exit, elements against booked   6.5148e-03 (bar 1.0e-02)
+FAIL L4b residual over the available power                    1.9412e-02 (bar 1.0e-02)
+--- elements at the exit face with the turbulent line (L4c)
+  available          5.343449e+06 W  100.00000 %
+  jet (eta)          3.464778e+06 W   64.84161 %
+  unmixed           -1.526550e-03 W   -0.00000 %
+  bound              2.991804e+03 W    0.05599 %
+  thermal            2.130278e+06 W   39.86709 %
+  turbulent          9.982697e+04 W    1.86821 %
+  transverse         1.116767e+05 W    2.08997 %
+  non-uniform        1.344086e+03 W    0.02515 %
+  wall heat          3.340449e+04 W    0.62515 %
+  storage           -4.315393e-02 W   -0.00000 %
+  pressure credit   -5.047516e+05 W   -9.44617 %
+  residual           3.900607e+03 W    0.07300 %
+eta 0.648416; turbulent line 9.982697e+04 W (1.8682 % of the available power)
+energy flows over the window [W]: the elements' total -3.361732463e+04, booked outlet -3.107360254e+04; booked inlet 2.330839640e+03 + igniter 0.000000e+00, the ledger's power in 2.330839640e+03; wall heat into the gas -3.340449e+04; storage -4.315393e-02
+reported, over the available power: the supply side (booked inlet + igniter - the ledger's power in) -1.4510e-16; the booked budget's closure (inlet + igniter + wall heat - outlet - storage) -4.8101e-16
+booked sources as mean powers over the window [W]: turbulence correction 0.000000e+00, clipped rho k 0.000000e+00, prescribed rho k 0.000000e+00
+PASS L4c mass flow, elements against the booked outlet                    2.5402e-04 (bar 1.0e-02)
+PASS L4c vacuum thrust at the exit, elements against booked               6.5148e-03 (bar 1.0e-02)
+PASS L4c total energy flow, elements less booked outlet, over the available 4.7604e-04 (bar 1.0e-02)
+PASS L4c residual over the available power, with the turbulent line       7.2998e-04 (bar 1.0e-02)
+1 failed
+Sun Nov 29 23:18:34 CST 2026
+
+[exited with code 0]

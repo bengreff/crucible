@@ -428,3 +428,29 @@ turbulent line: stated, not built.
 - transport, reaction and turbulence were run on the tree before this rebase (main db76479) and not again; the
   rebase changed nothing in the files they exercise except `core/ledger.*`, which they do not use (derived from the
   conflict list, not rerun).
+
+## L4c's run: all four bars PASS (23:10 to 23:19 CST, measured; `runfail/l4c_run.out`, LEDGER.md has the table)
+
+C1 64 x 12 to 8 ms on one thread, 8 minutes, on the 267fd4f build. L4 and L4b reproduce their recorded numbers.
+- Mass 0.025%, thrust 0.65%, the elements' total energy flow against the booked outlet 0.048% of the available power,
+  residual with the turbulent line 0.073% (bars 1%).
+- **The turbulent line is 99.83 kW, 1.868% of the available power:** L4b's unexplained 1.94% was the exit's turbulent
+  kinetic energy (5/3 k, a mass-weighted k of 1.50e5 m2/s2, derived). I had registered that bar 4 would more likely
+  fail again; that expectation was wrong.
+- The ledger's power in equals the booked inlet energy flow to 1.5e-16, and the booked budget closes to 4.8e-16.
+- The driver exits 1 because L4b's registered residual failure is kept on record in the same run ("1 failed").
+- Open, for Ben or the next owner: whether SST should carry k of 1.5e5 m2/s2 (about 8% intensity, the ledger
+  worker's estimate) out of C1's nozzle. The ledger closing does not say the turbulence model is right.
+
+## State at hand-back (23:19 CST)
+
+- **On backhouse:** nothing of mine is running. The RAM disk tree `/dev/shm/n29_runfail` (about 1 GB, guessed) can be
+  deleted by anyone; every result is in this folder.
+- **On my branch, built and passing, waiting for the lead's fast-forward:** the period-mean port, the energy flows,
+  the ledger's turbulent line with L4c, and these notes.
+- **Next, in order:** (1) tier 1's evaluation step (a new worker has it; the section above lists what it needs, and
+  the first trap is that `ofChamber` takes its power in from the gas supplies only). (2) The explicit reference on
+  the transport fix, e1's settings to 20 ms (15 to 26 minutes; `runfail/fx.sh run e1fx 20e-3` with a tier 1 binary at
+  `$R/bin/t1_fx`), then window L and window H again, since e1, e1h and i10k are no longer references. (3) A tier 1
+  restart on the new checkpoint format (RESTART.md's tier 1 case). (4) `tests/amr_c4.cpp` on `Amr::measurements`.
+  (5) The turbulent line in `PulseAccumulator`. (6) Ben's review of the transport floor's rule and scope.
