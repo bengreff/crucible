@@ -1,0 +1,4 @@
+[
+ {"name":"RP-1/alt","elements":{"C":1,"H":1.9423},"mw":13.968798,"hf":-22719.12,"T":298.15,
+  "note":"RocketCEA's RP1 card: C1 H1.9423, -5430 cal/mol. NASA thermo.inp has C1 H1.95, -24717.7 J/mol. Real RP-1 varies by lot; the pair is used as an input bracket."}
+]

@@ -1,0 +1,10 @@
+//! CRUCIBLE: one basis for comparing rocket engines of very different kinds.
+//! SI units throughout. Energies are absolute (they include heats of formation at 298.15 K, NASA's convention).
+pub mod equilibrium;
+pub mod rocket1d;
+pub mod thermo;
+
+/// Universal gas constant [J/(mol K)].
+pub const RU: f64 = 8.314_462_618;
+/// Standard gravity, used only to turn exhaust speed into specific impulse [m/s^2].
+pub const G0: f64 = 9.806_65;

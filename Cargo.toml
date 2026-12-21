@@ -1,0 +1,24 @@
+[workspace]
+resolver = "2"
+members = ["crates/crucible", "crates/cli"]
+exclude = ["archive", "checker", "prototypes"]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2021"
+license = "MIT"
+rust-version = "1.98"
+
+[workspace.dependencies]
+crucible = { path = "crates/crucible" }
+rayon = "1.12"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+
+[profile.release]
+debug = "line-tables-only"
+lto = "thin"
+codegen-units = 4
+
+[profile.test]
+opt-level = 3
