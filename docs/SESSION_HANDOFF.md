@@ -1,5 +1,15 @@
 # Session handoff
 
+## 21 December 2026: strategy session with Ben (read first; nothing below it is being continued until Ben answers)
+
+Ben asked for the practical plan: what the tool does, how, and its compute. The authority on purpose is now his review
+(`~/website/research/rocket-engine-review.pdf`, December 2026): cheap comparisons across families, geometry as input, reduced models by
+default, a loss ledger with a band by source, a day or less per design. The RL10 startup solver below is not that tool.
+
+Measured today: `spike/lean/README.md`. **Waiting on Ben:** (1) steady and reduced models by default, which overrules his 4 October
+"never static" and 5 November "no multi-fidelity"; (2) a new lean core, with today's C++ engine kept only as a reference checker;
+(3) whether electric thrusters are computed or only quoted; (4) the exact deadline and what is handed in. Nothing is running anywhere.
+
 23 October 2026 · branch `main` (one line). The spray worker (step 5) on `main`; inquiry2 works in `.claude/worktrees/inquiry2` (RL10 contour, AMR, table generalisation, and transport cost in `core/medium.*`, `core/transport.cpp`, `core/flow.*`, `contour.*`: not touched from here). The 6 October state is in this file's git history (`git show 15d6777:docs/SESSION_HANDOFF.md`).
 
 ## Stopped at (30 November, about 00:50 CST; the night of 29 November: sixteen workers, the chemical engine's speed and the first pieces of the other three regimes)
