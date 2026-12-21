@@ -1,0 +1,42 @@
+source,page,injector,propellant,pc_MPa,Lstar_or_length,of,cstar_eff,notes
+"NTRS 19720024297 (NASA Lewis 1972, 19-element)",report pp.11-14,shear coax cfg1 parallel tube,LOX/H2,3.45,"43.2 cm, L*=76 cm",5.0,98,"read in text (""98 percent"")"
+"NTRS 19720024297 (NASA Lewis 1972, 19-element)",report pp.11-14,shear coax cfg2 taper-reamed,LOX/H2,3.45,"43.2 cm, L*=76 cm",5.0,98,derived: text says no significant change from cfg1
+"NTRS 19720024297 (NASA Lewis 1972, 19-element)",report pp.11-14,shear coax cfg3 recessed post,LOX/H2,3.45,"43.2 cm, L*=76 cm",5.0,95.5,"derived: text ""about 2.5 points lower than"" cfg2 (number OCR-garbled, check p.12)"
+"NTRS 19720024297 (NASA Lewis 1972, 19-element)",report pp.11-14,swirl coax cfg4 LOX swirler,LOX/H2,3.45,"43.2 cm, L*=76 cm",5.0,99,"derived: text ""about 1 percentage point"" above conventional"
+"NTRS 19720024297 (NASA Lewis 1972, 19-element)",report pp.11-14,shear coax cfg5 castellated,LOX/H2,3.45,"43.2 cm, L*=76 cm",5.0,98,"derived: ""no change"" vs baseline"
+"NTRS 19720024297 (NASA Lewis 1972, 19-element)",report pp.11-14,shear coax cfg6 impinging fuel,LOX/H2,3.45,"43.2 cm, L*=76 cm",5.0,98,"derived: ""no improvement"" over baseline"
+"NTRS 19720024297 (NASA Lewis 1972, 19-element)",report pp.11-14,shear coax cfg7 high H2 velocity,LOX/H2,3.45,"43.2 cm, L*=76 cm",5.0,99,"read in text (""99 percent"")"
+"NTRS 19990100639 (Strakey/Talley/Hutt), secondhand report of Tamura et al.","intro, p.1-2",shear coax 9-element,LOX/H2,3.5,,4.5-6,98,read in document (c*~0.98 for O/F<6); SECONDHAND
+"NTRS 19990100639 (Strakey/Talley/Hutt), secondhand report of Tamura et al.","intro, p.1-2",swirl coax 9-element,LOX/H2,3.5,,4.5-6,98,read in document (c*~0.98 for O/F<6); SECONDHAND
+NTRS 20030067582 (TRW LOX/LH2 pintle RCS thruster),p.7,"pintle, copper chamber screening",LOX/LH2,"~1.28 (185 psia, from data table)",,3.3-4.3,92.5,"read: ""90 to 95%""; midpoint; fuel film cooled 18-25.5% of LH2"
+NTRS 20030067582 (TRW LOX/LH2 pintle RCS thruster),p.7,"pintle, Haynes chamber series",LOX/LH2,~1.28,,3.3-4.3,89,"read: ""ranged from 83 to 95%""; midpoint; film cooled"
+NTRS 19800004908 (NASA TM 79319),Fig.12 (PDF p.19),triplet 250 base,LOX/RP-1,4.14,35.6 cm injector-throat,2.7,99.4,"read off bar chart, +/-0.3"
+NTRS 19800004908 (NASA TM 79319),Fig.12 (PDF p.19),triplet 250 reamed A,LOX/RP-1,4.14,35.6 cm injector-throat,2.7,99.4,"read off bar chart, +/-0.3"
+NTRS 19800004908 (NASA TM 79319),Fig.12 (PDF p.19),triplet 250 reamed B,LOX/RP-1,4.14,35.6 cm injector-throat,2.7,100.4,"read off bar chart, +/-0.3"
+NTRS 19800004908 (NASA TM 79319),Fig.12 (PDF p.19),split triplet 252 base,LOX/RP-1,4.14,35.6 cm injector-throat,2.7,99.6,"read off bar chart, +/-0.3"
+NTRS 19800004908 (NASA TM 79319),Fig.12 (PDF p.19),split triplet 252 reamed A,LOX/RP-1,4.14,35.6 cm injector-throat,2.7,100.3,"read off bar chart, +/-0.3"
+NTRS 19800004908 (NASA TM 79319),Fig.12 (PDF p.19),split triplet 252 reamed B,LOX/RP-1,4.14,35.6 cm injector-throat,2.7,99.6,"read off bar chart, +/-0.3"
+NTRS 19800004908 (NASA TM 79319),Fig.12 (PDF p.19),like-on-like doublet 251 base,LOX/RP-1,4.14,35.6 cm injector-throat,2.7,93.0,"read off bar chart, +/-0.3"
+NTRS 19800004908 (NASA TM 79319),Fig.12 (PDF p.19),like-on-like doublet 251 reamed A,LOX/RP-1,4.14,35.6 cm injector-throat,2.7,93.9,"read off bar chart, +/-0.3"
+NTRS 19800004908 (NASA TM 79319),Fig.12 (PDF p.19),like-on-like doublet 251 reamed B,LOX/RP-1,4.14,35.6 cm injector-throat,2.7,93.9,"read off bar chart, +/-0.3"
+NTRS 19800004908 (NASA TM 79319),Fig.14 (PDF p.20),triplet 250,LOX/LNG,4.14,22.9 cm,3.5,100.0,"read off bar chart, +/-0.3"
+NTRS 19800004908 (NASA TM 79319),Fig.14 (PDF p.20),triplet 250-B,LOX/LNG,4.14,22.9 cm,3.5,99.2,"read off bar chart, +/-0.3"
+NTRS 19800004908 (NASA TM 79319),Fig.14 (PDF p.20),like doublet 251-C,LOX/LNG,4.14,22.9 cm,3.5,89.5,"read off bar chart, +/-0.3"
+NTRS 19800004908 (NASA TM 79319),p.7,triplet 37-element,LOX/JP-10,4.14,25.4 cm,2.7,98.5,read in text
+NTRS 19800004908 (NASA TM 79319),p.7,split triplet 37-element,LOX/JP-10,4.14,25.4 cm,2.7,99,read in text
+NTRS 19800004908 (NASA TM 79319),p.7,like-on-like doublet,LOX/JP-10,4.14,48.3 cm,2.7,94,read in text
+"NTRS 19930003780 (Aerojet pressure-fed LOX/RP-1, 1992)",sec.5.3 (PDF text ~line 3850),"O-F-O triplet, core",LOX/RP-1,nominal,,2.8,97,"read in text; core efficiency with film coolant removed, +/-1%"
+"NTRS 19930003780 (Aerojet pressure-fed LOX/RP-1, 1992)",same,"O-F-O triplet, core",LOX/RP-1,6.9,,2.8,99,"read: ""99+%"" at 1000 psia"
+"NTRS 20100034924 (Hulka and Jones, MSFC LOX/LCH4)",p.11,"like-on-like doublet pairs, multi-element",LOX/LCH4,,, ,95.6,"read: ""measured c* of 95.6%"""
+"NTRS 20100034924 (Hulka and Jones, MSFC LOX/LCH4)",p.12,"40-element swirl coax, wide fuel gap",LOX/LCH4,,,,90.5,"read: ""~90-91%"""
+"NTRS 20100034924 (Hulka and Jones, MSFC LOX/LCH4)",p.12,"40-element swirl coax, narrow fuel gap",LOX/LCH4,,,,95.5,"read: ""~95-96%"""
+"NTRS 20180005143 (Hulka et al. 2018, ORSC)",abstract,"gas-centered swirl coax, 5 variants",GOX-rich/RP-1,4.9-16.2,,2.47-2.87,94.5,"read: ""91% to 98%""; midpoint; excludes film cooling influence"
+NTRS 19810007661 (Aerojet LOX/RP-1),p.7,transverse like-on-like (TLOL),LOX/RP-1,8.3-13.8,37.5 cm,2.8,97.5,"ERE (not c*), hot fuel; 1-2 points lower ambient fuel or short chamber; NOT in c* stats"
+NTRS 19810007661 (Aerojet LOX/RP-1),p.7,pre-atomized triplet (PAT),LOX/RP-1,8.3-13.8,37.5 cm,2.8,97,"ERE (not c*), hot fuel; NOT in c* stats"
+"NTRS 19750010239 (Rocketdyne OME-program subscale, not a flight engine)",p.-31-,"like doublet 4-element, single row",N2O4/MMH,0.72-0.97,10-25 cm,1.3-2.0,89,"read: ""level off at about 89 percent"""
+"NTRS 19750010239 (Rocketdyne OME-program subscale, not a flight engine)",Fig.10 p.-34-,"unlike triplet, ambient fuel",N2O4/MMH,0.93,10 cm,1.4-1.7,90,"read off plot, +/-1"
+"NTRS 19750010239 (Rocketdyne OME-program subscale, not a flight engine)",Fig.10 p.-34-,"unlike triplet, fuel ~215F",N2O4/MMH,0.86,10 cm,1.6,84.5,"read off plot, +/-1.5 (reactive stream separation)"
+NTRS 19770012219 (Transtage ITIP subscale),Fig.3 p.-13-,"like doublet pair, 36-element",N2O4/A-50,0.62-0.84,48 cm (19 in),,94.8,read off plot line
+NTRS 19770012219 (Transtage ITIP subscale),Fig.3 p.-13-,"like doublet pair, 60-element",N2O4/A-50,0.57-0.90,48 cm (19 in),,97.9,read off plot line
+"NTRS 19750010243 (Rocketdyne OME-program L/D#4, research injector)",summary p.2,"like doublet, 229 elements, 25 cm dia",N2O4/MMH,~0.86,41 cm (16 in),~1.65,95,"read: ""approximately 95%"" (thrust-based c*)"
+"NTRS 20010047231 (Kaiser Marquardt R-53, 8.9 N)",Fig.16/17 text,single unlike doublet with film cooling,MON-25/MMH,,,1.87,92.8,"read: peak 92.8% at O/F 1.87; 93.0% at 10.2 N, 80.5% at 4.2 N; micro-thruster"
