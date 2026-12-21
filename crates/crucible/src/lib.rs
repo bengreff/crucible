@@ -1,7 +1,10 @@
 //! CRUCIBLE: one basis for comparing rocket engines of very different kinds.
 //! SI units throughout. Energies are absolute (they include heats of formation at 298.15 K, NASA's convention).
+pub mod contour;
 pub mod equilibrium;
+pub mod euler;
 pub mod rocket1d;
+pub mod table;
 pub mod thermo;
 
 /// Universal gas constant [J/(mol K)].
