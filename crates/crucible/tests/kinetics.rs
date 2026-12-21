@@ -49,3 +49,20 @@ fn limits_are_equilibrium_and_frozen() {
     println!("fast {fast:.3} equilibrium {eq:.3};  slow {slow:.3} frozen {fz:.3}");
     assert!((fast / eq - 1.).abs() < 2e-4 && (slow / fz - 1.).abs() < 2e-4);
 }
+
+/// Pure hydrogen, the nuclear thermal case: the result must lie between frozen and equilibrium at every temperature.
+#[test]
+fn pure_hydrogen_is_bounded() {
+    let g = Mixture::new(&supply(&[Stream { name: "H2".into(), mass_fraction: 1., extra_enthalpy: 0. }]));
+    let chem = Chemistry::new(&g);
+    for t in [3000., 2278., 1087.] {
+        let st = g.at_pt(3e6, t, &g.at(t, 3e6 / (8.314 * t * 500.), None));
+        let p = path(3e6, 0.1, 400);
+        let end = p.last().unwrap().1;
+        let v = |x: &crucible::equilibrium::State| (1e6 + 2. * (st.h - x.h)).sqrt();
+        let (eq, fz) = (v(&g.at_p(end, st.s, false, &st)), v(&g.freeze(&st).at_p(end, st.s, false, &st)));
+        let u = chem.follow(&g, &st, 1000., &p).last().unwrap().1;
+        println!("T {t}: frozen {fz:.2} <= {u:.2} <= equilibrium {eq:.2}");
+        assert!(u >= fz - 0.02 && u <= eq + 0.02);
+    }
+}

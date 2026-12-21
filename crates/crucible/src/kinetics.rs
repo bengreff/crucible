@@ -93,6 +93,9 @@ impl Chemistry {
             let dg: f64 = r.nu_r.iter().map(|(i, v)| v * g[*i]).sum::<f64>() - r.nu_f.iter().map(|(i, v)| v * g[*i]).sum::<f64>();
             let kc = (-dg + r.dn * lc).exp();
             let tb = r.third.as_ref().map(|e| e.iter().zip(&c).map(|(a, b)| a * b).sum::<f64>() + rho * extra);
+            if tb == Some(0.) {
+                continue; // needs a collision partner this gas does not contain
+            }
             let kf = self.rate_scale
                 * match (&r.low, tb) {
                     (Some(low), Some(mm)) => {

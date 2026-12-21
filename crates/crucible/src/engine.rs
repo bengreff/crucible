@@ -132,7 +132,7 @@ fn prepare(supply: &Supply, p0: f64, h0: f64, eps: f64) -> (Gas, crate::rocket1d
 
 /// The flow along the wall. Where the wall turns into the converging cone the frictionless flow nearly stalls; a real layer
 /// bridges that pocket, so upstream of the throat the pressure is not allowed to rise along the wall.
-fn edges(f: &Flow, isen: &Isentrope) -> Vec<Edge> {
+pub fn edges(f: &Flow, isen: &Isentrope) -> Vec<Edge> {
     let g = &f.grid;
     let nr = g.nr;
     let mut x = 0.;
