@@ -241,6 +241,26 @@ impl Mixture {
         st
     }
 
+    /// State at given pressure and temperature.
+    pub fn at_pt(&self, p: f64, t: f64, guess: &State) -> State {
+        // Walk the temperature down in steps so the composition can follow.
+        let mut st = guess.clone();
+        loop {
+            let next = if (t / st.t).ln().abs() > 0.3 { st.t * (0.3f64).copysign(t - st.t).exp() } else { t };
+            st = self.at(next, p / (RU * next * st.n_tot), Some(&st.pi));
+            for _ in 0..40 {
+                let d = (p - st.p) / st.p_rho / st.rho;
+                if d.abs() < 1e-12 {
+                    break;
+                }
+                st = self.at(next, st.rho * (1. + d.clamp(-0.4, 0.4)), Some(&st.pi));
+            }
+            if next == t {
+                return st;
+            }
+        }
+    }
+
     /// Adiabatic combustion at chamber pressure `p` with total enthalpy `h0`.
     pub fn chamber(&self, p: f64, h0: f64) -> State {
         let t = 3000.;
