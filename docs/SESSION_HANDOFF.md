@@ -22,7 +22,14 @@ Commits since 30 November are local, not pushed: the remote is public, so pushin
 0.5%; friction, chemistry and grid each under 0.3%. The solver is not the limit; the injector and unpublished inputs are.
 
 **Corrections to remember:** the blind set is 27 engines, not 31 (four lack an input). The C++ engine's odd 0.34% on C1 came from its 4 October version; its current code gives
-428.24 to 428.41 s against the Rust core's 428.49 s. The antimatter mismatch (0.769 against 0.855) is still open and belongs to stage 2.
+428.24 to 428.41 s against the Rust core's 428.49 s. The antimatter mismatch (0.769 against 0.855) has a likely cause: the
+published 0.81c pions are slower than measured ones (0.88c), and the paper's way of counting is probably favorable (`docs/validation/beamed_core/README.md`).
+
+## Next
+1. **Stage 1 leftovers:** burning efficiency by class, recalibrated on the now-open 24 engines and judged on engines not in that set (needs a new blind input set).
+2. **Stage 2:** coils (`coils.rs`) and the particle tracker (`particles.rs`) are built and tested. Still to do: annihilation events sampled from measured channels, real coils instead of the ideal field, added
+   hydrogen, the relativistic ledger, coil and shield heating, and the antimatter tab in the window.
+3. The window draws continuously and uses about half a core; make it idle when not in front.
 
 ## What Ben has decided (21 December 2026)
 1. Steady and reduced models by default. The tool needs "an incredibly reliable performance measure and a simulation of what is actually going on
@@ -43,7 +50,6 @@ Commits since 30 November are local, not pushed: the remote is public, so pushin
   11,457 s for the C++ engine. Vacuum Isp 428.55 to 428.74 s across four grids.
 - **Shape test, same prototype,** inviscid, area ratio 10, vacuum Isp on 32x6 / 64x12 / 128x24: 10 deg 432.35 / 433.03 / 433.13; 15 deg 428.74 / 428.63 /
   428.55; 20 deg 424.60 / 425.01 / 425.03; 25 deg 416.31 / 416.41 / 416.37 s. Numerical error only.
-- **Open:** the C++ engine's beamed-core prediction missed the published 0.855 (0.769); source motion explains a third, 0.054 is unexplained.
 - **Antimatter with hydrogen:** LaPointe (NASA CR-185131, 1989) heats hydrogen with antiprotons in a magnetic mirror. Under 2% of the annihilation energy
   reaches the plasma at 1e16 per cm3. Rate equations, no geometry, "100% efficient magnetic nozzle" assumed. That last part is the opening.
 - **Geant4 antiproton models** miss measured carbon yields by about 7% in opposite directions (arXiv:2407.06721). For hydrogen use measured yields.
