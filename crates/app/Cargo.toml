@@ -1,0 +1,14 @@
+[package]
+name = "crucible-app"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[[bin]]
+name = "crucible-app"
+path = "src/main.rs"
+
+[dependencies]
+bevy = "0.19.1"
+bevy_egui = "0.42"
+crucible.workspace = true

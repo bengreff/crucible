@@ -31,9 +31,50 @@ pub enum Nozzle {
     /// A parabola-like curve leaving the throat arc at `start_deg` and reaching the exit at `end_deg`.
     /// `length` is a fraction of the 15 degree cone's.
     Bell { start_deg: f64, end_deg: f64, length: f64 },
+    /// A wall drawn by hand: the angle leaving the throat arc, the length as for a bell, and the wall radius (in throat
+    /// radii) at 20, 40, 60 and 80% of the way to the exit, joined by a curve of continuous curvature.
+    Drawn { start_deg: f64, length: f64, radii: [f64; 4] },
+}
+
+/// Cubic spline through evenly spaced knots, with a given slope at the first and no curvature at the last.
+fn spline(h: f64, y: &[f64], slope: f64) -> impl Fn(f64) -> f64 + '_ {
+    let n = y.len();
+    let (mut c, mut m) = (vec![0.; n], vec![0.; n]);
+    (c[0], m[0]) = (0.5, 3. / h * ((y[1] - y[0]) / h - slope));
+    for k in 1..n - 1 {
+        let w = 1. / (4. - c[k - 1]);
+        c[k] = w;
+        m[k] = w * (6. / (h * h) * (y[k + 1] - 2. * y[k] + y[k - 1]) - m[k - 1]);
+    }
+    m[n - 1] = 0.;
+    for k in (0..n - 1).rev() {
+        m[k] -= c[k] * m[k + 1];
+    }
+    move |x| {
+        let k = ((x / h) as usize).min(n - 2);
+        let (b, a) = (x / h - k as f64, 1. + k as f64 - x / h);
+        a * y[k] + b * y[k + 1] + h * h / 6. * ((a * a * a - a) * m[k] + (b * b * b - b) * m[k + 1])
+    }
+}
+
+/// Length of the 15 degree cone that bell lengths are measured against.
+fn cone_length(rt: f64, re: f64) -> f64 {
+    let a = 15f64.to_radians();
+    ((re - rt) + 1.5 * rt * (1. / a.cos() - 1.)) / a.tan()
 }
 
 impl Chamber {
+    /// This chamber with its nozzle turned into a drawn one of the same shape, ready to be edited.
+    pub fn drawn(&self) -> Nozzle {
+        let c = self.contour();
+        let start_deg = match self.nozzle {
+            Nozzle::Cone { half_deg } => half_deg,
+            Nozzle::Bell { start_deg, .. } => start_deg,
+            Nozzle::Drawn { .. } => return self.nozzle,
+        };
+        let (z2, ze) = (self.r_down * self.rt * start_deg.to_radians().sin(), c.exit().0);
+        Nozzle::Drawn { start_deg, length: ze / cone_length(self.rt, c.exit().1), radii: [0.2, 0.4, 0.6, 0.8].map(|f| c.radius(z2 + f * (ze - z2)) / self.rt) }
+    }
     pub fn contour(&self) -> Contour {
         let (rt, rad) = (self.rt, PI / 180.);
         let rc = rt * self.contraction.sqrt();
@@ -75,7 +116,7 @@ impl Chamber {
             Nozzle::Bell { start_deg, end_deg, length } => {
                 let (tn, te) = (start_deg * rad, end_deg * rad);
                 let (z2, r2) = (rd * tn.sin(), rt + rd * (1. - tn.cos()));
-                let ze = length * ((re - rt) + 1.5 * rt * (1. / (15. * rad).cos() - 1.)) / (15. * rad).tan();
+                let ze = length * cone_length(rt, re);
                 // Control point where the two end tangents meet.
                 let zq = (re - r2 + z2 * tn.tan() - ze * te.tan()) / (tn.tan() - te.tan());
                 let rq = r2 + (zq - z2) * tn.tan();
@@ -84,6 +125,18 @@ impl Chamber {
                     let t = k as f64 / (3 * n) as f64;
                     let q = |a: f64, b: f64, c: f64| (1. - t) * (1. - t) * a + 2. * t * (1. - t) * b + t * t * c;
                     pts.push((q(z2, zq, ze), q(r2, rq, re)));
+                }
+            }
+            Nozzle::Drawn { start_deg, length, radii } => {
+                let tn = start_deg * rad;
+                let (z2, r2) = (rd * tn.sin(), rt + rd * (1. - tn.cos()));
+                let ze = length * cone_length(rt, re);
+                let y: Vec<f64> = [r2].into_iter().chain(radii.map(|r| r * rt)).chain([re]).collect();
+                let f = spline((ze - z2) / 5., &y, tn.tan());
+                seg(0., z2, &arc, &mut pts);
+                for k in 0..=3 * n {
+                    let x = (ze - z2) * k as f64 / (3 * n) as f64;
+                    pts.push((z2 + x, f(x).max(rt)));
                 }
             }
         }

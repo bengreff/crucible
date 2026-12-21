@@ -1,8 +1,28 @@
 # Session handoff
 
-**State, 21 December 2026.** The repository was cleaned up for a new Rust core. Nothing of that core is written. Ben is reviewing the scope and
-implementation plan; **do not start building until he says so.** Nothing is running on the Mac or backhouse. Commits since 30 November are
-local, not pushed (the remote is public).
+**State, 21 December 2026, evening.** Ben approved the plan (`docs/SCOPE.md`) and said to start, adding nuclear thermal. **Stage 1 (gas engines) is being built** in the new Rust core.
+Commits since 30 November are local, not pushed: the remote is public, so pushing is Ben's call.
+
+## The Rust core so far
+- `crates/crucible` (the physics), `crates/cli` (`cargo run --release -p crucible-cli -- run engines/hydrogen-oxygen.json`), `crates/app` (the window: `cargo run --profile app -p crucible-app`).
+- `spec.rs` is the one input format; `assess.rs` runs an engine at two grids and at both ends of every range, and returns the band. Saved runs go to `runs/` (not in git).
+- One engine takes about 1.3 s at 16 cells across on a free Mac; a full band is 6 runs plus 2 per uncertain input.
+
+| Check | Result |
+|---|---|
+| Equilibrium and ideal rocket against NASA CEA, 153 points | worst 0.0025% |
+| Grid error at 16 cells across | about 0.1% of Isp |
+| Boundary layer: flat plate, wedge, compressible | 0.01 to 5.3%, `tests/boundary_layer.rs` |
+| Finite-rate chemistry against Cantera, 9 cases | within 0.1% of speed |
+| JPL nozzle heat flux | first blind run failed on a wrong input unit; corrected: mean -0.3%, RMS 12.4% (`docs/validation/heat_flux_jpl/`) |
+| XE' nuclear engine nozzle flow, six holds, blind | 0.9 to 2.8% low, all in band; the reference is only half independent (`docs/validation/nuclear_thermal/`) |
+| 27 engines, blind (vacuum Isp) | 24 of 24 published values in band, mean -0.3%, RMS 2.8%; bands about ±6%; 22 of the 24 are ratings, not measurements (`docs/validation/engine_db/predictions/b3_rust/RESULT.md`) |
+
+**What limits the accuracy** (median half-range over the 27 engines, share of vacuum Isp): incomplete burning 2.7%, nozzle length 0.9%, turbine flow 0.9%, turbine exhaust 0.5%, engine size
+0.5%; friction, chemistry and grid each under 0.3%. The solver is not the limit; the injector and unpublished inputs are.
+
+**Corrections to remember:** the blind set is 27 engines, not 31 (four lack an input). The C++ engine's odd 0.34% on C1 came from its 4 October version; its current code gives
+428.24 to 428.41 s against the Rust core's 428.49 s. The antimatter mismatch (0.769 against 0.855) is still open and belongs to stage 2.
 
 ## What Ben has decided (21 December 2026)
 1. Steady and reduced models by default. The tool needs "an incredibly reliable performance measure and a simulation of what is actually going on
@@ -23,8 +43,7 @@ local, not pushed (the remote is public).
   11,457 s for the C++ engine. Vacuum Isp 428.55 to 428.74 s across four grids.
 - **Shape test, same prototype,** inviscid, area ratio 10, vacuum Isp on 32x6 / 64x12 / 128x24: 10 deg 432.35 / 433.03 / 433.13; 15 deg 428.74 / 428.63 /
   428.55; 20 deg 424.60 / 425.01 / 425.03; 25 deg 416.31 / 416.41 / 416.37 s. Numerical error only.
-- **Open:** the C++ engine's 128x24 C1 value is 0.34% above that series, cause not found. Its beamed-core prediction missed the published 0.855 (0.769);
-  source motion explains a third, 0.054 is unexplained.
+- **Open:** the C++ engine's beamed-core prediction missed the published 0.855 (0.769); source motion explains a third, 0.054 is unexplained.
 - **Antimatter with hydrogen:** LaPointe (NASA CR-185131, 1989) heats hydrogen with antiprotons in a magnetic mirror. Under 2% of the annihilation energy
   reaches the plasma at 1e16 per cm3. Rate equations, no geometry, "100% efficient magnetic nozzle" assumed. That last part is the opening.
 - **Geant4 antiproton models** miss measured carbon yields by about 7% in opposite directions (arXiv:2407.06721). For hydrogen use measured yields.
@@ -47,6 +66,3 @@ energetic, amr, amr_subcycling, transport, chemistry_pair, spray). The failing l
 chemistry_pair, amr); for amr_subcycling, transport and spray only the pass or fail verdict was. The last test, turbulence_pipe, takes hours and was not
 completed: it hit a 15-minute limit. Its smallest case loads and runs; its bulk velocity is 0.025% from the 4 October record, on engine code that changed
 in between.
-
-**Plan under review:** `~/.claude/plans/12af92b7-edfd-4c4d-b630-08f527d644ed-drafts/plan-for-review.md` (outside the repository). When Ben approves it, it
-becomes the scope document here.

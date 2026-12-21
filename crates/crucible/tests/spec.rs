@@ -1,5 +1,5 @@
 //! The input format people write, and the band built on it.
-use crucible::{assess::*, engine::*, spec::*};
+use crucible::{assess::*, contour::*, engine::*, spec::*};
 use std::path::Path;
 
 fn example(name: &str) -> Spec {
@@ -41,4 +41,16 @@ fn band_is_complete() {
     assert!(b.lo() < b.central && b.central < b.hi());
     let r = b.rss();
     assert!(r.0 >= b.lo() && r.1 <= b.hi());
+}
+
+/// Turning a bell into a drawn wall keeps its shape and its performance, so editing starts from where the bell was.
+#[test]
+fn drawn_wall_starts_as_the_bell() {
+    let c = example("hydrogen-oxygen.json").chamber();
+    let d = Chamber { nozzle: c.drawn(), ..c };
+    let (a, b) = (c.contour(), d.contour());
+    let gap = (0..=200).map(|k| a.exit().0 * k as f64 / 200.).map(|z| (a.radius(z) - b.radius(z)).abs() / c.rt).fold(0., f64::max);
+    println!("largest gap {gap:.4} throat radii");
+    assert!(gap < 0.03);
+    assert!((a.exit().0 - b.exit().0).abs() < 1e-9 && (a.exit().1 - b.exit().1).abs() < 1e-9);
 }

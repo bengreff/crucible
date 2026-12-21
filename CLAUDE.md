@@ -4,7 +4,7 @@ Start with `docs/SESSION_HANDOFF.md` (state, Ben's decisions, next steps). Ben's
 (`~/website/research/rocket-engine-review.pdf`) is the authority on purpose. Nothing under `archive/` governs new work.
 
 - **Layout:** `checker/` is the old C++ engine, used only to check new results; do not extend it. `prototypes/` is throwaway.
-  The new Rust core gets its own folder once Ben approves the plan.
+  The Rust core is `crates/crucible`, with `crates/cli` and `crates/app` on top. `docs/SCOPE.md` is the approved plan.
 - **Blind validation:** commit a prediction before reading a case's measured outcome. Never let a research agent read out or report
   measured outcomes for a case still awaiting its prediction. Files with registered checksums (`docs/validation/rl10a33a/`) must not change.
 - **Reduced models by default.** Each states the range where it is valid. A result outside that range is labelled or refused.

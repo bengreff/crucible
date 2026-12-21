@@ -19,7 +19,7 @@ def bar(n):
     p = lambda k: sum(math.comb(n, i) * 0.9**i * 0.1 ** (n - i) for i in range(k, n + 1))
     return max((k for k in range(n + 1) if p(k) >= 0.95), default=0)
 
-def predicted(engine, quantity, basis):
+def predicted(engine, quantity, basis, units):
     q = engine["quantities"]
     side = "chamber" if basis == "thrust_chamber" else "engine"
     for stem in KEYS[quantity]:
@@ -27,7 +27,9 @@ def predicted(engine, quantity, basis):
             if name in q:
                 x = q[name]
                 lo, hi = x.get("band") or (x["lo"], x["hi"])
-                return x["central"], lo, hi
+                # Unit fix made after the first scoring (21 December 2026): b1 stores thrust in kN.
+                k = 1e3 if units == "kN" and quantity.startswith("thrust") else 1.
+                return k * x["central"], k * lo, k * hi
     return None
 
 def check(batch, sealed):
@@ -48,12 +50,13 @@ def main():
     outcomes = {o["id"]: o for o in json.loads(sealed.read_text())["outcomes"]}
     for batch in sys.argv[2:]:
         print()
-        engines = {e["id"]: e for e in check(batch, sealed)["engines"]}
+        doc = check(batch, sealed)
+        engines, units = {e["id"]: e for e in doc["engines"]}, doc["units"].get("thrust_*")
         for quantity in KEYS:
             rows = []
             for i, e in engines.items():
                 m = outcomes.get(i, {}).get("quantities", {}).get(quantity)
-                p = m and predicted(e, quantity, m.get("basis"))
+                p = m and predicted(e, quantity, m.get("basis"), units)
                 if p:
                     c, lo, hi = p
                     rows.append((i, e["group"], m["label"], c, lo, hi, m["value"], c / m["value"] - 1, lo <= m["value"] <= hi, m.get("basis")))

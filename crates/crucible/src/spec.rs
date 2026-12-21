@@ -56,6 +56,8 @@ pub enum NozzleSpec {
     RaoBell { length: f64 },
     Bell { start_deg: f64, end_deg: f64, length: f64 },
     Cone { half_deg: f64 },
+    /// Drawn by hand: wall radii in throat radii at 20, 40, 60 and 80% of the way from the throat arc to the exit.
+    Drawn { start_deg: f64, length: f64, radii: [f64; 4] },
 }
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -86,6 +88,7 @@ impl Spec {
             NozzleSpec::RaoBell { length } => rao_bell(s.expansion, length),
             NozzleSpec::Bell { start_deg, end_deg, length } => Nozzle::Bell { start_deg, end_deg, length },
             NozzleSpec::Cone { half_deg } => Nozzle::Cone { half_deg },
+            NozzleSpec::Drawn { start_deg, length, radii } => Nozzle::Drawn { start_deg, length, radii },
         };
         Chamber { rt: s.throat_radius_mm * 1e-3, contraction: s.contraction, expansion: s.expansion, cylinder: s.cylinder, converge_deg: s.converge_deg, r_corner: 1., r_up: s.upstream_radius, r_down: s.downstream_radius, nozzle }
     }

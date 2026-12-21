@@ -1,0 +1,128 @@
+
+b3_rust: prediction 325344e is unchanged and precedes the outcomes (ece7119)
+
+  isp_vacuum_s
+    lr87_aj_5                             S rated       unspecified     predicted   280.6 [ 246.4,  299.7]  measured   297.0   -5.53%  in
+    aestus_eps                            S rated       unspecified     predicted   308.6 [ 268.4,  327.3]  measured   324.0   -4.76%  in
+    aj10_190_oms                          S rated       unspecified     predicted   301.8 [ 273.5,  316.3]  measured   316.0   -4.48%  in
+    lm_ascent_engine                      P rated       unspecified     predicted   300.1 [ 271.5,  314.6]  measured   309.7   -3.10%  in
+    sps_aj10_137                          P rated       unspecified     predicted   302.3 [ 263.4,  320.4]  measured   309.0   -2.16%  in
+    vulcain2_rated                        P rated       unspecified     predicted   423.7 [ 401.2,  451.5]  measured   433.0   -2.16%  in
+    r4d_apollo_rcs                        P design      unspecified     predicted   285.5 [ 255.7,  304.2]  measured   290.0   -1.56%  in
+    fastrac_mc1_15to1                     P design      unspecified     predicted   309.8 [ 284.5,  324.9]  measured   314.0   -1.33%  in
+    rs25_block2a_npl                      P rated       engine          predicted   447.3 [ 438.8,  453.9]  measured   452.0   -1.05%  in
+    lr91_aj_5                             S rated       unspecified     predicted   312.0 [ 278.5,  328.9]  measured   315.0   -0.94%  in
+    hm7b_rated                            S rated       unspecified     predicted   440.8 [ 420.8,  456.7]  measured   444.6   -0.86%  in
+    le5b3_qual                            P rated       engine          predicted   444.2 [ 419.8,  464.2]  measured   448.0   -0.84%  in
+    j2x_100pct_pl                         P design      engine          predicted   446.0 [ 431.1,  459.8]  measured   448.0   -0.44%  in
+    lm_descent_engine                     S flight      unspecified     predicted   303.4 [ 274.6,  317.7]  measured   304.5   -0.36%  in
+    ce20_gg_nominal                       P design      engine          predicted   443.1 [ 423.6,  459.0]  measured   443.0   +0.03%  in
+    le7a_nominal                          P rated       unspecified     predicted   440.5 [ 430.2,  447.8]  measured   440.0   +0.11%  in
+    j2_sa208_504                          P rated       engine          predicted   423.4 [ 406.8,  438.9]  measured   421.0   +0.56%  in
+    rd_253                                S rated       unspecified     predicted   320.7 [ 313.4,  326.1]  measured   316.0   +1.49%  in
+    rs27a                                 S rated       unspecified     predicted   307.4 [ 283.0,  322.8]  measured   302.0   +1.78%  in
+    rd170                                 P rated       unspecified     predicted   345.1 [ 336.0,  351.8]  measured   337.0   +2.41%  in
+    nk33_aj26_58                          P rated       unspecified     predicted   339.0 [ 329.2,  345.7]  measured   331.0   +2.43%  in
+    h1b                                   P rated       unspecified     predicted   297.6 [ 273.5,  312.5]  measured   289.0   +2.98%  in
+    f1                                    P rated       unspecified     predicted   317.7 [ 298.3,  332.0]  measured   304.0   +4.51%  in
+    aerojet_lox_lch4_rce_altitude_nozzle  P test        unspecified     predicted   326.9 [ 299.4,  344.1]  measured   305.9   +6.87%  in
+    all                          n 24  inside 24 (bar 19)  mean  -0.27%  RMS  2.84%  median size  1.67%  worst  +6.87%  typical half-width  6.2%
+    test or flight               n  2  inside  2 (bar 1)  mean  +3.25%  RMS  4.86%  median size  3.61%  worst  +6.87%  typical half-width  7.0%
+    rated, design or unlabelled  n 22  inside 22 (bar 17)  mean  -0.59%  RMS  2.58%  median size  1.67%  worst  -5.53%  typical half-width  5.6%
+    group P                      n 16  inside 16 (bar 12)  mean  +0.45%  RMS  2.66%  median size  1.86%  worst  +6.87%  typical half-width  5.2%
+    group S                      n  8  inside  8 (bar 6)  mean  -1.71%  RMS  3.17%  median size  1.63%  worst  -5.53%  typical half-width  7.1%
+
+  isp_sea_level_s
+    all                          n  8  inside  7 (bar 6)  mean  +9.34%  RMS 21.51%  median size  2.54%  worst +60.49%  typical half-width  6.5%
+    rated, design or unlabelled  n  8  inside  7 (bar 6)  mean  +9.34%  RMS 21.51%  median size  2.54%  worst +60.49%  typical half-width  6.5%
+    group P                      n  5  inside  4 (bar 3)  mean +14.32%  RMS 27.17%  median size  2.79%  worst +60.49%  typical half-width  5.5%
+    group S                      n  3  inside  3 (bar 2)  mean  +1.04%  RMS  1.93%  median size  1.48%  worst  +2.78%  typical half-width  7.7%
+
+  c_star_m_s
+    all                          n  2  inside  0 (bar 1)  mean  +7.59%  RMS  7.81%  median size  7.59%  worst  +9.43%  typical half-width  3.9%
+    test or flight               n  1  inside  0 (bar 0)  mean  +9.43%  RMS  9.43%  median size  9.43%  worst  +9.43%  typical half-width  4.5%
+    rated, design or unlabelled  n  1  inside  0 (bar 0)  mean  +5.75%  RMS  5.75%  median size  5.75%  worst  +5.75%  typical half-width  3.4%
+    group P                      n  2  inside  0 (bar 1)  mean  +7.59%  RMS  7.81%  median size  7.59%  worst  +9.43%  typical half-width  3.9%
+
+  thrust_vacuum_n
+    all                          n 12  inside  9 (bar 9)  mean  -1.78%  RMS  7.32%  median size  4.00%  worst -16.81%  typical half-width  9.3%
+    test or flight               n  1  inside  0 (bar 0)  mean +12.94%  RMS 12.94%  median size 12.94%  worst +12.94%  typical half-width  7.0%
+    rated, design or unlabelled  n 11  inside  9 (bar 8)  mean  -3.12%  RMS  6.58%  median size  3.72%  worst -16.81%  typical half-width 10.3%
+    group P                      n  7  inside  6 (bar 5)  mean  -0.18%  RMS  3.62%  median size  3.33%  worst  -6.22%  typical half-width  6.3%
+    group S                      n  5  inside  3 (bar 3)  mean  -4.03%  RMS 10.50%  median size  8.30%  worst -16.81%  typical half-width 19.7%
+
+  thrust_sea_level_n
+    all                          n  2  inside  2 (bar 1)  mean  -3.17%  RMS  3.36%  median size  3.17%  worst  -4.28%  typical half-width 11.9%
+    rated, design or unlabelled  n  2  inside  2 (bar 1)  mean  -3.17%  RMS  3.36%  median size  3.17%  worst  -4.28%  typical half-width 11.9%
+    group P                      n  1  inside  1 (bar 0)  mean  -2.05%  RMS  2.05%  median size  2.05%  worst  -2.05%  typical half-width  3.7%
+    group S                      n  1  inside  1 (bar 0)  mean  -4.28%  RMS  4.28%  median size  4.28%  worst  -4.28%  typical half-width 20.1%
+
+  mass_flow_kg_s
+    all                          n  5  inside  5 (bar 3)  mean  -2.30%  RMS  7.78%  median size  1.80%  worst -16.54%  typical half-width 10.9%
+    rated, design or unlabelled  n  5  inside  5 (bar 3)  mean  -2.30%  RMS  7.78%  median size  1.80%  worst -16.54%  typical half-width 10.9%
+    group P                      n  3  inside  3 (bar 2)  mean  +1.41%  RMS  3.08%  median size  1.80%  worst  +4.90%  typical half-width  9.9%
+    group S                      n  2  inside  2 (bar 1)  mean  -7.86%  RMS 11.71%  median size  8.69%  worst -16.54%  typical half-width 23.9%
+
+b1_tier0: prediction e747f22 is unchanged and precedes the outcomes (ece7119)
+
+  isp_vacuum_s
+    vulcain2_rated                        P rated       unspecified     predicted   437.4 [ 393.2,  459.3]  measured   433.0   +1.02%  in
+    rs25_block2a_npl                      P rated       engine          predicted   459.3 [ 442.7,  461.9]  measured   452.0   +1.62%  in
+    lr87_aj_5                             S rated       unspecified     predicted   302.3 [ 283.4,  309.7]  measured   297.0   +1.77%  in
+    hm7b_rated                            S rated       unspecified     predicted   455.2 [ 430.5,  464.5]  measured   444.6   +2.39%  in
+    j2x_100pct_pl                         P design      engine          predicted   459.1 [ 433.5,  468.3]  measured   448.0   +2.47%  in
+    le5b3_qual                            P rated       engine          predicted   459.9 [ 426.3,  471.4]  measured   448.0   +2.66%  in
+    le7a_nominal                          P rated       unspecified     predicted   452.6 [ 436.0,  455.1]  measured   440.0   +2.86%  in
+    ce20_gg_nominal                       P design      engine          predicted   458.1 [ 434.5,  467.1]  measured   443.0   +3.40%  in
+    j2_sa208_504                          S rated       engine          predicted   435.7 [ 410.7,  446.8]  measured   421.0   +3.50%  in
+    fastrac_mc1_15to1                     P design      unspecified     predicted   326.7 [ 305.1,  331.1]  measured   314.0   +4.03%  in
+    rd_253                                S rated       unspecified     predicted   330.2 [ 314.2,  332.0]  measured   316.0   +4.48%  in
+    aj10_190_oms                          S rated       unspecified     predicted   332.3 [ 319.7,  334.6]  measured   316.0   +5.15%  OUT
+    rd170                                 P rated       unspecified     predicted   355.2 [ 335.9,  357.2]  measured   337.0   +5.42%  in
+    nk33_aj26_58                          P rated       unspecified     predicted   349.3 [ 329.6,  351.2]  measured   331.0   +5.54%  in
+    aestus_eps                            S rated       unspecified     predicted   342.8 [ 324.1,  344.7]  measured   324.0   +5.79%  OUT
+    lr91_aj_5                             S rated       unspecified     predicted   336.3 [ 313.8,  342.1]  measured   315.0   +6.75%  in
+    rs27a                                 S rated       unspecified     predicted   322.7 [ 301.2,  327.8]  measured   302.0   +6.86%  in
+    lm_ascent_engine                      S rated       unspecified     predicted   332.8 [ 319.1,  334.7]  measured   309.7   +7.47%  OUT
+    h1b                                   S rated       unspecified     predicted   312.3 [ 293.2,  317.6]  measured   289.0   +8.05%  OUT
+    sps_aj10_137                          P rated       unspecified     predicted   336.4 [ 321.5,  338.3]  measured   309.0   +8.88%  OUT
+    f1                                    P rated       unspecified     predicted   331.6 [ 313.0,  337.1]  measured   304.0   +9.07%  OUT
+    lm_descent_engine                     S flight      unspecified     predicted   333.2 [ 319.1,  335.0]  measured   304.5   +9.43%  OUT
+    aerojet_lox_lch4_rce_altitude_nozzle  P test        unspecified     predicted   351.3 [ 339.4,  353.3]  measured   305.9  +14.88%  OUT
+    r4d_apollo_rcs                        P design      unspecified     predicted   334.3 [ 313.4,  336.1]  measured   290.0  +15.27%  OUT
+    all                          n 24  inside 15 (bar 19)  mean  +5.78%  RMS  6.87%  median size  5.28%  worst +15.27%  typical half-width  3.5%
+    test or flight               n  2  inside  0 (bar 1)  mean +12.15%  RMS 12.45%  median size 12.15%  worst +14.88%  typical half-width  2.2%
+    rated, design or unlabelled  n 22  inside 15 (bar 17)  mean  +5.20%  RMS  6.11%  median size  4.81%  worst +15.27%  typical half-width  3.6%
+    group P                      n 13  inside  9 (bar 10)  mean  +5.93%  RMS  7.49%  median size  4.03%  worst +15.27%  typical half-width  3.4%
+    group S                      n 11  inside  6 (bar 8)  mean  +5.60%  RMS  6.05%  median size  5.79%  worst  +9.43%  typical half-width  3.7%
+
+  isp_sea_level_s
+    all                          n  8  inside  6 (bar 6)  mean +15.00%  RMS 27.03%  median size  6.30%  worst +74.39%  typical half-width  4.5%
+    rated, design or unlabelled  n  8  inside  6 (bar 6)  mean +15.00%  RMS 27.03%  median size  6.30%  worst +74.39%  typical half-width  4.5%
+    group P                      n  3  inside  2 (bar 2)  mean  +6.66%  RMS  6.80%  median size  5.86%  worst  +8.62%  typical half-width  3.8%
+    group S                      n  5  inside  4 (bar 3)  mean +20.00%  RMS 33.78%  median size  6.62%  worst +74.39%  typical half-width  5.2%
+
+  c_star_m_s
+    all                          n  2  inside  0 (bar 1)  mean +11.69%  RMS 11.85%  median size 11.69%  worst +13.60%  typical half-width  1.0%
+    test or flight               n  1  inside  0 (bar 0)  mean +13.60%  RMS 13.60%  median size 13.60%  worst +13.60%  typical half-width  1.0%
+    rated, design or unlabelled  n  1  inside  0 (bar 0)  mean  +9.79%  RMS  9.79%  median size  9.79%  worst  +9.79%  typical half-width  1.0%
+    group P                      n  2  inside  0 (bar 1)  mean +11.69%  RMS 11.85%  median size 11.69%  worst +13.60%  typical half-width  1.0%
+
+  thrust_vacuum_n
+    all                          n 12  inside 11 (bar 9)  mean  +0.23%  RMS  7.52%  median size  4.60%  worst +16.73%  typical half-width 12.3%
+    test or flight               n  1  inside  0 (bar 0)  mean +16.73%  RMS 16.73%  median size 16.73%  worst +16.73%  typical half-width  8.9%
+    rated, design or unlabelled  n 11  inside 11 (bar 8)  mean  -1.27%  RMS  6.02%  median size  4.19%  worst -14.84%  typical half-width 12.4%
+    group P                      n  5  inside  5 (bar 3)  mean  +0.80%  RMS  4.09%  median size  4.19%  worst  +5.85%  typical half-width  6.9%
+    group S                      n  7  inside  6 (bar 5)  mean  -0.18%  RMS  9.22%  median size  5.01%  worst +16.73%  typical half-width 19.6%
+
+  thrust_sea_level_n
+    all                          n  2  inside  2 (bar 1)  mean  -2.48%  RMS  2.68%  median size  2.48%  worst  -3.50%  typical half-width 14.4%
+    rated, design or unlabelled  n  2  inside  2 (bar 1)  mean  -2.48%  RMS  2.68%  median size  2.48%  worst  -3.50%  typical half-width 14.4%
+    group P                      n  1  inside  1 (bar 0)  mean  -1.45%  RMS  1.45%  median size  1.45%  worst  -1.45%  typical half-width  5.7%
+    group S                      n  1  inside  1 (bar 0)  mean  -3.50%  RMS  3.50%  median size  3.50%  worst  -3.50%  typical half-width 23.1%
+
+  mass_flow_kg_s
+    all                          n  5  inside  2 (bar 3)  mean  -7.92%  RMS 10.35%  median size  5.13%  worst -20.45%  typical half-width 11.5%
+    rated, design or unlabelled  n  5  inside  2 (bar 3)  mean  -7.92%  RMS 10.35%  median size  5.13%  worst -20.45%  typical half-width 11.5%
+    group P                      n  2  inside  1 (bar 1)  mean  -4.60%  RMS  5.83%  median size  4.60%  worst  -8.18%  typical half-width  7.5%
+    group S                      n  3  inside  1 (bar 2)  mean -10.14%  RMS 12.49%  median size  5.13%  worst -20.45%  typical half-width 17.5%
