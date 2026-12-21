@@ -1,0 +1,12 @@
+# Heat flux along a cooled nozzle, JPL TR 32-415 test 298: blind prediction
+
+Inputs: `../BACK_MASSIER_GIER_INPUTS.md` (extracted 6 October 2026, no outcomes). Prediction: `prediction_2026-12-21.csv`, made by
+`crates/crucible/examples/jpl_heat.rs`, committed 21 December 2026 before any measured heat flux was read. The contour is the report's nominal shape
+with throat radii of curvature of 2 throat radii (inferred; the pressure taps' radii are matched within 2.8%).
+
+**The judged number:** the root-mean-square and mean difference between the central column and the measured heat flux over the measured stations. That
+error becomes the friction and heat model's stated uncertainty for every engine, whatever it turns out to be. Nothing will be tuned to this test.
+
+**Doubt recorded before the comparison:** the measured wall temperature (an input) peaks near the throat, which suggests a high heat flux there, while the
+central prediction dips between z/L 0.45 and 0.58, where the wall is hottest. If the measurement shows no dip, the likely fault is that the layer remembers the
+colder upstream wall for too long.

@@ -84,3 +84,23 @@ fn compressible_plate_matches_van_driest() {
         assert!((cf / vd - 1.).abs() < 0.1);
     }
 }
+
+/// Whatever heat reaches the wall must be missing from the layer, also when the wall temperature steps and the flow accelerates.
+#[test]
+fn layer_conserves_energy() {
+    for (name, accel) in [("constant speed", 0.), ("accelerating", 3.)] {
+        let n = 400;
+        let e: Vec<Edge> = (0..n).map(|k| { let x = 0.01 + 0.99 * k as f64 / (n - 1) as f64; let u = 60. * (1. + accel * (x - 0.4).max(0.) / 0.6); Edge { x, r: 1. - 0.3 * x, p: 1e5, u, h0: 1.1e6 } }).collect();
+        let w: Vec<Wall> = e.iter().map(|q| Wall::Enthalpy(1004.5 * if q.x < 0.5 { 750. } else { 900. })).collect();
+        let r = march(&Air, &e, &w, Options::default());
+        let mut heat = r[0].deficit * e[0].r;
+        let mut before = 0.;
+        for k in 1..n {
+            heat += 0.5 * (r[k].q * e[k].r + r[k - 1].q * e[k - 1].r) * (e[k].x - e[k - 1].x);
+            if e[k].x < 0.49 { before = r[k].q; }
+        }
+        let lost = r[n - 1].deficit * e[n - 1].r;
+        println!("{name}: into the wall {heat:.4e}, missing from the layer {lost:.4e} ({:+.2}%); q before the step {before:.3e}, at the end {:.3e}", 100. * (heat / lost - 1.), r[n - 1].q);
+        assert!((heat / lost - 1.).abs() < 0.02);
+    }
+}

@@ -30,7 +30,7 @@ pub struct Settings {
 }
 impl Default for Settings {
     fn default() -> Self {
-        Self { nr: 16, aspect: 2., tolerance: 2e-6, friction: true, layer: Options::default(), kinetics: true, rate_scale: 1., parallel: false }
+        Self { nr: 16, aspect: 2., tolerance: 1e-5, friction: true, layer: Options::default(), kinetics: true, rate_scale: 1., parallel: false }
     }
 }
 
@@ -40,15 +40,23 @@ pub struct Engine {
     /// Stagnation pressure at the start of the converging section [Pa].
     pub p0: f64,
     pub contour: Contour,
-    /// Gas-side wall temperature [K]; None is an insulated wall.
-    pub wall_t: Option<f64>,
+    /// Gas-side wall temperature as (z, K) points along the axis, held constant beyond the ends; empty is an insulated wall.
+    pub wall_t: Vec<(f64, f64)>,
     /// Heat into the wall goes back into the propellant (regenerative cooling).
     pub regenerative: bool,
 }
 impl Engine {
     pub fn chamber(supply: Supply, p0: f64, c: &Chamber, wall_t: Option<f64>, regenerative: bool) -> Self {
-        Self { supply, p0, contour: c.contour(), wall_t, regenerative }
+        Self { supply, p0, contour: c.contour(), wall_t: wall_t.map(|t| (0., t)).into_iter().collect(), regenerative }
     }
+}
+
+fn interpolate(pts: &[(f64, f64)], z: f64) -> f64 {
+    let k = pts.partition_point(|q| q.0 <= z);
+    if k == 0 { return pts[0].1 }
+    if k == pts.len() { return pts[k - 1].1 }
+    let (a, b) = (pts[k - 1], pts[k]);
+    a.1 + (z - a.0) / (b.0 - a.0) * (b.1 - a.1)
 }
 
 /// The cell-by-cell picture of the inside, for the viewer and for export.
@@ -147,13 +155,39 @@ fn edges(f: &Flow, isen: &Isentrope) -> Vec<Edge> {
         .collect()
 }
 
+fn wall_states(e: &Engine, g: &Grid, ed: &[Edge], lt: &LayerTable) -> Vec<Wall> {
+    ed.iter()
+        .enumerate()
+        .map(|(i, q)| if e.wall_t.is_empty() { Wall::Adiabatic } else { Wall::Enthalpy(lt.h_at_t(q.p, interpolate(&e.wall_t, 0.5 * (g.z[i] + g.z[i + 1])))) })
+        .collect()
+}
+
 pub fn run(e: &Engine, s: &Settings) -> Outcome {
     let c = &e.contour;
     let (rt, eps) = (c.throat().1, c.expansion());
     let at = PI * rt * rt;
     let (gas, one) = prepare(&e.supply, e.p0, e.supply.h0, eps);
-    let mut flow = Flow::new(Grid::new(c, s.nr, s.aspect), &gas.table, &gas.isen);
-    let (mut steps, _, mut ok) = flow.solve(s.tolerance, 40000, s.parallel);
+    // Coarse grids first: they wash out the start-up cheaply, and each finer grid starts from the last.
+    let mut sizes = vec![s.nr];
+    while *sizes.last().unwrap() >= 12 {
+        sizes.push(sizes.last().unwrap().div_ceil(2));
+    }
+    let mut steps = 0;
+    let mut prev: Option<Flow> = None;
+    let mut ok = true;
+    for (k, nr) in sizes.iter().rev().enumerate() {
+        let mut f = Flow::new(Grid::new(c, *nr, s.aspect), &gas.table, &gas.isen);
+        if let Some(p) = &prev {
+            f.restart_from(p);
+        }
+        let last = k + 1 == sizes.len();
+        let r = f.solve(if last { s.tolerance } else { 10. * s.tolerance }, 40000, s.parallel);
+        if last {
+            (steps, ok) = (r.0, r.2);
+        }
+        prev = Some(f);
+    }
+    let mut flow = prev.unwrap();
     let first = flow.totals();
     let inviscid_isp = first.thrust / first.mdot / G0;
 
@@ -184,14 +218,11 @@ pub fn run(e: &Engine, s: &Settings) -> Outcome {
     let (mut heat, mut used) = (0., &gas);
     let (mut thrust, mut mdot) = (first.thrust, first.mdot);
     if s.friction {
-        let wall = |ed: &[Edge], lt: &LayerTable| -> Vec<Wall> {
-            ed.iter().map(|q| e.wall_t.map_or(Wall::Adiabatic, |t| Wall::Enthalpy(lt.h_at_t(q.p, t)))).collect()
-        };
         let q_total = |l: &[Station], ed: &[Edge]| -> f64 { (1..l.len()).map(|k| 0.5 * (l[k].q + l[k - 1].q) * 2. * PI * 0.5 * (ed[k].r + ed[k - 1].r) * (ed[k].x - ed[k - 1].x)).sum() };
         let p_lo = one.exit.p * 0.1;
         let lt = LayerTable::build(&gas.mix, &gas.chamber, p_lo);
         let ed = edges(&flow, &gas.isen);
-        layer = march(&lt, &ed, &wall(&ed, &lt), s.layer);
+        layer = march(&lt, &ed, &wall_states(e, &flow.grid, &ed, &lt), s.layer);
         heat = q_total(&layer, &ed);
         // Second pass: displaced wall, and regenerative heat back in the chamber.
         let h1 = e.supply.h0 + if e.regenerative { heat / first.mdot } else { 0. };
@@ -207,15 +238,13 @@ pub fn run(e: &Engine, s: &Settings) -> Outcome {
         let inner = c.displaced(&at_z);
         let old = flow;
         flow = Flow::new(Grid::new(&inner, s.nr, s.aspect), &gas2.table, &gas2.isen);
-        if flow.w.len() == old.w.len() {
-            flow.restart_from(&old);
-        }
+        flow.restart_from(&old);
         let r = flow.solve(s.tolerance, 40000, s.parallel);
         steps += r.0;
         ok &= r.2;
         let lt = LayerTable::build(&gas2.mix, &gas2.chamber, p_lo);
         let ed = edges(&flow, &gas2.isen);
-        layer = march(&lt, &ed, &wall(&ed, &lt), s.layer);
+        layer = march(&lt, &ed, &wall_states(e, &flow.grid, &ed, &lt), s.layer);
         heat = q_total(&layer, &ed);
         let t = flow.totals();
         let (l, q) = (layer.last().unwrap(), ed.last().unwrap());

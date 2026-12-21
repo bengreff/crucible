@@ -62,6 +62,8 @@ pub struct Flow<'a> {
     work: Work,
     /// Set while the start-up transient is washed out.
     pub first_order: bool,
+    /// Started from another solution, so no first-order start-up is needed.
+    warm: bool,
 }
 #[derive(Default)]
 struct Work {
@@ -138,13 +140,32 @@ impl<'a> Flow<'a> {
                 w.push([rho, uz, uz * sl, res.h0 - 0.5 * u * u - p / rho]);
             }
         }
-        let mut f = Self { first_order: false, pa: vec![[0.; 2]; w.len()], work: Work { sz: vec![[0.; 4]; w.len()], sr: vec![[0.; 4]; w.len()], fz: vec![[0.; 4]; (nz + 1) * nr], w0: w.clone(), out: Vec::new() }, w, grid, gas, res };
+        let mut f = Self { first_order: false, warm: false, pa: vec![[0.; 2]; w.len()], work: Work { sz: vec![[0.; 4]; w.len()], sr: vec![[0.; 4]; w.len()], fz: vec![[0.; 4]; (nz + 1) * nr], w0: w.clone(), out: Vec::new() }, w, grid, gas, res };
         f.refresh(0..nz);
         f
     }
-    /// Start from another solution on a grid with the same cell count.
+    /// Start from another solution on any grid of (nearly) the same engine, by bilinear interpolation between cell centers.
     pub fn restart_from(&mut self, other: &Flow) {
-        self.w.copy_from_slice(&other.w);
+        let (g, o) = (&self.grid, &other.grid);
+        let zc = |g: &Grid, i: usize| 0.5 * (g.z[i] + g.z[i + 1]);
+        let mut i0 = 0;
+        for i in 0..g.nz {
+            let z = zc(g, i);
+            while i0 + 2 < o.nz && zc(o, i0 + 1) < z {
+                i0 += 1;
+            }
+            let fz = ((z - zc(o, i0)) / (zc(o, i0 + 1) - zc(o, i0))).clamp(0., 1.);
+            for j in 0..g.nr {
+                let y = (j as f64 + 0.5) / g.nr as f64 * o.nr as f64 - 0.5;
+                let j0 = (y.max(0.) as usize).min(o.nr - 2);
+                let fr = (y - j0 as f64).clamp(0., 1.);
+                for q in 0..4 {
+                    let at = |i: usize, j: usize| other.w[i * o.nr + j][q];
+                    self.w[i * g.nr + j][q] = (1. - fz) * ((1. - fr) * at(i0, j0) + fr * at(i0, j0 + 1)) + fz * ((1. - fr) * at(i0 + 1, j0) + fr * at(i0 + 1, j0 + 1));
+                }
+            }
+        }
+        self.warm = true;
         self.refresh(0..self.grid.nz);
     }
     fn refresh(&mut self, planes: std::ops::Range<usize>) {
@@ -338,14 +359,14 @@ impl<'a> Flow<'a> {
         t
     }
 
-    /// March to steady state. Returns (steps, final relative change in thrust and mass flow per 200 steps, converged).
+    /// March to steady state. Returns (steps, final relative change in thrust and mass flow per 100 steps, converged).
     pub fn solve(&mut self, tol: f64, max_steps: usize, par: bool) -> (usize, f64, bool) {
         let mut last = Totals { thrust: 1., mdot: 1., ..Default::default() };
         let mut change = f64::MAX;
         let mut calm = 0;
-        let block = 200;
+        let block = 100;
         for s in 1..=max_steps {
-            self.first_order = s <= 300;
+            self.first_order = !self.warm && s <= 300;
             let cfl = if s <= 100 { 0.4 } else { 0.8 };
             self.step(0, self.grid.nz, cfl, par);
             if s % block == 0 {

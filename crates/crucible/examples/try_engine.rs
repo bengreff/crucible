@@ -4,7 +4,7 @@ fn main() {
     // A made-up upper-stage-like engine, not one of the database's.
     let c = Chamber { rt: 0.05, contraction: 4., expansion: 40., cylinder: 3., converge_deg: 30., r_corner: 1., r_up: 1.5, r_down: 0.382, nozzle: Nozzle::Bell { start_deg: 33., end_deg: 9., length: 0.8 } };
     for (ox, fu, of) in [("O2(L)", "H2(L)", 5.5), ("O2(L)", "CH4(L)", 3.3)] {
-        for nr in [8, 12, 16, 24] {
+        for nr in [8, 16, 24, 32] {
             let e = Engine::chamber(biprop(ox, fu, of), 5e6, &c, Some(700.), true);
             let t = Instant::now();
             let o = run(&e, &Settings { nr, ..Default::default() });

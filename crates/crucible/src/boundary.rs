@@ -124,6 +124,8 @@ pub struct Station {
     /// Wall-law height of the first grid point: should stay near or below 1.
     pub y_plus: f64,
     pub re_theta: f64,
+    /// Total enthalpy the layer has given up, per length of circumference [W/m]: the integral of rho u (H0 - H) dy.
+    pub deficit: f64,
 }
 
 fn tridiagonal(a: &[f64], b: &mut [f64], c: &[f64], d: &mut [f64]) {
@@ -230,6 +232,10 @@ pub fn march(gas: &dyn LayerGas, edge: &[Edge], wall: &[Wall], opt: Options) -> 
                 let pplus = me / re * e.u / ut.powi(3).max(1e-30) * due_dx;
                 let n2 = if opt.acceleration { 1. - 11.8 * pr[0][1] / me * (re / pr[0][0]).powi(2) * pplus } else { 1. };
                 let nn = n2.max(0.).sqrt();
+                // Cebeci and Smith's low-Reynolds-number correction to the outer layer (thin layers mix more).
+                let z1 = ((re * e.u * theta / me).abs() / 425. - 1.).max(0.);
+                let wake = 0.55 * (1. - (-0.243 * z1.sqrt() - 0.298 * z1).exp());
+                let alpha = 0.0168 * 1.55 / (1. + wake);
                 let mut inner = true;
                 for j in 1..n {
                     let nu = pr[j][1] / pr[j][0];
@@ -237,7 +243,7 @@ pub fn march(gas: &dyn LayerGas, edge: &[Edge], wall: &[Wall], opt: Options) -> 
                     let dudy = e.u * (f_[a] - f_[j - 1]) / (y[a] - y[j - 1]);
                     let damp = 1. - (-nn * y[j] * (pr[j][0] * tau.abs()).sqrt() / (26. * pr[j][1])).exp();
                     let i = (0.4 * y[j] * damp).powi(2) * dudy.abs();
-                    let o = 0.0168 * e.u * kin / (1. + 5.5 * (y[j] / delta).min(20.).powi(6));
+                    let o = alpha * e.u * kin / (1. + 5.5 * (y[j] / delta).min(20.).powi(6));
                     inner &= i < o;
                     ev[j] = opt.eddy_scale * if inner { i } else { o } / nu;
                 }
@@ -306,6 +312,7 @@ pub fn march(gas: &dyn LayerGas, edge: &[Edge], wall: &[Wall], opt: Options) -> 
                 break;
             }
         }
+        st.deficit = (1..n).map(|j| 0.5 * (f_[j] * (e.h0 - h_[j]) + f_[j - 1] * (e.h0 - h_[j - 1])) * (eta[j] - eta[j - 1])).sum::<f64>() * to_y * e.u;
         out.push(st);
         old[1] = old[0].take();
         old[0] = Some((f_.clone(), h_.clone(), s_.clone()));
