@@ -6,9 +6,30 @@ Ben asked for the practical plan: what the tool does, how, and its compute. The 
 (`~/website/research/rocket-engine-review.pdf`, December 2026): cheap comparisons across families, geometry as input, reduced models by
 default, a loss ledger with a band by source, a day or less per design. The RL10 startup solver below is not that tool.
 
-Measured today: `spike/lean/README.md`. **Waiting on Ben:** (1) steady and reduced models by default, which overrules his 4 October
-"never static" and 5 November "no multi-fidelity"; (2) a new lean core, with today's C++ engine kept only as a reference checker;
-(3) whether electric thrusters are computed or only quoted; (4) the exact deadline and what is handed in. Nothing is running anywhere.
+Measured today: `spike/lean/README.md`. **Ben's answers (21 December):** (1) yes, steady and
+reduced models by default; what the tool needs is "an incredibly reliable performance measure and a simulation of what is actually going on inside
+the 3d (from our 2d representation) chamber and nozzle"; (2) yes, new Rust core, C++ engine kept as a checker; (3) yes, magnetic-nozzle thrusters
+computed, Hall and ion quoted; (4) he starts experiments and designs his methodology in February, full methodology paper due **19 February 2027**,
+finished tool in 1 to 2 months. **He said do not start building yet; scope is still open.**
+
+Proposed to Ben, not yet approved:
+- Geant4 offline only (annihilation products, gamma and neutron loads, a cross-check); our own tracker at run time, because Geant4 does not model
+  the plasma's response. Its antiproton models disagree by several percent even on carbon (arXiv:2407.06721) and CHIPS, which Keane and Zhang used, is
+  discontinued. For hydrogen take the measured yields (3.0 +- 0.2 charged pions, quoted there) and carry the spread in the band.
+- Headline output: efficiency against energy per kilogram of propellant, from chemical (13.4 MJ/kg on C1) to annihilation (9e16 J/kg).
+- Boundary objects are ports: they exchange mass, momentum, energy and field only, respond by a stated rule, carry a limit, and each has a ledger line.
+- Comparisons give the difference between two designs with shared errors cancelled. Bands are themselves tested on the 31 engines.
+- Freeze version 1.0 on 31 January; experiments use only the frozen version.
+
+**Correction to the hydrogen note in spike/lean/README.md:** M. LaPointe, NASA CR-185131 (AIAA 89-2334, 1989) already studied antiproton-heated
+hydrogen. He traps the products in a pulsed magnetic mirror for milliseconds; muons, electrons and positrons do most of the heating, and under 2% of the
+annihilation energy reaches the plasma at 1e16 per cm3. Our prototype had single-pass pions only, so its conclusion covers an open nozzle, not a mirror.
+His model has no geometry (rate equations) and assumes a "100% efficient magnetic nozzle". That is the open part.
+
+Shape test, lean prototype, inviscid, area ratio 10, vacuum Isp on 32x6 / 64x12 / 128x24: 10 deg 432.35 / 433.03 / 433.13; 15 deg 428.74 / 428.63 /
+428.55; 20 deg 424.60 / 425.01 / 425.03; 25 deg 416.31 / 416.41 / 416.37 s.
+
+Nothing is running anywhere.
 
 23 October 2026 · branch `main` (one line). The spray worker (step 5) on `main`; inquiry2 works in `.claude/worktrees/inquiry2` (RL10 contour, AMR, table generalisation, and transport cost in `core/medium.*`, `core/transport.cpp`, `core/flow.*`, `contour.*`: not touched from here). The 6 October state is in this file's git history (`git show 15d6777:docs/SESSION_HANDOFF.md`).
 

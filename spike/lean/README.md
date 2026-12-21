@@ -21,6 +21,7 @@ two-stage local time step. Measured on the Mac (M2 Pro, 6 threads, FP64) unless 
 - pions.cpp: 2.0e7 particle steps/s on one thread. Monoenergetic 0.81c pions, no decay, 12 T: 0.803 (repo's decay-off rows 0.808).
   With hydrogen in the bore (Bethe loss only, assumed pion spectrum, no nuclear interactions, uniform fill, 3.8 m nozzle):
   0.18% of the charged kinetic energy goes into 0.3 kg/m3, 5.6% into 10 kg/m3. At 12 T, beta = 1 at 1 eV is 0.30 kg/m3 (derived).
+  **Open nozzle, single pass, pions only. LaPointe 1989 (NASA CR-185131) traps the products and heats mostly by muons and electrons; see the handoff.**
 
 Build: `clang++ -O3 -fno-math-errno -ffp-contract=fast -mcpu=native -std=c++17 -Xpreprocessor -fopenmp -I/opt/homebrew/opt/libomp/include -L/opt/homebrew/opt/libomp/lib -lomp cpu.cpp -o cpu`
 (run table.py with ~/venvs/crucible first; `./cpu 64 12 6 60000 1e-6`). Do not add -ffast-math.
