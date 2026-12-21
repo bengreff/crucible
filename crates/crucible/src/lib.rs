@@ -2,9 +2,11 @@
 //! SI units throughout. Energies are absolute (they include heats of formation at 298.15 K, NASA's convention).
 pub mod boundary;
 pub mod contour;
+pub mod engine;
 pub mod equilibrium;
 pub mod euler;
 pub mod kinetics;
+pub mod ledger;
 pub mod rocket1d;
 pub mod table;
 pub mod thermo;

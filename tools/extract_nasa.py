@@ -21,7 +21,7 @@ def parse(name):
         a,b,c=L[i+2+3*k:i+5+3*k]; ex=[float(x) for x in a[23:63].split()][:7]
         assert ex==[-2,-1,0,1,2,3,4],(name,ex)
         iv.append(dict(lo=float(a[:11]),hi=float(a[11:22]),a=[num(b[16*j:16*j+16]) for j in range(5)]+[num(c[0:16]),num(c[16:32])],b=[num(c[48:64]),num(c[64:80])]))
-    d['intervals']=iv; return d
+    d['dh0']=num(L[i+2][65:80]); d['intervals']=iv; return d
 out=dict(source='NASA Glenn CEA2 thermo.inp and trans.inp, public domain; extracted by tools/extract_nasa.py',gas=[],reactants=[])
 for g in GAS:
     d=parse(g); 

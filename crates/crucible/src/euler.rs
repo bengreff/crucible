@@ -60,6 +60,8 @@ pub struct Flow<'a> {
     pub w: Vec<V4>,
     pa: Vec<[f64; 2]>,
     work: Work,
+    /// Set while the start-up transient is washed out.
+    pub first_order: bool,
 }
 #[derive(Default)]
 struct Work {
@@ -86,9 +88,10 @@ fn limited(a: f64, b: f64) -> f64 {
     if s <= 0. { 0. } else { s * (a + b) / (a * a + b * b) }
 }
 #[inline(always)]
-fn face(c: &V4, s: &V4, h: f64) -> V4 {
+fn face(g: &Table, c: &V4, s: &V4, h: f64) -> V4 {
     let f = [c[0] + h * s[0], c[1] + h * s[1], c[2] + h * s[2], c[3] + h * s[3]];
-    if f[0] <= 0.2 * c[0] { *c } else { f }
+    // Extrapolating past half the cell's density, or out of the gas table, falls back to the cell's own value.
+    if f[0] < 0.5 * c[0] || f[0] > 2. * c[0] || f[3] < g.e0 { *c } else { f }
 }
 
 /// HLLC flux through a face with unit normal (nx, ny).
@@ -135,9 +138,14 @@ impl<'a> Flow<'a> {
                 w.push([rho, uz, uz * sl, res.h0 - 0.5 * u * u - p / rho]);
             }
         }
-        let mut f = Self { pa: vec![[0.; 2]; w.len()], work: Work { sz: vec![[0.; 4]; w.len()], sr: vec![[0.; 4]; w.len()], fz: vec![[0.; 4]; (nz + 1) * nr], w0: w.clone(), out: Vec::new() }, w, grid, gas, res };
+        let mut f = Self { first_order: false, pa: vec![[0.; 2]; w.len()], work: Work { sz: vec![[0.; 4]; w.len()], sr: vec![[0.; 4]; w.len()], fz: vec![[0.; 4]; (nz + 1) * nr], w0: w.clone(), out: Vec::new() }, w, grid, gas, res };
         f.refresh(0..nz);
         f
+    }
+    /// Start from another solution on a grid with the same cell count.
+    pub fn restart_from(&mut self, other: &Flow) {
+        self.w.copy_from_slice(&other.w);
+        self.refresh(0..self.grid.nz);
     }
     fn refresh(&mut self, planes: std::ops::Range<usize>) {
         let nr = self.grid.nr;
@@ -174,18 +182,19 @@ impl<'a> Flow<'a> {
         [rho * u, rho * u * u + p, 0., rho * u * self.res.h0]
     }
     #[inline(always)]
-    fn exit_flux(&self, j: usize) -> V4 {
+    pub fn exit_flux(&self, j: usize) -> V4 {
         let (nr, nz) = (self.grid.nr, self.grid.nz);
         let (c, b) = (&self.w[(nz - 1) * nr + j], &self.w[(nz - 2) * nr + j]);
         let (hc, hb) = (self.grid.z[nz] - self.grid.z[nz - 1], self.grid.z[nz - 1] - self.grid.z[nz - 2]);
         let x = hc / (hc + hb);
         let f = [c[0] + x * (c[0] - b[0]), c[1] + x * (c[1] - b[1]), c[2] + x * (c[2] - b[2]), c[3] + x * (c[3] - b[3])];
-        let f = if f[0] > 0.2 * c[0] { f } else { *c };
+        let f = if f[0] > 0.5 * c[0] && f[3] > self.gas.e0 { f } else { *c };
         hllc(self.gas, &f, &f, 1., 0.)
     }
 
     /// One stage on planes `lo..hi`: w <- blend * w0 + (1 - blend) * (w + dt R). Planes outside are held.
     fn stage(&mut self, lo: usize, hi: usize, cfl: f64, blend: f64, par: bool) {
+        let first_order = self.first_order;
         let (nz, nr) = (self.grid.nz, self.grid.nr);
         let mut work = std::mem::take(&mut self.work);
         let me = &*self;
@@ -195,6 +204,10 @@ impl<'a> Flow<'a> {
         work.sz[s0 * nr..s1 * nr].par_chunks_mut(nr).zip(work.sr[s0 * nr..s1 * nr].par_chunks_mut(nr)).enumerate().with_min_len(threads).for_each(|(q, (sz, sr))| {
             let i = s0 + q;
             for j in 0..nr {
+                if first_order {
+                    (sz[j], sr[j]) = ([0.; 4], [0.; 4]);
+                    continue;
+                }
                 let c = &w[i * nr + j];
                 if i == 0 || i == nz - 1 {
                     sz[j] = [0.; 4];
@@ -231,7 +244,7 @@ impl<'a> Flow<'a> {
                 } else {
                     // Distances from each cell center to the shared plane, so stretched grids stay second order.
                     let (a, b) = ((i - 1) * nr + j, i * nr + j);
-                    hllc(me.gas, &face(&w[a], &sz[a], 0.5), &face(&w[b], &sz[b], -0.5), 1., 0.)
+                    hllc(me.gas, &face(me.gas, &w[a], &sz[a], 0.5), &face(me.gas, &w[b], &sz[b], -0.5), 1., 0.)
                 };
             }
         });
@@ -250,13 +263,13 @@ impl<'a> Flow<'a> {
                 let (b0, b1, t0, t1) = (ra * j as f64, rb * j as f64, ra * (j + 1) as f64, rb * (j + 1) as f64);
                 let (dr, l) = (t1 - t0, (dz * dz + (t1 - t0) * (t1 - t0)).sqrt());
                 let (nx, ny) = (-dr / l, dz / l);
-                let inside = face(c, &sr[k], 0.5);
+                let inside = face(me.gas, c, &sr[k], 0.5);
                 let f = if j == nr - 1 {
                     let un = inside[1] * nx + inside[2] * ny;
                     let mirror = [inside[0], inside[1] - 2. * un * nx, inside[2] - 2. * un * ny, inside[3]];
                     hllc(me.gas, &inside, &mirror, nx, ny)
                 } else {
-                    hllc(me.gas, &inside, &face(&me.w[k + 1], &sr[k + 1], -0.5), nx, ny)
+                    hllc(me.gas, &inside, &face(me.gas, &me.w[k + 1], &sr[k + 1], -0.5), nx, ny)
                 };
                 let at = l * 0.5 * (t0 + t1);
                 let above = [f[0] * at, f[1] * at, f[2] * at, f[3] * at];
@@ -332,7 +345,9 @@ impl<'a> Flow<'a> {
         let mut calm = 0;
         let block = 200;
         for s in 1..=max_steps {
-            self.step(0, self.grid.nz, 0.8, par);
+            self.first_order = s <= 300;
+            let cfl = if s <= 100 { 0.4 } else { 0.8 };
+            self.step(0, self.grid.nz, cfl, par);
             if s % block == 0 {
                 let t = self.totals();
                 change = (t.thrust / last.thrust - 1.).abs().max((t.mdot / last.mdot - 1.).abs()).max((t.mdot / t.mdot_in - 1.).abs());

@@ -22,6 +22,9 @@ pub struct Species {
     pub hf: f64,
     #[serde(rename = "T")]
     pub t: Option<f64>,
+    /// H(298.15 K) - H(0 K) of the gas [J/mol].
+    #[serde(default)]
+    pub dh0: f64,
     #[serde(default)]
     pub intervals: Vec<Interval>,
 }
