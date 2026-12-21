@@ -40,3 +40,13 @@ It lives in `checker/`; its records are in `checker/docs/evidence/`, its last fu
 `docs/evidence/` are now under `checker/`. Checks rerun after the move: see the end of this file.
 
 Four tags starting `old/` keep side-branch commits that never reached `main` in the same form.
+
+**Checked after the move (21 December 2026, this Mac, full rebuild in `checker/build/check`):** every target builds, once `tests/mhd_tests.cpp` got a Mac
+fallback for a Bessel function Apple's library lacks. Of 24 ctests, 15 pass and 8 fail, the same 8 as in `INTEGRATION_2026-11-29.md` (ledger, evaluation,
+energetic, amr, amr_subcycling, transport, chemistry_pair, spray). The failing lines were compared for five of them (ledger, evaluation, energetic,
+chemistry_pair, amr); for amr_subcycling, transport and spray only the pass or fail verdict was. The last test, turbulence_pipe, takes hours and was not
+completed: it hit a 15-minute limit. Its smallest case loads and runs; its bulk velocity is 0.025% from the 4 October record, on engine code that changed
+in between.
+
+**Plan under review:** `~/.claude/plans/12af92b7-edfd-4c4d-b630-08f527d644ed-drafts/plan-for-review.md` (outside the repository). When Ben approves it, it
+becomes the scope document here.
