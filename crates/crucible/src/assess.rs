@@ -67,7 +67,8 @@ pub fn assess(spec: &Spec, nr: usize) -> Result<(Assessment, Outcome), String> {
         return Err("the flow did not settle for this shape".into());
     }
     let n: Vec<[f64; 7]> = outs.iter().map(|o| numbers(o, burn[0])).collect();
-    let bands = QUANTITIES.iter().enumerate().map(|(q, (name, _))| {
+    let skip = outs.iter().any(separated);
+    let bands = QUANTITIES.iter().enumerate().filter(|(_, q)| !(skip && q.0.ends_with("sea_level"))).map(|(q, (name, _))| {
         // The error shrinks in proportion to the cell size, so half the last change is a fair range about the extrapolated value.
         let step = n[0][q] - n[1][q];
         let mut b = Band { central: n[0][q] + step, sources: vec![Source { name: "grid".into(), class: "grid".into(), low_end: -0.5 * step.abs(), high_end: 0.5 * step.abs() }] };
@@ -86,17 +87,34 @@ pub fn assess(spec: &Spec, nr: usize) -> Result<(Assessment, Outcome), String> {
     Ok((a, o))
 }
 
+/// Whether sea-level air would push the flow off the wall: exit wall pressure below 0.35 of ambient. A blind test on the J-2
+/// (321 s predicted, 200 s published) showed that a simple cut-off rule does not predict such nozzles.
+pub fn separated(o: &Outcome) -> bool {
+    o.wall_p.last().is_some_and(|p| p.1 < 0.35 * 101_325.)
+}
+
 /// Where the reduced models stop being trustworthy.
 pub fn warnings(spec: &Spec, o: &Outcome) -> Vec<String> {
     let mut w = vec![];
     let mut say = |s: String| w.push(s);
-    if o.wall_p.last().is_some_and(|p| p.1 < 0.35 * 101_325.) {
-        say("At sea level the flow would separate inside this nozzle; the sea-level numbers are only a guide.".into());
+    if separated(o) {
+        say("At sea level the flow would separate from the wall inside this nozzle, which no model here covers, so no sea-level numbers are given.".into());
     }
     let throat = (0..o.field.nz).min_by(|a, b| o.field.rw[*a].total_cmp(&o.field.rw[*b])).unwrap_or(0);
     if let Some(l) = o.layer.get(throat) {
         if l.re_theta < 400. {
             say(format!("The wall layer at the throat is barely turbulent (momentum Reynolds number {:.0}); the friction model assumes full turbulence.", l.re_theta));
+        }
+    }
+    // A turbulent layer lets go when the wall pressure climbs by more than about 1 + M/2 (Zukoski's correlation, recalled, not checked).
+    let (mut low, mut mach) = (f64::MAX, 0.);
+    for i in throat..o.field.nz.min(o.wall_p.len()) {
+        let p = o.wall_p[i].1;
+        if p < low {
+            (low, mach) = (p, o.field.cells[i * o.field.nr + o.field.nr - 1][5]);
+        } else if p > low * (1. + 0.5 * mach) {
+            say(format!("The wall pressure climbs {:.1} times behind a bump in the nozzle: the flow would probably leave the wall there, and the real loss would be larger.", p / low));
+            break;
         }
     }
     if o.chamber.t > 5000. {

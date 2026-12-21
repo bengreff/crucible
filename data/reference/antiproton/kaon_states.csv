@@ -1,0 +1,14 @@
+final_state,BNL_1e-3,CERN_1e-3,label,source
+K+ K-,1.10+-0.10,0.96+-0.08,"measured, liquid H2",https://arxiv.org/abs/hep-ex/0501020 Table 9
+KsKs+KlKl,0.010+0.012-0.010,0.008+-0.008,"measured, liquid H2",https://arxiv.org/abs/hep-ex/0501020 Table 9
+Ks Kl,0.71+-0.10,0.80+-0.05,"measured, liquid H2",https://arxiv.org/abs/hep-ex/0501020 Table 9
+(KsKs+KlKl) pi0,1.46+-0.20,1.56+-0.12,"measured, liquid H2",https://arxiv.org/abs/hep-ex/0501020 Table 9
+Ks Kl pi0,0.67+-0.07,0.67+-0.07,"measured, liquid H2",https://arxiv.org/abs/hep-ex/0501020 Table 9
+(KsKs+KlKl) MM,1.28+-0.16,1.42+-0.26,"measured, liquid H2",https://arxiv.org/abs/hep-ex/0501020 Table 9
+Ks K+- pi-+,4.25+-0.55,4.25+-0.20,"measured, liquid H2",https://arxiv.org/abs/hep-ex/0501020 Table 9
+(KsKs+KlKl) pi- pi+,4.02+-0.52,3.90+-0.46,"measured, liquid H2",https://arxiv.org/abs/hep-ex/0501020 Table 9
+Ks Kl pi- pi+,2.41+-0.36,2.26+-0.45,"measured, liquid H2",https://arxiv.org/abs/hep-ex/0501020 Table 9
+K0 K+- pi-+ pi0,8.94+-1.06,9.38+-1.10,"measured, liquid H2",https://arxiv.org/abs/hep-ex/0501020 Table 9
+(KsKs+KlKl) pi- pi+ pi0,2.98+-0.44,2.20+-0.28,"measured, liquid H2",https://arxiv.org/abs/hep-ex/0501020 Table 9
+K0 K+- pi-+ pi- pi+,0.59+-0.08,0.71+-0.07,"measured, liquid H2",https://arxiv.org/abs/hep-ex/0501020 Table 9
+SUM (neutral-kaon-containing list),28.4+-1.5,28.1+-1.4,"measured, liquid H2",https://arxiv.org/abs/hep-ex/0501020 Table 9

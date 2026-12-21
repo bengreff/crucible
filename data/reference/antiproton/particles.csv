@@ -1,0 +1,4 @@
+particle,mass_MeV,mean_life_s,main_decay,label,source
+pi+-,139.57039,2.6033e-08,mu nu 99.98770%,evaluated,https://pdg.lbl.gov/2025/tables/rpp2025-sum-mesons.pdf
+pi0,134.9768,8.43e-17,2gamma 98.823%; e+e-gamma 1.174%,evaluated,same
+mu+-,105.6583755,2.1969811e-06,e nu nu ~100%,evaluated,https://pdg.lbl.gov/2025/tables/rpp2025-sum-leptons.pdf

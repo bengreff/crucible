@@ -1,7 +1,8 @@
 //! The CRUCIBLE window: set an engine's shape and supplies, see the solved flow inside it, and where its energy goes.
-//! `crucible-app --shot FILE.png` runs the starting engine, saves one picture and quits.
+//! `crucible-app --shot FILE.png [--drag x0,y0,x1,y1]` runs the starting engine, pulls the mouse from one point to the other
+//! with real input events if asked, waits for the result, saves one picture and quits.
 mod view;
-use bevy::{camera::{visibility::RenderLayers, CameraOutputMode, Viewport}, input::mouse::{AccumulatedMouseMotion, AccumulatedMouseScroll}, prelude::*, render::{render_resource::BlendState, view::screenshot::{save_to_disk, Screenshot}}, window::PrimaryWindow};
+use bevy::{camera::{visibility::RenderLayers, CameraOutputMode, Viewport}, input::{mouse::{AccumulatedMouseMotion, AccumulatedMouseScroll, MouseButtonInput}, ButtonState}, prelude::*, render::{render_resource::BlendState, view::screenshot::{save_to_disk, Screenshot}}, window::{PrimaryWindow, WindowEvent}};
 use bevy_egui::{egui, EguiContexts, EguiGlobalSettings, EguiPlugin, EguiPrimaryContextPass, PrimaryEguiContext};
 use crucible::{assess::*, contour::Nozzle, design::rao_bell, engine::*, ledger::Ledger, spec::*};
 use std::{collections::BTreeMap, path::PathBuf, sync::{mpsc, Mutex}, time::Instant};
@@ -55,7 +56,7 @@ fn editor(ui: &mut egui::Ui, i: &mut Inputs) {
     paint.line_segment([at(za, 0.), at(ze, 0.)], (1., egui::Color32::from_gray(70)));
     let line: Vec<_> = k.z.iter().zip(&k.r).step_by(8).map(|(z, q)| at(z / rt, q / rt)).chain([at(ze, k.exit().1 / rt)]).collect();
     paint.add(egui::Shape::line(line, egui::Stroke::new(2., egui::Color32::from_rgb(205, 210, 220))));
-    let mut handle = |id: &str, z: f64, q: f64, tip: &str| -> Option<egui::Vec2> {
+    let handle = |id: &str, z: f64, q: f64, tip: &str| -> Option<egui::Vec2> {
         let p = at(z, q);
         let h = ui.interact(egui::Rect::from_center_size(p, egui::vec2(18., 18.)), ui.id().with(id), egui::Sense::drag()).on_hover_text(tip);
         let hot = h.hovered() || h.dragged();
@@ -94,8 +95,8 @@ impl Card {
         Card { values: numbers(o, b), bands: None, t: o.chamber.t, heat: o.heat, ideal: o.ideal_isp, ledger: ledger(o, b) }
     }
     fn assessed(a: &Assessment) -> Self {
-        let b = QUANTITIES.map(|q| &a.bands[q.0]);
-        Card { values: b.map(|b| b.central), bands: Some(b.map(|b| (b.lo(), b.hi()))), t: a.chamber_temperature, heat: a.wall_heat_w, ideal: a.ideal_isp, ledger: a.ledger }
+        let b = QUANTITIES.map(|q| a.bands.get(q.0));
+        Card { values: b.map(|b| b.map_or(f64::NAN, |b| b.central)), bands: Some(b.map(|b| b.map_or((f64::NAN, f64::NAN), |b| (b.lo(), b.hi())))), t: a.chamber_temperature, heat: a.wall_heat_w, ideal: a.ideal_isp, ledger: a.ledger }
     }
 }
 struct Solved { inputs: Inputs, out: Outcome, seconds: f64, card: Card, full: Option<Assessment>, notes: Vec<String> }
@@ -104,7 +105,7 @@ type Wait<T> = Option<Mutex<mpsc::Receiver<T>>>;
 #[derive(Resource)]
 struct Lab { now: Inputs, sent: Option<Inputs>, job: Wait<Result<Solved, String>>, band: Wait<(Inputs, Result<Assessment, String>)>, band_for: Option<Inputs>, moved: Instant, saved: Option<PathBuf>, got: Option<Solved>, pinned: Option<Card>, shown: Shown, drawn: Option<Shown>, error: Option<String>, tracers: bool, panels: [f32; 3] }
 #[derive(Resource)]
-struct Shot { path: Option<String>, frames: u32 }
+struct Shot { path: Option<String>, frames: u32, drag: Option<[f32; 4]>, held: u32 }
 #[derive(Component)]
 struct Part;
 #[derive(Component)]
@@ -113,16 +114,17 @@ struct Orbit { yaw: f32, pitch: f32, far: f32 }
 fn main() {
     let args: Vec<String> = std::env::args().collect();
     let path = args.iter().position(|a| a == "--shot").and_then(|i| args.get(i + 1)).cloned();
+    let drag = args.iter().position(|a| a == "--drag").and_then(|i| args.get(i + 1)).map(|t| t.split(',').map(|v| v.parse().expect("--drag x0,y0,x1,y1")).collect::<Vec<f32>>().try_into().expect("four numbers"));
     App::new()
         .insert_resource(ClearColor(Color::srgb(0.055, 0.06, 0.07)))
         .insert_resource(GlobalAmbientLight { brightness: 260., ..default() })
         .insert_resource(Lab { now: Inputs::default(), sent: None, job: None, band: None, band_for: None, moved: Instant::now(), saved: None, got: None, pinned: None, shown: Shown::Temperature, drawn: None, error: None, tracers: true, panels: [0.; 3] })
-        .insert_resource(Shot { path, frames: 0 })
+        .insert_resource(Shot { path, frames: 0, drag, held: 0 })
         .init_resource::<Tracers>()
         .add_plugins(DefaultPlugins.set(WindowPlugin { primary_window: Some(Window { title: "CRUCIBLE".into(), resolution: (1500, 900).into(), ..default() }), ..default() }))
         .add_plugins(EguiPlugin::default())
         .add_systems(Startup, setup)
-        .add_systems(Update, (solve, draw, orbit, tracers, shoot).chain())
+        .add_systems(Update, (mouse, solve, draw, orbit, tracers, shoot).chain())
         .add_systems(EguiPrimaryContextPass, panels)
         .run();
 }
@@ -215,17 +217,34 @@ fn orbit(lab: Res<Lab>, window: Single<&Window, With<PrimaryWindow>>, buttons: R
     **t = Transform::from_translation(q * Vec3::Z * o.far).looking_at(Vec3::ZERO, Vec3::Y);
 }
 
+/// The scripted drag of `--drag`: the same messages a hand on the mouse produces.
+fn mouse(mut shot: ResMut<Shot>, lab: Res<Lab>, window: Single<Entity, With<PrimaryWindow>>, mut all: MessageWriter<WindowEvent>, mut moved: MessageWriter<CursorMoved>) {
+    let Some([x0, y0, x1, y1]) = shot.drag else { return };
+    if lab.got.is_none() { return }
+    shot.held += 1;
+    let k = shot.held;
+    let f = ((k as f32 - 20.) / 30.).clamp(0., 1.);
+    let m = CursorMoved { window: *window, position: Vec2::new(x0 + f * (x1 - x0), y0 + f * (y1 - y0)), delta: None };
+    moved.write(m.clone());
+    all.write(WindowEvent::CursorMoved(m));
+    let press = |state| WindowEvent::MouseButtonInput(MouseButtonInput { button: MouseButton::Left, state, window: *window });
+    if k == 10 { all.write(press(ButtonState::Pressed)); }
+    if k == 60 { all.write(press(ButtonState::Released)); shot.drag = None; }
+}
+
 fn shoot(mut shot: ResMut<Shot>, lab: Res<Lab>, mut commands: Commands, mut exit: MessageWriter<AppExit>) {
     let Some(p) = shot.path.clone() else { return };
-    if lab.got.as_ref().is_some_and(|s| s.full.is_some()) { shot.frames += 1; }
+    if shot.drag.is_none() && lab.got.as_ref().is_some_and(|s| s.full.is_some() && s.inputs == lab.now) { shot.frames += 1; }
     if shot.frames == 90 { commands.spawn(Screenshot::primary_window()).observe(save_to_disk(p)); }
     if shot.frames == 150 { exit.write(AppExit::Success); }
 }
 
+/// Secondary text: quieter than the labels but still easy to read.
+const DIM: egui::Color32 = egui::Color32::from_gray(165);
 fn bar(ui: &mut egui::Ui, name: &str, share: f64, hue: egui::Color32) {
     ui.horizontal(|ui| {
-        ui.add_sized([178., 16.], egui::Label::new(name).halign(egui::Align::LEFT));
-        let (r, _) = ui.allocate_exact_size(egui::vec2(92., 12.), egui::Sense::hover());
+        ui.allocate_ui_with_layout(egui::vec2(184., 16.), egui::Layout::left_to_right(egui::Align::Center), |ui| { ui.set_min_width(184.); ui.label(name) });
+        let (r, _) = ui.allocate_exact_size(egui::vec2(86., 12.), egui::Sense::hover());
         ui.painter().rect_filled(r, 2., egui::Color32::from_gray(44));
         let w = r.width() * (share.abs() as f32).min(1.);
         ui.painter().rect_filled(egui::Rect::from_min_size(r.min, egui::vec2(w, r.height())), 2., hue);
@@ -273,7 +292,7 @@ fn panels(mut contexts: EguiContexts, mut lab: ResMut<Lab>) -> Result {
         if i.drawn.is_some() {
             ui.add(egui::Slider::new(&mut i.length, 0.4..=1.5).text("length"));
             ui.add(egui::Slider::new(&mut i.start, 5.0..=45.).text("start angle"));
-            ui.weak("Drag the dots on the wall below.");
+            ui.colored_label(DIM, "Drag the dots on the wall below.");
         } else if i.bell {
             ui.checkbox(&mut i.chart, "Rao's best angles");
             if i.chart {
@@ -301,7 +320,7 @@ fn panels(mut contexts: EguiContexts, mut lab: ResMut<Lab>) -> Result {
             ui.horizontal(|ui| { ui.label(lab.shown.label(lo)); ui.add_space(190.); ui.label(lab.shown.label(hi)); });
         }
         ui.add_space(6.);
-        ui.weak("Drag to turn, scroll to zoom.");
+        ui.colored_label(DIM, "Drag to turn, scroll to zoom.");
     }).response.rect.width();
     let right = egui::Panel::right("results").resizable(false).exact_size(360.).show(&mut root, |ui| {
         ui.add_space(6.);
@@ -310,17 +329,18 @@ fn panels(mut contexts: EguiContexts, mut lab: ResMut<Lab>) -> Result {
         let Some(s) = &lab.got else { ui.label("Solving the first engine..."); ui.spinner(); return };
         let (o, c) = (&s.out, &s.card);
         ui.horizontal(|ui| {
-            if lab.job.is_some() { ui.spinner(); ui.label("solving..."); } else if lab.band.is_some() { ui.spinner(); ui.label("working out the error band..."); } else { ui.weak(format!("solved in {:.1} s", s.seconds)); }
+            if lab.job.is_some() { ui.spinner(); ui.label("solving..."); } else if lab.band.is_some() { ui.spinner(); ui.label("working out the error band..."); } else { ui.colored_label(DIM, format!("solved in {:.1} s", s.seconds)); }
         });
         egui::Grid::new("numbers").num_columns(3).spacing([10., 3.]).show(ui, |ui| {
             let p = lab.pinned.as_ref();
             let mut row = |n: &str, v: f64, w: Option<f64>, band: Option<(f64, f64)>, d: usize, u: &str| {
                 ui.label(n); ui.strong(format!("{v:.d$} {u}"));
                 if let Some(w) = w { let x = v - w; ui.colored_label(if x >= 0. { egui::Color32::from_rgb(120, 200, 140) } else { egui::Color32::from_rgb(235, 130, 110) }, format!("{x:+.d$}")); }
-                else if let Some((a, b)) = band { ui.weak(format!("{a:.d$} to {b:.d$}")); }
+                else if let Some((a, b)) = band { ui.colored_label(DIM, format!("{a:.d$} to {b:.d$}")); }
                 ui.end_row();
             };
             for (n, q, k, d, u) in [("Specific impulse, vacuum", 0, 1., 1, "s"), ("Thrust, vacuum", 2, 1e-3, 2, "kN"), ("Thrust, sea level", 3, 1e-3, 2, "kN"), ("Propellant flow", 4, 1., 3, "kg/s"), ("Efficiency", 6, 100., 1, "%")] {
+                if q == 3 && separated(o) { continue }
                 row(n, k * c.values[q], p.map(|p| k * p.values[q]), c.bands.map(|b| (k * b[q].0, k * b[q].1)), d, u);
             }
             row("Chamber temperature", c.t, p.map(|p| p.t), None, 0, "K");
@@ -332,12 +352,12 @@ fn panels(mut contexts: EguiContexts, mut lab: ResMut<Lab>) -> Result {
             if lab.pinned.is_some() && ui.button("Clear").clicked() { lab.pinned = None; }
             if let Some(a) = &s.full { if ui.button("Save run").clicked() { lab.saved = a.save(&PathBuf::from("runs")).ok(); } }
         });
-        if let Some(f) = &lab.saved { ui.weak(format!("saved {}", f.display())); }
+        if let Some(f) = &lab.saved { ui.colored_label(DIM, format!("saved {}", f.display())); }
         for n in &s.notes { ui.colored_label(egui::Color32::from_rgb(240, 200, 110), n); }
         if let Some(a) = &s.full {
             let mut v: Vec<_> = a.bands["isp_vac"].sources.iter().map(|s| (s.name.as_str(), (s.low_end.abs()).max(s.high_end.abs()))).collect();
             v.sort_by(|a, b| b.1.total_cmp(&a.1));
-            ui.weak(format!("Least certain: {} (up to {:.1} s), then {} ({:.1} s).", v[0].0, v[0].1, v[1].0, v[1].1));
+            ui.colored_label(DIM, format!("Least certain: {} (up to {:.1} s), then {} ({:.1} s).", v[0].0, v[0].1, v[1].0, v[1].1));
         }
         ui.separator();
         ui.strong("Where the energy goes");

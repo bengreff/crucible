@@ -1,0 +1,11 @@
+quantity,n,value,err_plus,err_minus,unit,label,source
+charged prongs,0,4.1,0.2,0.6,percent,"measured (CERN bubble chamber, Ghesquiere 1974)",https://arxiv.org/abs/hep-ex/0501020 Table 6
+charged prongs,2,43.2,0.9,0.7,percent,"measured (CERN bubble chamber, Ghesquiere 1974)",https://arxiv.org/abs/hep-ex/0501020 Table 6
+charged prongs,4,48.6,0.9,0.7,percent,"measured (CERN bubble chamber, Ghesquiere 1974)",https://arxiv.org/abs/hep-ex/0501020 Table 6
+charged prongs,6,4.1,0.2,0.2,percent,"measured (CERN bubble chamber, Ghesquiere 1974)",https://arxiv.org/abs/hep-ex/0501020 Table 6
+total pions,2,0.38,0.03,0.03,percent of all annihilations,measured/evaluated (Crystal Barrel + bubble chamber),https://arxiv.org/abs/hep-ex/0501020 Table 8
+total pions,3,7.4,0.3,0.3,percent of all annihilations,measured/evaluated (Crystal Barrel + bubble chamber),https://arxiv.org/abs/hep-ex/0501020 Table 8
+total pions,4,18.1,1.8,1.8,percent of all annihilations,measured/evaluated (Crystal Barrel + bubble chamber),https://arxiv.org/abs/hep-ex/0501020 Table 8
+total pions,5,35.2,3.7,3.7,percent of all annihilations,measured/evaluated (Crystal Barrel + bubble chamber),https://arxiv.org/abs/hep-ex/0501020 Table 8
+total pions,6,23.3,2.8,2.8,percent of all annihilations,measured/evaluated (Crystal Barrel + bubble chamber),https://arxiv.org/abs/hep-ex/0501020 Table 8
+total pions,7,3.3,0.3,0.3,percent of all annihilations,measured/evaluated (Crystal Barrel + bubble chamber),https://arxiv.org/abs/hep-ex/0501020 Table 8

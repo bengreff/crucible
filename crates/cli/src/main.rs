@@ -12,7 +12,7 @@ fn one(path: &str, nr: usize, out: &Path) -> Result<(), String> {
     let (a, _) = assess(&spec, nr).map_err(|e| format!("{path}: {e}"))?;
     println!("\n{}   ({:.1} s, {nr} cells across)", spec.name, t.elapsed().as_secs_f64());
     for (name, unit) in QUANTITIES {
-        let b = &a.bands[name];
+        let Some(b) = a.bands.get(name) else { continue };
         let (k, unit) = if unit == "N" { (1e-3, "kN") } else if unit.is_empty() { (100., "%") } else { (1., unit) };
         println!("  {name:16} {:10.2} {unit:5} between {:.2} and {:.2}", k * b.central, k * b.lo(), k * b.hi());
     }

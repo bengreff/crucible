@@ -25,7 +25,7 @@ because the errors within a class are shared; so the summed band stays the one t
 **Misses in other quantities**
 - **c\*:** 0 of 2. F-1 +5.8%, Aerojet +9.4%. Both real chambers burn less completely than the class range allows (guessed: fuel-rich wall cooling).
 - **J-2 at sea level:** predicted 321 s, published 200 s. The flow separates in that nozzle, and the simple cut-off rule is not a model of separated flow. Sea-level numbers for separated nozzles should be refused.
-- **Vacuum thrust, 9 of 12.** Misses: lm_descent_engine +12.9%, r4d_apollo_rcs -3.3%, viking_4b -16.8%. The first two take their throat from an outer exit diameter.
+- **Vacuum thrust, 9 of 12.** Misses: lm_descent_engine +12.9%, r4d_apollo_rcs -3.3%, viking_4b -16.8%. LM descent and Viking take their throat from an outer diameter; R-4D's band is narrow because its throat is printed.
 
 **Scorer change after the first scoring:** b1 stores thrust in kN and the scorer read N. Fixed; b3's numbers did not move.
 

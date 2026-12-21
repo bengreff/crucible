@@ -1,0 +1,28 @@
+channel,branching_fraction,label,source
+pi0 pi0,6.93+-0.43e-4,"measured, liquid H2",https://arxiv.org/abs/hep-ex/9708025 Table 2
+pi+ pi-,3.33+-0.17e-3,"measured, liquid H2",https://arxiv.org/abs/hep-ex/9708025 Table 2
+pi+ pi- (CB),3.07+-0.13e-3,"measured, liquid H2",https://arxiv.org/abs/hep-ex/9708025 Table 2
+pi0 eta,2.12+-0.12e-4,"measured, liquid H2",https://arxiv.org/abs/hep-ex/9708025 Table 2
+pi0 eta',1.23+-0.13e-4,"measured, liquid H2",https://arxiv.org/abs/hep-ex/9708025 Table 2
+pi0 rho0,1.72+-0.27e-2,"measured, liquid H2",https://arxiv.org/abs/hep-ex/9708025 Table 2
+pi+- rho-+,3.44+-0.54e-2,"measured, liquid H2",https://arxiv.org/abs/hep-ex/9708025 Table 2
+eta eta,1.64+-0.10e-4,"measured, liquid H2",https://arxiv.org/abs/hep-ex/9708025 Table 2
+eta eta',2.16+-0.25e-4,"measured, liquid H2",https://arxiv.org/abs/hep-ex/9708025 Table 2
+omega pi0,5.73+-0.47e-3,"measured, liquid H2",https://arxiv.org/abs/hep-ex/9708025 Table 2
+omega eta,1.51+-0.12e-2,"measured, liquid H2",https://arxiv.org/abs/hep-ex/9708025 Table 2
+omega eta',0.78+-0.08e-2,"measured, liquid H2",https://arxiv.org/abs/hep-ex/9708025 Table 2
+omega omega,3.32+-0.34e-2,"measured, liquid H2",https://arxiv.org/abs/hep-ex/9708025 Table 2
+eta rho0,4.81+-0.85e-3,"measured, liquid H2",https://arxiv.org/abs/hep-ex/9708025 Table 2
+rho0 rho0,1.2+-1.2e-3,"measured, liquid H2",https://arxiv.org/abs/hep-ex/9708025 Table 2
+rho0 omega,2.26+-0.23e-2,"measured, liquid H2",https://arxiv.org/abs/hep-ex/9708025 Table 2
+K+ K-,0.99+-0.05e-3,"measured, liquid H2",https://arxiv.org/abs/hep-ex/9708025 Table 2
+Ks Kl,9.0+-0.6e-4,"measured, liquid H2",https://arxiv.org/abs/hep-ex/9708025 Table 2
+pi0 pi0 pi0,6.2+-1.0e-3,"measured, liquid H2",https://arxiv.org/abs/hep-ex/9708025 Table 9
+pi+ pi- pi0,6.9+-0.4e-2,"measured, liquid H2",https://arxiv.org/abs/hep-ex/9708025 Table 9
+pi0 eta eta,2.0+-0.4e-3,"measured, liquid H2",https://arxiv.org/abs/hep-ex/9708025 Table 9
+pi0 pi0 omega,2.00+-0.21e-2,"measured, liquid H2",https://arxiv.org/abs/hep-ex/9708025 Table 9
+pi+ pi- omega,6.6+-0.6e-2,"measured, liquid H2",https://arxiv.org/abs/hep-ex/9708025 Table 9
+omega eta pi0,6.8+-0.5e-3,"measured, liquid H2",https://arxiv.org/abs/hep-ex/9708025 Table 9
+pi0 pi0 eta,6.7+-1.2e-3,"measured, liquid H2",https://arxiv.org/abs/hep-ex/9708025 Table 9
+pi+ pi- eta,1.63+-0.12e-2,"measured, liquid H2",https://arxiv.org/abs/hep-ex/9708025 Table 9
+pi+ pi- eta',7.5+-2.0e-3,"measured, liquid H2",https://arxiv.org/abs/hep-ex/9708025 Table 9

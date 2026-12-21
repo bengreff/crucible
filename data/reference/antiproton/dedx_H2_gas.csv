@@ -1,0 +1,12 @@
+particle,p_MeVc,T_MeV,beta_gamma,dEdx_from_PDG_muon_table_same_betagamma_MeVcm2_g (derived; blank = below table validity),"dEdx_Bethe_I19.2eV_no_density_no_Barkas (theory, computed)"
+pi+-,50,8.69,0.3582,,23.334
+pi+-,100,32.13,0.7165,8.871,8.866
+pi+-,200,104.31,1.433,4.95,4.948
+pi+-,330,218.73,2.3644,4.221,4.219
+pi+-,390,274.65,2.7943,4.141,4.138
+pi+-,500,379.54,3.5824,4.103,4.103
+pi+-,1000,870.12,7.1648,4.294,4.29
+pbar,137.4,10.01,0.1464,,101.848
+pbar,194.8,20.01,0.2076,,56.741
+pbar,311,50.2,0.3315,,26.389
+pbar,444.6,100.01,0.4738,15.294,15.293
