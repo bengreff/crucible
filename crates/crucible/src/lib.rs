@@ -4,6 +4,7 @@ pub mod boundary;
 pub mod contour;
 pub mod equilibrium;
 pub mod euler;
+pub mod kinetics;
 pub mod rocket1d;
 pub mod table;
 pub mod thermo;
