@@ -10,7 +10,9 @@ fn main() {
     let taps = [(0.107, 7.001), (0.222, 4.691), (0.3396, 2.939), (0.395, 2.255), (0.455, 1.631), (0.506, 1.235), (0.554, 1.054), (0.6018, 1.0012), (0.642, 1.028), (0.691, 1.176), (0.741, 1.372), (0.802, 1.642), (0.852, 1.866), (0.900, 2.112), (0.949, 2.379), (0.985, 2.574)];
     let worst = taps.iter().map(|(z, a)| { let r = contour.radius(z * 5.925 * 0.0254 - z_t); (r / (rt * (*a as f64).sqrt()) - 1.).abs() }).fold(0., f64::max);
     println!("# inlet at {:.2} mm (report 0), worst radius error against the pressure taps {:.2}%", (contour.z.iter().zip(&contour.r).find(|(_, r)| **r < rt * 7.75f64.sqrt() * 0.9999).unwrap().0 + z_t) * 1e3, 100. * worst);
-    let tw: [(f64, f64); 20] = [(0.133, 727.6), (0.204, 728.2), (0.276, 739.8), (0.336, 784.8), (0.385, 793.2), (0.429, 828.7), (0.469, 875.4), (0.512, 897.6), (0.573, 903.2), (0.603, 876.5), (0.634, 872.6), (0.664, 856.5), (0.693, 825.9), (0.717, 825.9), (0.750, 803.2), (0.782, 800.4), (0.825, 773.2), (0.864, 782.9), (0.905, 737.0), (0.938, 704.8)];
+    // Table B-3 gives the wall temperature in degrees Rankine (h = q / (T_t - T_w) confirms it). The first run, committed as
+    // prediction_2026-12-21.csv, used the October extraction, which had read the column as degrees Fahrenheit.
+    let tw: [(f64, f64); 20] = [(0.133, 472.2), (0.204, 472.8), (0.276, 484.4), (0.336, 529.4), (0.385, 537.8), (0.429, 573.3), (0.469, 620.0), (0.512, 642.2), (0.573, 647.8), (0.603, 621.1), (0.634, 617.2), (0.664, 601.1), (0.693, 570.6), (0.717, 570.6), (0.75, 547.8), (0.782, 545.0), (0.825, 517.8), (0.864, 527.5), (0.905, 481.7), (0.938, 449.4)];
     // Air by moles 0.79 N2, 0.21 O2, at 1115.0 K.
     let y_o2 = 0.21 * 31.999 / (0.21 * 31.999 + 0.79 * 28.013);
     let s = |n: &str, y: f64| Stream { name: n.into(), mass_fraction: y, extra_enthalpy: 0. };
@@ -23,7 +25,7 @@ fn main() {
     // run upstream of the cooled section, long enough to reach it.
     let mut longer = e.clone();
     longer.contour = Chamber { cylinder: 0.85 / rt, ..c }.contour();
-    longer.wall_t.splice(0..0, [(-0.4572 - z_t - 0.03, 1100.), (-0.4572 - z_t, 727.6)]);
+    longer.wall_t.splice(0..0, [(-0.4572 - z_t - 0.03, 1100.), (-0.4572 - z_t, 472.2)]);
     let mut jobs: Vec<(&str, &Engine, Settings)> = variants.iter().map(|(n, s)| (*n, &e, *s)).collect();
     jobs.push(("thicker inlet layer", &longer, base));
     let out: Vec<_> = jobs.par_iter().map(|(n, e, s)| (n, run(e, s))).collect();

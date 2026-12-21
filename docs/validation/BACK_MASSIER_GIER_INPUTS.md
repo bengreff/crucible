@@ -129,6 +129,9 @@ p_t = 125.8 psia (867,360 Pa, 0.8674 MPa) -- Table B-1, p. 29 (restated as "126 
 Table B-3 heading for test 298, p. 54).
 T_t0 = 2007 R = 1115.0 K = 841.9 degrees C -- Table B-1, p. 29, and Table B-3 heading, p. 54.
 
+> **Correction, 21 December 2026:** the T_w column in Table B-3 is in degrees Rankine, not Fahrenheit (its heading is "OR", and h = q / (T_t - T_w)
+> only holds in Rankine). The kelvin values below are therefore wrong; use T_w[K] = printed / 1.8.
+
 ## 4. Measured wall temperature along the wall (test 298)
 
 Table B-3 (concluded), p. 54, tabulates, for each axial station z/L, the wall temperature
