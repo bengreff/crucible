@@ -1,0 +1,122 @@
+//! An engine as a person writes it down: the one input format of the command line, the app and every saved run.
+use crate::{contour::*, design::*, engine::Engine, equilibrium::Mixture, thermo::*, RU};
+use serde::{Deserialize, Serialize};
+use std::collections::BTreeMap;
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Spec {
+    pub name: String,
+    pub feed: Feed,
+    /// Stagnation pressure where the nozzle starts to narrow.
+    pub pressure_mpa: f64,
+    pub shape: Shape,
+    pub wall: WallSpec,
+    /// Share of the ideal combustion performance the injector delivers: central, low and high. Left out, the feed's class is used.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub burning: Option<[f64; 3]>,
+    /// Plus-or-minus ranges on inputs, in the input's own unit: pressure_mpa, mixture_ratio, temperature_k, throat_radius_mm, wall_k.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub uncertain: BTreeMap<String, f64>,
+}
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case", deny_unknown_fields)]
+pub enum Feed {
+    /// Liquid propellants by NASA name; the fuel may be a blend with mass shares.
+    Burned { oxidizer: String, fuel: BTreeMap<String, f64>, mixture_ratio: f64 },
+    /// A gas heated from outside (a reactor) to this temperature.
+    Heated { gas: String, temperature_k: f64 },
+}
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Shape {
+    pub throat_radius_mm: f64,
+    /// Chamber area and exit area over throat area.
+    pub contraction: f64,
+    pub expansion: f64,
+    /// Straight part of the chamber, and the two throat radii of curvature, in throat radii.
+    #[serde(default = "four")]
+    pub cylinder: f64,
+    #[serde(default = "thirty")]
+    pub converge_deg: f64,
+    #[serde(default = "up")]
+    pub upstream_radius: f64,
+    #[serde(default = "down")]
+    pub downstream_radius: f64,
+    pub nozzle: NozzleSpec,
+}
+fn four() -> f64 { 4. }
+fn thirty() -> f64 { 30. }
+fn up() -> f64 { 1.5 }
+fn down() -> f64 { 0.382 }
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case", deny_unknown_fields)]
+pub enum NozzleSpec {
+    /// Rao's thrust-optimized bell at 0.6, 0.8 or 0.9 of a 15 degree cone's length.
+    RaoBell { length: f64 },
+    Bell { start_deg: f64, end_deg: f64, length: f64 },
+    Cone { half_deg: f64 },
+}
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct WallSpec {
+    pub temperature_k: f64,
+    /// The propellant cools the wall and carries the heat back into the chamber.
+    pub regenerative: bool,
+}
+
+/// Measured combustion efficiency of research injectors by class: 50th, 10th and 90th percentiles, every source weighing the same
+/// (data/calibration/injector_cstar_efficiency.csv, tools/injector_classes.py).
+pub const GAS_LIQUID: [f64; 3] = [0.980, 0.978, 0.990];
+pub const LIQUID_HYDROCARBON: [f64; 3] = [0.967, 0.939, 0.992];
+pub const LIQUID_STORABLE: [f64; 3] = [0.941, 0.877, 0.973];
+
+impl Spec {
+    pub fn burning_range(&self) -> [f64; 3] {
+        self.burning.unwrap_or(match &self.feed {
+            Feed::Heated { .. } => [1.; 3],
+            Feed::Burned { fuel, .. } if fuel.keys().all(|k| k == "H2(L)") => GAS_LIQUID,
+            Feed::Burned { oxidizer, .. } if oxidizer == "O2(L)" => LIQUID_HYDROCARBON,
+            Feed::Burned { .. } => LIQUID_STORABLE,
+        })
+    }
+    pub fn chamber(&self) -> Chamber {
+        let s = &self.shape;
+        let nozzle = match s.nozzle {
+            NozzleSpec::RaoBell { length } => rao_bell(s.expansion, length),
+            NozzleSpec::Bell { start_deg, end_deg, length } => Nozzle::Bell { start_deg, end_deg, length },
+            NozzleSpec::Cone { half_deg } => Nozzle::Cone { half_deg },
+        };
+        Chamber { rt: s.throat_radius_mm * 1e-3, contraction: s.contraction, expansion: s.expansion, cylinder: s.cylinder, converge_deg: s.converge_deg, r_corner: 1., r_up: s.upstream_radius, r_down: s.downstream_radius, nozzle }
+    }
+    pub fn supply(&self) -> Supply {
+        match &self.feed {
+            Feed::Burned { oxidizer, fuel, mixture_ratio } => propellants(oxidizer, &fuel.iter().map(|(k, v)| (k.as_str(), *v / fuel.values().sum::<f64>())).collect::<Vec<_>>(), *mixture_ratio),
+            Feed::Heated { gas, temperature_k: t } => {
+                let p = self.pressure_mpa * 1e6;
+                let mut s = supply(&[Stream { name: gas.clone(), mass_fraction: 1., extra_enthalpy: 0. }]);
+                let g = Mixture::new(&s);
+                s.h0 = g.at_pt(p, *t, &g.at(*t, p / (RU * t * 500.), None)).h;
+                s
+            }
+        }
+    }
+    pub fn engine(&self) -> Engine {
+        // A heated gas's temperature is given at the chamber, after any cooling heat has already been picked up.
+        let returned = self.wall.regenerative && matches!(self.feed, Feed::Burned { .. });
+        Engine::chamber(self.supply(), self.pressure_mpa * 1e6, &self.chamber(), Some(self.wall.temperature_k), returned)
+    }
+    /// The same engine with one named input shifted.
+    pub fn shifted(&self, input: &str, by: f64) -> Result<Spec, String> {
+        let mut s = self.clone();
+        match (input, &mut s.feed) {
+            ("pressure_mpa", _) => s.pressure_mpa += by,
+            ("throat_radius_mm", _) => s.shape.throat_radius_mm += by,
+            ("wall_k", _) => s.wall.temperature_k += by,
+            ("mixture_ratio", Feed::Burned { mixture_ratio, .. }) => *mixture_ratio += by,
+            ("temperature_k", Feed::Heated { temperature_k, .. }) => *temperature_k += by,
+            _ => return Err(format!("no input called {input} in this engine")),
+        }
+        Ok(s)
+    }
+}

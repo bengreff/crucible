@@ -1,0 +1,8 @@
+{
+  "name": "Example hydrogen-oxygen upper stage",
+  "feed": { "burned": { "oxidizer": "O2(L)", "fuel": { "H2(L)": 1.0 }, "mixture_ratio": 5.5 } },
+  "pressure_mpa": 7.0,
+  "shape": { "throat_radius_mm": 60, "contraction": 3.5, "expansion": 40, "nozzle": { "rao_bell": { "length": 0.8 } } },
+  "wall": { "temperature_k": 700, "regenerative": true },
+  "uncertain": { "pressure_mpa": 0.1, "mixture_ratio": 0.1 }
+}

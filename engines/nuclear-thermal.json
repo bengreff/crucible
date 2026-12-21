@@ -1,0 +1,8 @@
+{
+  "name": "Example nuclear thermal rocket",
+  "feed": { "heated": { "gas": "H2", "temperature_k": 2700 } },
+  "pressure_mpa": 7.0,
+  "shape": { "throat_radius_mm": 60, "contraction": 6, "expansion": 100, "nozzle": { "rao_bell": { "length": 0.8 } } },
+  "wall": { "temperature_k": 700, "regenerative": true },
+  "uncertain": { "temperature_k": 50 }
+}

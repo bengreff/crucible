@@ -1,0 +1,109 @@
+//! From a specification to a result someone may rely on: central values, a named band, and what the models do not cover.
+use crate::{boundary::Options, engine::*, ledger::*, spec::Spec, G0};
+use rayon::prelude::*;
+use serde::{Deserialize, Serialize};
+use std::{collections::BTreeMap, hash::{DefaultHasher, Hash, Hasher}, path::{Path, PathBuf}};
+
+pub const QUANTITIES: [(&str, &str); 7] = [("isp_vac", "s"), ("isp_sea_level", "s"), ("thrust_vac", "N"), ("thrust_sea_level", "N"), ("mdot", "kg/s"), ("cstar", "m/s"), ("efficiency", "")];
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct Assessment {
+    pub version: String,
+    pub cells_across: usize,
+    pub spec: Spec,
+    pub bands: BTreeMap<String, Band>,
+    pub ledger: Ledger,
+    pub ideal_isp: f64,
+    pub chamber_temperature: f64,
+    pub wall_heat_w: f64,
+    pub peak_heat_flux: f64,
+    /// Everything the reader must know before using the numbers.
+    pub warnings: Vec<String>,
+}
+
+/// The quantities of `QUANTITIES`, in that order, for a share `burn` of the ideal combustion performance.
+pub fn numbers(o: &Outcome, burn: f64) -> [f64; 7] {
+    // Incomplete burning lowers the exhaust speed at a given thrust, so more propellant is needed for the same chamber pressure.
+    let mdot = o.mdot / burn;
+    [o.thrust_vac / mdot / G0, o.thrust_at(101_325.) / mdot / G0, o.thrust_vac, o.thrust_at(101_325.), mdot, o.cstar * burn, o.ledger.eta() * burn * burn]
+}
+
+/// The ledger with the injector's loss booked on its own line.
+pub fn ledger(o: &Outcome, burn: f64) -> Ledger {
+    let mut l = o.ledger;
+    l.book(o.thrust_vac, o.mdot / burn, |l| &mut l.unmixed);
+    l
+}
+impl Assessment {
+    /// Write the whole run, inputs included, to `folder`; the same inputs always give the same file name.
+    pub fn save(&self, folder: &Path) -> std::io::Result<PathBuf> {
+        let mut h = DefaultHasher::new();
+        (serde_json::to_string(&self.spec)?, self.cells_across, &self.version).hash(&mut h);
+        let safe: String = self.spec.name.chars().map(|c| if c.is_ascii_alphanumeric() { c.to_ascii_lowercase() } else { '-' }).collect();
+        std::fs::create_dir_all(folder)?;
+        let file = folder.join(format!("{safe}-{:08x}.json", h.finish() as u32));
+        std::fs::write(&file, serde_json::to_string_pretty(self)? + "\n")?;
+        Ok(file)
+    }
+}
+
+/// Solve the engine at two grids and at both ends of every model and input range; the runs share the machine's cores.
+/// The central outcome comes back too, for drawing.
+pub fn assess(spec: &Spec, nr: usize) -> Result<(Assessment, Outcome), String> {
+    let set = Settings { nr, ..Default::default() };
+    let e = spec.engine();
+    let burn = spec.burning_range();
+    let layer = |k| Settings { layer: Options { eddy_scale: k, ..Default::default() }, ..set };
+    let rate = |k| Settings { rate_scale: k, ..set };
+    let mut names = vec![("friction and heat at the wall".to_string(), "model"), ("chemical reaction rates".to_string(), "model")];
+    let mut jobs = vec![(e.clone(), set), (e.clone(), Settings { nr: nr / 2, ..set }), (e.clone(), layer(0.8)), (e.clone(), layer(1.2)), (e.clone(), rate(1. / 3.)), (e.clone(), rate(3.))];
+    for (k, d) in &spec.uncertain {
+        names.push((k.replace('_', " "), "input"));
+        jobs.push((spec.shifted(k, -d)?.engine(), set));
+        jobs.push((spec.shifted(k, *d)?.engine(), set));
+    }
+    let outs: Vec<Outcome> = jobs.par_iter().map(|(e, s)| std::panic::catch_unwind(|| run(e, s)).map_err(|_| "outside what the gas model covers".to_string())).collect::<Result<_, _>>()?;
+    if outs.iter().any(|o| !o.converged || !o.isp_vac.is_finite()) {
+        return Err("the flow did not settle for this shape".into());
+    }
+    let n: Vec<[f64; 7]> = outs.iter().map(|o| numbers(o, burn[0])).collect();
+    let bands = QUANTITIES.iter().enumerate().map(|(q, (name, _))| {
+        // The error shrinks in proportion to the cell size, so half the last change is a fair range about the extrapolated value.
+        let step = n[0][q] - n[1][q];
+        let mut b = Band { central: n[0][q] + step, sources: vec![Source { name: "grid".into(), class: "grid".into(), low_end: -0.5 * step.abs(), high_end: 0.5 * step.abs() }] };
+        let mix: Vec<f64> = burn[1..].iter().map(|k| numbers(&outs[0], *k)[q] - n[0][q]).collect();
+        b.sources.push(Source { name: "mixing and burning".into(), class: "model".into(), low_end: mix[0], high_end: mix[1] });
+        for (k, (name, class)) in names.iter().enumerate() {
+            b.sources.push(Source { name: name.clone(), class: (*class).into(), low_end: n[2 + 2 * k][q] - n[0][q], high_end: n[3 + 2 * k][q] - n[0][q] });
+        }
+        (name.to_string(), b)
+    }).collect();
+    let o = outs.into_iter().next().unwrap();
+    let a = Assessment {
+        version: format!("crucible {}", env!("CARGO_PKG_VERSION")), cells_across: nr, spec: spec.clone(), bands, ledger: ledger(&o, burn[0]), ideal_isp: o.ideal_isp, chamber_temperature: o.chamber.t,
+        wall_heat_w: o.heat, peak_heat_flux: o.layer.iter().map(|l| l.q).fold(0., f64::max), warnings: warnings(spec, &o),
+    };
+    Ok((a, o))
+}
+
+/// Where the reduced models stop being trustworthy.
+pub fn warnings(spec: &Spec, o: &Outcome) -> Vec<String> {
+    let mut w = vec![];
+    let mut say = |s: String| w.push(s);
+    if o.wall_p.last().is_some_and(|p| p.1 < 0.35 * 101_325.) {
+        say("At sea level the flow would separate inside this nozzle; the sea-level numbers are only a guide.".into());
+    }
+    let throat = (0..o.field.nz).min_by(|a, b| o.field.rw[*a].total_cmp(&o.field.rw[*b])).unwrap_or(0);
+    if let Some(l) = o.layer.get(throat) {
+        if l.re_theta < 400. {
+            say(format!("The wall layer at the throat is barely turbulent (momentum Reynolds number {:.0}); the friction model assumes full turbulence.", l.re_theta));
+        }
+    }
+    if o.chamber.t > 5000. {
+        say("Above 5,000 K ionization matters, and this gas model has none.".into());
+    }
+    if spec.pressure_mpa > 30. {
+        say("Above 30 MPa the gas is no longer close to ideal, and the model assumes it is.".into());
+    }
+    w
+}

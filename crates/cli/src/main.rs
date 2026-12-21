@@ -1,1 +1,50 @@
-fn main() {}
+//! crucible run ENGINE.json [more.json ...] [--fine] [--out FOLDER]
+//! Solves each engine, prints its result with the error band and where the energy goes, and saves the whole run.
+use crucible::{assess::*, spec::Spec};
+use std::{fs, path::{Path, PathBuf}, process::ExitCode};
+
+const HELP: &str = "crucible run ENGINE.json [more.json ...] [--fine] [--out FOLDER]\n  --fine   24 cells across instead of 16: about four times slower\n  --out    where runs are saved (default: runs)\nExamples are in the engines folder.";
+
+fn one(path: &str, nr: usize, out: &Path) -> Result<(), String> {
+    let text = fs::read_to_string(path).map_err(|e| format!("{path}: {e}"))?;
+    let spec: Spec = serde_json::from_str(&text).map_err(|e| format!("{path}: {e}"))?;
+    let t = std::time::Instant::now();
+    let (a, _) = assess(&spec, nr).map_err(|e| format!("{path}: {e}"))?;
+    println!("\n{}   ({:.1} s, {nr} cells across)", spec.name, t.elapsed().as_secs_f64());
+    for (name, unit) in QUANTITIES {
+        let b = &a.bands[name];
+        let (k, unit) = if unit == "N" { (1e-3, "kN") } else if unit.is_empty() { (100., "%") } else { (1., unit) };
+        println!("  {name:16} {:10.2} {unit:5} between {:.2} and {:.2}", k * b.central, k * b.lo(), k * b.hi());
+    }
+    println!("  ideal Isp {:.1} s, chamber {:.0} K, wall heat {:.2} MW, peak {:.1} MW/m2", a.ideal_isp, a.chamber_temperature, a.wall_heat_w / 1e6, a.peak_heat_flux / 1e6);
+    println!("  what makes the Isp uncertain (s):");
+    let mut s = a.bands["isp_vac"].sources.clone();
+    s.sort_by(|x, y| (y.high_end - y.low_end).abs().total_cmp(&(x.high_end - x.low_end).abs()));
+    for s in &s { println!("    {:32} {:+6.2} {:+6.2}", s.name, s.low_end, s.high_end); }
+    println!("  where the energy goes (% of what the supplies carry):");
+    for (n, w) in a.ledger.lines() { println!("    {n:36} {:7.3}", 100. * w / a.ledger.available); }
+    for w in &a.warnings { println!("  NOTE: {w}"); }
+    let file = a.save(out).map_err(|e| e.to_string())?;
+    println!("  saved {}", file.display());
+    Ok(())
+}
+
+fn main() -> ExitCode {
+    let args: Vec<String> = std::env::args().skip(1).collect();
+    if args.first().map(String::as_str) != Some("run") || args.len() < 2 {
+        println!("{HELP}");
+        return ExitCode::from(2);
+    }
+    let out = args.iter().position(|a| a == "--out").and_then(|i| args.get(i + 1)).cloned();
+    let nr = if args.iter().any(|a| a == "--fine") { 24 } else { 16 };
+    let files = args[1..].iter().filter(|a| !a.starts_with("--") && Some(*a) != out.as_ref());
+    let folder = PathBuf::from(out.clone().unwrap_or("runs".into()));
+    let mut code = ExitCode::SUCCESS;
+    for f in files {
+        if let Err(e) = one(f, nr, &folder) {
+            eprintln!("{e}");
+            code = ExitCode::FAILURE;
+        }
+    }
+    code
+}
