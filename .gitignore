@@ -9,6 +9,7 @@ node_modules/
 dist/
 build/
 runs/
+local-leftovers/
 
 # Local configuration and credentials are not archive source material.
 .claude/settings.local.json

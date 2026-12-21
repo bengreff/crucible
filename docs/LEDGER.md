@@ -1,5 +1,7 @@
 # The shared performance ledger
 
+> Paths below such as `core/ledger.*` and `docs/evidence/` are now under `checker/` (moved 21 December 2026).
+
 Started 29 November 2026. Ben's direction that night: one full engine simulation and its evaluation in well under an hour on one workstation, and for the regimes past chemical, "consistent assumptions and methods across regimes, if not similar computational algorithms". He chose the shared ledger as the first step of the generalization, before the magnetic nozzle or antimatter.
 
 This file defines what every regime reports, in the same words and by the same arithmetic. The definitions are fixed here before the code (`core/ledger.*`) and before the checks at the end are built or run.

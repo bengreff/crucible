@@ -13,6 +13,13 @@
 #include <string>
 #include <vector>
 
+// libc++ (the Mac) has no std::cyl_bessel_j; only orders 0 and 1 are used here. Linux is unchanged.
+#ifdef _LIBCPP_VERSION
+static double besselJ(double order,double x){return order==0.0 ? ::j0(x) : ::j1(x);}
+#else
+static double besselJ(double order,double x){return std::cyl_bessel_j(order,x);}
+#endif
+
 using namespace crucible;
 
 namespace {
@@ -284,7 +291,7 @@ Decay bessel(int nr) {
     MhdDefinition md;md.emf=gEmf;md.dualEnergy=gDual;md.gas=d;md.resistivity=Resistivity::Constant;md.magneticDiffusivity=0.01;
     Mhd m(md);
     const double alpha=3.8317059702075125,bb=0.01;
-    m.setInitialState(uniform(m,{1e4,0,0,1}),zeros(m),zeros(m),[&](double,double r){return kRoot*bb*r*std::cyl_bessel_j(1.0,alpha*r)/alpha;});
+    m.setInitialState(uniform(m,{1e4,0,0,1}),zeros(m),zeros(m),[&](double,double r){return kRoot*bb*r*besselJ(1.0,alpha*r)/alpha;});
     auto norm=[&]{double s=0;for(double x:m.flux()) s+=x*x;return std::sqrt(s);};
     const double n0=norm();m.refreshCells();const double w0=m.field().magneticEnergy;
     const double tEnd=1/(0.01*alpha*alpha);
@@ -428,10 +435,10 @@ void i() {
 std::array<double,2> isorotation2(int n) {
     const double b0=1,eps=0.05,k=3.8317059702075125,omega=0.1,p0=1;
     MhdDefinition md;md.emf=gEmf;md.dualEnergy=gDual;md.gas=cylinder(n,n,1.0);
-    md.applied.flux=[=](double z,double r){return kRoot*(b0*r*r/2+eps*r*std::cyl_bessel_j(1.0,k*r)*std::cosh(k*(z-0.5)));};
+    md.applied.flux=[=](double z,double r){return kRoot*(b0*r*r/2+eps*r*besselJ(1.0,k*r)*std::cosh(k*(z-0.5)));};
     md.applied.field=[=](double z,double r){
-        return std::array<double,2>{kRoot*(b0+eps*k*std::cyl_bessel_j(0.0,k*r)*std::cosh(k*(z-0.5))),
-                                    -kRoot*eps*k*std::cyl_bessel_j(1.0,k*r)*std::sinh(k*(z-0.5))};
+        return std::array<double,2>{kRoot*(b0+eps*k*besselJ(0.0,k*r)*std::cosh(k*(z-0.5))),
+                                    -kRoot*eps*k*besselJ(1.0,k*r)*std::sinh(k*(z-0.5))};
     };
     Mhd m(md);
     std::vector<Primitive> cells(m.mesh().cells.size());std::vector<double> ut(cells.size());

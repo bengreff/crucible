@@ -1,7 +1,10 @@
 # Archives
 
-Neither archive has authority over the active project.
+Nothing here has authority over the active project.
 
+- `superseded-2026-12-21/`: the scope, technical plan, research notes, agent rules, handoff history and parked MHD spike that governed the C++
+  engine until 21 December 2026. `RESEARCH.md` there still has useful sources for plasma models.
+- `cpp-engine-2026-12/local-leftovers/` (not in git): old compiled programs and profiling output from this Mac. The engine itself is in `checker/`.
 - `inquiry_project-2026-07/`: the docs from the separate `bengreff/inquiry_project` repo (last pushed 2026-07-06), folded in on 2026-10-04 so CRUCIBLE is one project. See its `ARCHIVE_NOTE.md`.
 - `pre-pivot-2026-09-17/`: described below.
 
@@ -17,7 +20,7 @@ Ignored build caches, generated runs, local settings, and virtual environments w
 
 The old environment was not revalidated during this documentation/archive operation. Virtual environments and cached binaries can contain absolute paths; recreate the environment before attempting execution from its new location. Historical build instructions, machine dependencies, and external GPU references may require adjustment. The prior Git revision remains available if an original-layout checkout is needed.
 
-Archive integrity verifies preservation, not physical correctness. Existing certificates and session reports retain their original qualifications and dates. See the rebuild notes, now [RESEARCH.md section 7](../RESEARCH.md#7-lessons-from-the-pre-pivot-attempt) (folded in from the former `REBUILD_NOTES.md` on 4 October 2026), before interpreting or reusing them.
+Archive integrity verifies preservation, not physical correctness. Existing certificates and session reports retain their original qualifications and dates. See the rebuild notes, now [RESEARCH.md section 7](superseded-2026-12-21/RESEARCH.md#7-lessons-from-the-pre-pivot-attempt) (folded in from the former `REBUILD_NOTES.md` on 4 October 2026), before interpreting or reusing them.
 
 To check the archived snapshot without running the old simulator, from the repository root:
 

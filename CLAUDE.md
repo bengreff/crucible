@@ -1,11 +1,13 @@
 # CRUCIBLE: current instructions
 
-Start every session with `docs/SESSION_HANDOFF.md` (current state, what's running, exact next steps).
+Start with `docs/SESSION_HANDOFF.md` (state, Ben's decisions, next steps). Ben's December 2026 review
+(`~/website/research/rocket-engine-review.pdf`) is the authority on purpose. Nothing under `archive/` governs new work.
 
-Read `AGENTS.md` and `VISION_SCOPE.md` for what the project is and its scope, following the 17 September 2026 pivot. Read `TECHNICAL_PLAN.md` before implementation. `RESEARCH.md` holds algorithm candidates, evidence and unresolved physical models (not validated capabilities) and, in section 7, lessons from the pre-pivot attempt.
-
-`docs/evidence/README.md` indexes verification evidence; `docs/validation/` holds real-engine cases; `docs/parked/` is parked work (the MHD spike). Everything under `archive/` is historical and does not govern new work.
-
-Direction since 5 October 2026: the lightweight engine (TECHNICAL_PLAN, *Lightweight engine*): offline chemistry tables, wall functions, adaptive resolution, a cold start in minutes. Roadmap dates are ceilings, not a pace.
-
-Standing rules: one project, one line. Commit directly to `main`, no PRs and no merge questions. When the Director runs two workers in parallel, the second uses a worktree and rebases onto `main` and fast-forwards it itself at every milestone; that is not a branch to ask about. Validation predictions are pre-registered blind: commit the prediction before digitising a case's measured curves, and never let a research agent read out or report measured outcome values for a case still awaiting its prediction. The backhouse engine lives at `/home/greff/crucible`; never write to `/home/greff/inquiry-project` (the obsolete pre-pivot Rust project).
+- **Layout:** `checker/` is the old C++ engine, used only to check new results; do not extend it. `prototypes/` is throwaway.
+  The new Rust core gets its own folder once Ben approves the plan.
+- **Blind validation:** commit a prediction before reading a case's measured outcome. Never let a research agent read out or report
+  measured outcomes for a case still awaiting its prediction. Files with registered checksums (`docs/validation/rl10a33a/`) must not change.
+- **Reduced models by default.** Each states the range where it is valid. A result outside that range is labelled or refused.
+- **Never tune a model to the engine being predicted.** Fast models may be calibrated on separate published data, named in the code.
+- One line of work: commit to `main`, no PRs. Remove a worktree when its work is in `main`.
+- The remote (`bengreff/crucible`) is public. Backhouse copy: `/home/greff/crucible`; never write to `/home/greff/inquiry-project`.

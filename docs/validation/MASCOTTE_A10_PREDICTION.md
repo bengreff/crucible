@@ -50,7 +50,7 @@ Inputs come from [MASCOTTE_A10_INPUTS.md](MASCOTTE_A10_INPUTS.md), with its sour
   - The start-up transient is not compared.
 - **Chemistry.** Local equilibrium of the h2o2 mechanism's species, from a Table A built for this case, `crucible_build_equilibrium_table build/table_mascotte.bin 20 64 1e-4 129 97 1e-3 150 4`.
   - Its range is ρ_r 1e-3 to 150 kg/m³. Cold oxygen vapour at 1 MPa reaches about 40 kg/m³ near 100 K, past Table A's 30 kg/m³ ceiling, which would send those cells to Cantera's slow path.
-  - Its check against direct Cantera over ρ 0.01 to 150 kg/m³: the 99th percentile of |dT| is 1.91 K, against TABLE_A's 3 K limit ([log](../evidence/mascotte/table_build_check.txt)).
+  - Its check against direct Cantera over ρ 0.01 to 150 kg/m³: the 99th percentile of |dT| is 1.91 K, against TABLE_A's 3 K limit ([log](../../checker/docs/evidence/mascotte/table_build_check.txt)).
   - Mean-state equilibrium, with no turbulence-chemistry interaction (the engine's PaSR closure needs finite-rate chemistry). Flame anchoring at the lip is therefore not a prediction: equilibrium anchors it there by construction (*inferred*).
 - **Turbulence.** SST with the Spalart-Rumsey ambient on the fill. Low-Mach flux option: none (the engine's default).
 
