@@ -94,15 +94,18 @@ pub fn assess_until(spec: &Spec, plan: &Plan, stop: Option<&'static std::sync::a
             }
         }
     }
+    // The opposite extreme of the wall layer, for engines whose layer may not stay turbulent.
+    let laminar = (m > 0).then(|| { jobs.push((e.clone(), Settings { layer: Options { turbulent: false, ..Default::default() }, ..small })); jobs.len() - 1 });
     let pool = rayon::ThreadPoolBuilder::new().num_threads(plan.cores.max(1)).build().map_err(|e| e.to_string())?;
     let outs: Vec<Outcome> = pool.install(|| jobs.par_iter().with_max_len(1).map(|(e, s)| std::panic::catch_unwind(|| run(e, s)).map_err(|_| "outside what the gas model covers".to_string())).collect::<Result<_, _>>()).map_err(|e: String| if stop.is_some_and(|x| x.load(std::sync::atomic::Ordering::Relaxed)) { "stopped".into() } else { e })?;
     if stop.is_some_and(|x| x.load(std::sync::atomic::Ordering::Relaxed)) { return Err("stopped".into()) }
-    if let Some((k, o)) = outs.iter().enumerate().find(|(_, o)| !o.converged || !o.isp_vac.is_finite()) {
+    if let Some((k, o)) = outs.iter().enumerate().find(|(k, o)| Some(*k) != laminar && (!o.converged || !o.isp_vac.is_finite())) {
         return Err(format!("the flow did not settle for this shape (run {} of {}, {} steps, Isp {:.1} s)", k + 1, outs.len(), o.steps, o.isp_vac));
     }
     let n: Vec<[f64; 7]> = outs.iter().enumerate().map(|(k, o)| numbers(o, burned.iter().find(|b| b.0 == k).map_or(burn[0], |b| b.1))).collect();
     let base = if own { n[2] } else { n[0] };
     let skip = outs.iter().any(separated);
+    let laminar = laminar.filter(|k| doubtful_layer(&outs[0]).is_some() && outs[*k].converged && outs[*k].isp_vac.is_finite());
     let bands = QUANTITIES.iter().enumerate().filter(|(_, q)| !(skip && q.0.ends_with("sea_level"))).map(|(q, (name, _))| {
         // The error shrinks in proportion to the cell size, so half the last change is a fair range about the extrapolated value.
         let step = n[0][q] - n[1][q];
@@ -111,6 +114,10 @@ pub fn assess_until(spec: &Spec, plan: &Plan, stop: Option<&'static std::sync::a
         b.sources.push(Source { name: "mixing and burning".into(), class: "model".into(), low_end: mix[0], high_end: mix[1] });
         for (k, (name, class)) in names.iter().enumerate() {
             b.sources.push(Source { name: name.clone(), class: (*class).into(), low_end: n[first + 2 * k][q] - base[q], high_end: n[first + 1 + 2 * k][q] - base[q] });
+        }
+        if let Some(k) = laminar {
+            let d = n[k][q] - base[q];
+            b.sources.push(Source { name: "wall layer partly laminar".into(), class: "model".into(), low_end: d.min(0.), high_end: d.max(0.) });
         }
         (name.to_string(), b)
     }).collect();
@@ -130,6 +137,15 @@ pub fn separated(o: &Outcome) -> bool {
     o.wall_p.last().is_some_and(|p| p.1 < 0.35 * 101_325.)
 }
 
+/// Where the wall layer is thinnest for its speed, if it is thin enough that it may be laminar there: momentum Reynolds number over
+/// edge Mach number, below about 300 for layers at supersonic speed (a common engineering criterion for transition, good to perhaps
+/// a factor of two). The friction model takes every layer as turbulent. Case 1 and 2 of docs/validation/hotfire fell between the two.
+pub fn doubtful_layer(o: &Outcome) -> Option<f64> {
+    let nr = o.field.nr;
+    let least = o.layer.iter().enumerate().filter(|(i, _)| o.field.z[*i] >= 0.).map(|(i, l)| l.re_theta / o.field.cells[i * nr + nr - 1][5].max(1.)).fold(f64::MAX, f64::min);
+    (least < 300.).then_some(least)
+}
+
 /// Where the reduced models stop being trustworthy.
 pub fn warnings(spec: &Spec, o: &Outcome) -> Vec<String> {
     let mut w = vec![];
@@ -138,10 +154,8 @@ pub fn warnings(spec: &Spec, o: &Outcome) -> Vec<String> {
         say("At sea level the flow would separate from the wall inside this nozzle, which the steady solver does not cover, so it gives no sea-level numbers. The resolved flow in the window can work it out.".into());
     }
     let throat = (0..o.field.nz).min_by(|a, b| o.field.rw[*a].total_cmp(&o.field.rw[*b])).unwrap_or(0);
-    if let Some(l) = o.layer.get(throat) {
-        if l.re_theta < 400. {
-            say(format!("The wall layer at the throat is barely turbulent (momentum Reynolds number {:.0}); the friction model assumes full turbulence.", l.re_theta));
-        }
+    if let Some(x) = doubtful_layer(o) {
+        say(format!("The wall layer is so thin for its speed that it may be laminar in places (Reynolds over Mach number {x:.0}, below 300). Friction and wall heat are computed as fully turbulent and may be well too high; the band reaches to the laminar answer."));
     }
     // A turbulent layer lets go when the wall pressure climbs by more than about 1 + M/2 (Zukoski's correlation, recalled, not checked).
     let (mut low, mut mach) = (f64::MAX, 0.);
