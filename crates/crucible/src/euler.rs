@@ -364,14 +364,22 @@ impl<'a> Flow<'a> {
         let mut last = Totals { thrust: 1., mdot: 1., ..Default::default() };
         let mut change = f64::MAX;
         let mut calm = 0;
+        let mut cut = 1.;
         let block = 100;
         for s in 1..=max_steps {
             self.first_order = !self.warm && s <= 300;
-            let cfl = if s <= 100 { 0.4 } else { 0.8 };
+            let cfl = if s <= 100 { 0.4 } else { 0.8 * cut };
             self.step(0, self.grid.nz, cfl, par);
             if s % block == 0 {
                 let t = self.totals();
-                change = (t.thrust / last.thrust - 1.).abs().max((t.mdot / last.mdot - 1.).abs()).max((t.mdot / t.mdot_in - 1.).abs());
+                let still = (t.thrust / last.thrust - 1.).abs().max((t.mdot / last.mdot - 1.).abs());
+                change = still.max((t.mdot / t.mdot_in - 1.).abs());
+                // At rest, yet mass does not balance: the step's two stages cancel each other in some cell without either being zero.
+                // Only a flow truly at rest survives a shorter step.
+                if still < 0.01 * tol && change >= tol && cut > 0.2 { cut *= 0.7; }
+                if std::env::var_os("CRUCIBLE_TRACE").is_some() && s > 3000 && s % 1000 == 0 {
+                    eprintln!("  nr {} step {s}: thrust {:+.1e}, flow {:+.1e}, out over in {:+.1e}", self.grid.nr, t.thrust / last.thrust - 1., t.mdot / last.mdot - 1., t.mdot / t.mdot_in - 1.);
+                }
                 last = t;
                 calm = if change < tol { calm + 1 } else { 0 };
                 if calm >= 2 {
@@ -382,8 +390,7 @@ impl<'a> Flow<'a> {
                 }
             }
         }
-        // Some flows circle just above the tolerance for ever. Mass and thrust within 1e-4 is still far finer than the grid's own error.
-        (max_steps, change, change < tol.max(1e-4))
+        (max_steps, change, false)
     }
     pub fn pressure(&self, i: usize, j: usize) -> f64 {
         self.pa[i * self.grid.nr + j][0]
