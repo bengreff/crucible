@@ -3,6 +3,26 @@
 **State, 21 December 2026, evening.** Ben approved the plan (`docs/SCOPE.md`) and said to start, adding nuclear thermal. **Stage 1 (gas engines) is being built** in the new Rust core.
 Commits since 30 November are local, not pushed: the remote is public, so pushing is Ben's call.
 
+## Newest direction (Ben, 21 December, about 18:30): chemical engines only, to professional grade
+"Make it truly responsive to the characteristics of the engine." Two views, plain 2D and the slice. "How much compute you spend should be ENTIRELY customizable, you choose resources and the solver decides what
+settings to use ... Or you can choose." Build: injector and burning, cooling and walls, flow separation with altitude up to "a defined boundary" at the exit; no plume, no pumps or engine cycle. Machines: Mac and
+backhouse. Later the same evening: the website shot was "just illustrative of the quality bar. The actual tool should still be functional." So no ignition show: the window displays the settled engine.
+
+**Built that evening**
+- `crates/live`: the resolved flow on the graphics chip (friction, turbulence, mixing, separation). `settle.rs` runs it to rest, coarse grids first; nothing counts as settled unless mass balances.
+- `crates/crucible/src/injector.rs`, `cooling.rs`, `coolant.rs`: in the specification as `injector` and `wall.cooling`, coupled into both solvers. What is untested is labeled in the notes.
+- `crates/app`: settled picture, values under the cursor, sweeps, compute by time or by hand, injector and cooling controls. `--shot FILE` draws off screen (options at the top of `main.rs`).
+
+| Check | Result |
+|---|---|
+| Resolved flow against steady solver, four propellants, area ratio 20 | Isp within 0.2 to 0.5%, wall heat 1 to 14% lower |
+| Separation, two published tests | **blind predictions failed**; after solver fixes (not blind) about 2% early cold, 11% late hot (`docs/validation/separation/`) |
+| Injector, 96 firings | 2.5 points RMS at 90% burned or more, 8 to 12 below (`docs/validation/injector/`) |
+| Cooling, two hydrogen-cooled chambers, blind | mixed, wall temperature RMS 97 and 142 K (`docs/validation/cooling/`) |
+
+**Next:** (1) score the blind hot-fire predictions in `docs/validation/hotfire/predictions/` (cases 2 to 4 were seen by the lead by accident, see the README there; print sealed cases by exact line numbers only);
+(2) runs on backhouse in a new folder `/home/greff/crucible-core`; (3) hot-cone separation is 11% late; (4) kerosene soot and films need engine data.
+
 ## The Rust core so far
 - `crates/crucible` (the physics), `crates/cli` (`cargo run --release -p crucible-cli -- run engines/hydrogen-oxygen.json`), `crates/app` (the window: `cargo run --profile app -p crucible-app`).
 - `spec.rs` is the one input format; `assess.rs` runs an engine at two grids and at both ends of every range, and returns the band. Saved runs go to `runs/` (not in git).
@@ -29,7 +49,6 @@ published 0.81c pions are slower than measured ones (0.88c), and the paper's way
 1. **Stage 1 leftovers:** burning efficiency by class, recalibrated on the now-open 24 engines and judged on engines not in that set (needs a new blind input set).
 2. **Stage 2:** coils (`coils.rs`) and the particle tracker (`particles.rs`) are built and tested. Still to do: annihilation events sampled from measured channels, real coils instead of the ideal field, added
    hydrogen, the relativistic ledger, coil and shield heating, and the antimatter tab in the window.
-3. The window draws continuously and uses about half a core; make it idle when not in front.
 
 ## What Ben has decided (21 December 2026)
 1. Steady and reduced models by default. The tool needs "an incredibly reliable performance measure and a simulation of what is actually going on
