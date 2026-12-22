@@ -47,7 +47,7 @@ fn band_is_complete() {
 #[test]
 fn drawn_wall_starts_as_the_bell() {
     let c = example("hydrogen-oxygen.json").chamber();
-    let d = Chamber { nozzle: c.drawn(), ..c };
+    let d = Chamber { nozzle: c.drawn(), ..c.clone() };
     let (a, b) = (c.contour(), d.contour());
     let gap = (0..=200).map(|k| a.exit().0 * k as f64 / 200.).map(|z| (a.radius(z) - b.radius(z)).abs() / c.rt).fold(0., f64::max);
     println!("largest gap {gap:.4} throat radii");
@@ -78,4 +78,42 @@ fn a_long_solve_can_be_stopped() {
     let r = crucible::assess::assess_until(&spec, &crucible::plan::Plan { nr: 64, band_nr: 0, cores: 2, seconds: 0. }, Some(stop));
     assert_eq!(r.err().as_deref(), Some("stopped"));
     assert!(t.elapsed() < Duration::from_secs(8), "took {:?}", t.elapsed());
+}
+
+/// A known bell measured at a few places and given back as points: the same wall and the same engine. With the reading error of a
+/// traced drawing in the points, smoothing by that error still gives the engine back.
+#[test]
+fn a_bell_given_back_as_points() {
+    let mut s = example("hydrogen-oxygen.json");
+    s.shape.expansion = 40.;
+    let set = Settings { nr: 16, kinetics: false, ..Default::default() };
+    let (c, bell) = (s.chamber().contour(), run(&s.engine(), &set));
+    let rt = c.throat().1;
+    let end = c.exit().0 / rt;
+    // From one place just past the throat's arc on, closer together near the throat.
+    let clean: Vec<[f64; 2]> = (0..24).map(|k| 0.3 + (end - 0.3) * (k as f64 / 23.).powf(1.5)).map(|x| [x, c.radius(x * rt) / rt]).collect();
+    // Scatter without a random generator: 0.004 throat radii RMS.
+    let noisy: Vec<[f64; 2]> = clean.iter().enumerate().map(|(k, q)| [q[0], q[1] + 0.004 * 2f64.sqrt() * (2.4 * (k + 1) as f64).sin()]).collect();
+    let mut whole: Vec<[f64; 2]> = (0..160).map(|k| (c.inlet().0 + (c.exit().0 - c.inlet().0) * k as f64 / 159.) / rt).chain([0.]).map(|x| [x, c.radius(x * rt) / rt]).collect();
+    whole.sort_by(|a, b| a[0].total_cmp(&b[0]));
+    let mut miss = |what: &str, wall: Vec<[f64; 2]>, error: f64| {
+        s.shape.nozzle = NozzleSpec::Points { wall, error };
+        let d = s.chamber().contour();
+        let gap = (0..=400).map(|k| c.exit().0 * k as f64 / 400.).map(|z| (c.radius(z) - d.radius(z)).abs() / rt).fold(0., f64::max);
+        let o = run(&s.engine(), &set);
+        assert!(o.converged && (d.expansion() / 40. - 1.).abs() < 1e-3 && (d.throat().1 / rt - 1.).abs() < 1e-6, "{what}: {} {}", d.expansion(), d.throat().1);
+        let e = 100. * (o.isp_vac / bell.isp_vac - 1.);
+        println!("{what}: widest gap {gap:.4} throat radii, Isp {e:+.3}%");
+        (gap, e.abs())
+    };
+    let a = miss("clean", clean, 0.);
+    let b = miss("0.004 scatter, smoothed", noisy, 0.004);
+    let w = miss("chamber and nozzle", whole, 0.);
+    assert!(a.0 < 0.01 && a.1 < 0.02);
+    assert!(b.0 < 0.02 && b.1 < 0.05);
+    assert!(w.0 < 0.01 && w.1 < 0.05);
+    // The format refuses points out of order and radii below the throat's.
+    for bad in ["[[0.5,1.2],[0.4,1.3],[1,1.5],[2,2]]", "[[0.5,0.6],[0.6,1.3],[1,1.5],[2,2]]", "[[0.5,1.2],[1,1.5]]"] {
+        assert!(serde_json::from_str::<NozzleSpec>(&format!(r#"{{"points":{{"wall":{bad}}}}}"#)).is_err());
+    }
 }

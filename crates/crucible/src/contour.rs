@@ -10,7 +10,7 @@ pub struct Contour {
 }
 
 /// The parameters of a conventional thrust chamber. Angles in degrees, lengths in units of the throat radius unless noted.
-#[derive(Clone, Copy, Debug, Serialize, Deserialize)]
+#[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct Chamber {
     /// Throat radius [m].
     pub rt: f64,
@@ -25,7 +25,7 @@ pub struct Chamber {
     pub r_down: f64,
     pub nozzle: Nozzle,
 }
-#[derive(Clone, Copy, Debug, Serialize, Deserialize)]
+#[derive(Clone, Debug, Serialize, Deserialize)]
 pub enum Nozzle {
     Cone { half_deg: f64 },
     /// A parabola-like curve leaving the throat arc at `start_deg` and reaching the exit at `end_deg`.
@@ -34,6 +34,79 @@ pub enum Nozzle {
     /// A wall drawn by hand: the angle leaving the throat arc, the length as for a bell, and the wall radius (in throat
     /// radii) at 20, 40, 60 and 80% of the way to the exit, joined by a curve of continuous curvature.
     Drawn { start_deg: f64, length: f64, radii: [f64; 4] },
+    /// A wall given as measured points: distance from the throat and radius, in throat radii, and how far the wall may pass from them.
+    /// It ends at the chamber's area ratio: cut there, or carried on straight to it from the last point.
+    /// If the first point lies ahead of the throat, the points are the chamber's wall too.
+    Points { wall: Vec<[f64; 2]>, error: f64 },
+}
+
+/// The smoothest curve (least bending) whose RMS distance from the points is `error`, as knots, values and second derivatives.
+/// With no error it passes through all of them.
+pub struct Smooth { x: Vec<f64>, y: Vec<f64>, m: Vec<f64> }
+impl Smooth {
+    pub fn through(p: &[[f64; 2]], error: f64) -> Self {
+        let n = p.len();
+        let (x, y): (Vec<f64>, Vec<f64>) = p.iter().map(|q| (q[0], q[1])).unzip();
+        if n < 3 { return Self { m: vec![0.; n], x, y } }
+        let h: Vec<f64> = x.windows(2).map(|q| q[1] - q[0]).collect();
+        // Reinsch's smoothing spline: (R + a Q'Q) m = Q'y and values y - a Q m, with R and Q of the natural cubic spline.
+        let q = |k: usize| [1. / h[k], -1. / h[k] - 1. / h[k + 1], 1. / h[k + 1]];
+        let solve = |a: f64| -> (Vec<f64>, Vec<f64>) {
+            let k = n - 2;
+            // Five-banded symmetric system, factored as L D L'.
+            let (mut d, mut e, mut f) = (vec![0.; k], vec![0.; k], vec![0.; k]);
+            let mut m: Vec<f64> = (0..k).map(|i| { let q = q(i); q[0] * y[i] + q[1] * y[i + 1] + q[2] * y[i + 2] }).collect();
+            for i in 0..k {
+                let qi = q(i);
+                let dd = (h[i] + h[i + 1]) / 3. + a * qi.iter().map(|v| v * v).sum::<f64>();
+                let up = if i + 1 < k { let o = q(i + 1); h[i + 1] / 6. + a * (qi[1] * o[0] + qi[2] * o[1]) } else { 0. };
+                let up2 = if i + 2 < k { a * qi[2] * q(i + 2)[0] } else { 0. };
+                let (l1, l2) = (if i > 0 { e[i - 1] } else { 0. }, if i > 1 { f[i - 2] } else { 0. });
+                let (d1, d2) = (if i > 0 { d[i - 1] } else { 0. }, if i > 1 { d[i - 2] } else { 0. });
+                d[i] = dd - l1 * l1 * d1 - l2 * l2 * d2;
+                e[i] = (up - if i > 0 { l1 * d1 * f[i - 1] } else { 0. }) / d[i];
+                f[i] = up2 / d[i];
+                m[i] -= if i > 0 { l1 * m[i - 1] } else { 0. } + if i > 1 { l2 * m[i - 2] } else { 0. };
+            }
+            for i in (0..k).rev() {
+                m[i] = m[i] / d[i] - if i + 1 < k { e[i] * m[i + 1] } else { 0. } - if i + 2 < k { f[i] * m[i + 2] } else { 0. };
+            }
+            let mut v = y.clone();
+            for i in 0..k { let q = q(i); for j in 0..3 { v[i + j] -= a * q[j] * m[i] } }
+            m.insert(0, 0.);
+            m.push(0.);
+            (v, m)
+        };
+        let off = |v: &[f64]| (v.iter().zip(&y).map(|(a, b)| (a - b).powi(2)).sum::<f64>() / n as f64).sqrt();
+        let (mut lo, mut hi) = (-40f64, 25f64);
+        let mut a = 0.;
+        if error > 0. {
+            for _ in 0..80 { let m = 0.5 * (lo + hi); if off(&solve(m.exp()).0) < error { lo = m } else { hi = m } }
+            a = lo.exp();
+        }
+        let (v, m) = solve(a);
+        Self { x, y: v, m }
+    }
+    /// Value and slope at `x`; beyond the ends the curve goes on straight.
+    pub fn at(&self, x: f64) -> (f64, f64) {
+        let n = self.x.len();
+        let k = self.x.partition_point(|q| *q <= x).clamp(1, n - 1);
+        let c = x.clamp(self.x[0], self.x[n - 1]);
+        let h = self.x[k] - self.x[k - 1];
+        let (a, b) = ((self.x[k] - c) / h, (c - self.x[k - 1]) / h);
+        let (ma, mb) = (self.m[k - 1], self.m[k]);
+        let y = a * self.y[k - 1] + b * self.y[k] + h * h / 6. * ((a * a * a - a) * ma + (b * b * b - b) * mb);
+        let s = (self.y[k] - self.y[k - 1]) / h + h / 6. * ((3. * b * b - 1.) * mb - (3. * a * a - 1.) * ma);
+        (y + s * (x - c), s)
+    }
+}
+/// What is wrong with a list of wall points, if anything.
+pub fn fault(wall: &[[f64; 2]]) -> Option<String> {
+    if wall.len() < 4 { return Some(format!("a wall needs at least 4 points, this one has {}", wall.len())) }
+    if let Some(k) = (1..wall.len()).find(|k| !(wall[*k][0] > wall[*k - 1][0])) { return Some(format!("wall points must run from the chamber to the exit; point {} does not lie past the one before it", k + 1)) }
+    if let Some(k) = wall.iter().position(|q| !(q[1] >= 0.97 && q[1].is_finite())) { return Some(format!("wall point {} has radius {}: radii are in throat radii, so none is below 1", k + 1, wall[k][1])) }
+    if wall[wall.len() - 1][1] < 1.01 || wall[wall.len() - 1][0] <= 0. { return Some("the wall points end before the nozzle widens".into()) }
+    None
 }
 
 /// Cubic spline through evenly spaced knots, with a given slope at the first and no curvature at the last.
@@ -70,7 +143,8 @@ impl Chamber {
         let start_deg = match self.nozzle {
             Nozzle::Cone { half_deg } => half_deg,
             Nozzle::Bell { start_deg, .. } => start_deg,
-            Nozzle::Drawn { .. } => return self.nozzle,
+            Nozzle::Drawn { .. } => return self.nozzle.clone(),
+            Nozzle::Points { .. } => (1..c.z.len()).filter(|k| c.z[*k] > 0.).map(|k| ((c.r[k] - c.r[k - 1]) / (c.z[k] - c.z[k - 1])).atan().to_degrees()).fold(0., f64::max),
         };
         let (z2, ze) = (self.r_down * self.rt * start_deg.to_radians().sin(), c.exit().0);
         Nozzle::Drawn { start_deg, length: ze / cone_length(self.rt, c.exit().1), radii: [0.2, 0.4, 0.6, 0.8].map(|f| c.radius(z2 + f * (ze - z2)) / self.rt) }
@@ -90,6 +164,7 @@ impl Chamber {
         let zc = zb - rk * al.sin();
         let za = zc - self.cylinder * rt;
         let mut pts: Vec<(f64, f64)> = Vec::new();
+        if let Nozzle::Points { wall, error } = &self.nozzle { if wall[0][0] < -0.02 { return whole(wall, *error, rt, self.expansion) } }
         let n = 400;
         let seg = |a: f64, b: f64, f: &dyn Fn(f64) -> f64, pts: &mut Vec<(f64, f64)>| {
             for k in 0..n {
@@ -104,8 +179,31 @@ impl Chamber {
         seg(zb, z1, &|z| rb - (z - zb) * al.tan(), &mut pts);
         seg(z1, 0., &|z| rt + ru - (ru * ru - z * z).max(0.).sqrt(), &mut pts);
         let arc = |z: f64| rt + rd - (rd * rd - z * z).max(0.).sqrt();
-        match self.nozzle {
+        match &self.nozzle {
+            Nozzle::Points { wall, error } => {
+                // A first point in the throat itself: mirrored there, so that the wall leaves it level.
+                let level = wall[0][0] < 0.02;
+                let mut p: Vec<[f64; 2]> = if level { wall.iter().skip(1).take(6).rev().map(|q| [-q[0], q[1]]).collect() } else { vec![] };
+                p.extend(wall);
+                let f = Smooth::through(&p, *error);
+                let mut from = 0.;
+                if !level {
+                    // The throat's arc is left where the easiest bend to the first point begins.
+                    let x = wall[0][0];
+                    let (y, s) = f.at(x);
+                    let r = self.r_down;
+                    let bend = |a: f64| { let (h, k, t) = (x - r * a.sin(), y - 1. - r * (1. - a.cos()), a.tan()); let c = [6. * k / (h * h) - (4. * t + 2. * s) / h, (2. * t + 4. * s) / h - 6. * k / (h * h)]; c[0].abs().max(c[1].abs()) };
+                    let most = (x / r).min(1.).asin().min(1.3);
+                    let a = (1..400).map(|k| most * k as f64 / 401.).min_by(|a, b| bend(*a).total_cmp(&bend(*b))).unwrap();
+                    let (x0, y0, t, h) = (r * a.sin(), 1. + r * (1. - a.cos()), a.tan(), x - r * a.sin());
+                    seg(0., rt * x0, &arc, &mut pts);
+                    seg(rt * x0, rt * x, &|z| { let u = (z / rt - x0) / h; let v = 1. - u; rt * (y0 * v * v * (1. + 2. * u) + y * u * u * (3. - 2. * u) + h * u * v * (t * v - s * u)) }, &mut pts);
+                    from = x;
+                }
+                finish(&f, from, rt, self.expansion, &mut pts);
+            }
             Nozzle::Cone { half_deg } => {
+                let half_deg = *half_deg;
                 let th = half_deg * rad;
                 let (z2, r2) = (rd * th.sin(), rt + rd * (1. - th.cos()));
                 let ze = z2 + (re - r2) / th.tan();
@@ -114,6 +212,7 @@ impl Chamber {
                 pts.push((ze, re));
             }
             Nozzle::Bell { start_deg, end_deg, length } => {
+                let (start_deg, end_deg, length) = (*start_deg, *end_deg, *length);
                 let (tn, te) = (start_deg * rad, end_deg * rad);
                 let (z2, r2) = (rd * tn.sin(), rt + rd * (1. - tn.cos()));
                 let ze = length * cone_length(rt, re);
@@ -128,6 +227,7 @@ impl Chamber {
                 }
             }
             Nozzle::Drawn { start_deg, length, radii } => {
+                let (start_deg, length) = (*start_deg, *length);
                 let tn = start_deg * rad;
                 let (z2, r2) = (rd * tn.sin(), rt + rd * (1. - tn.cos()));
                 let ze = length * cone_length(rt, re);
@@ -142,6 +242,31 @@ impl Chamber {
         }
         Contour { z: pts.iter().map(|p| p.0).collect(), r: pts.iter().map(|p| p.1).collect() }
     }
+}
+
+/// The wall from `from` throat radii on to where its area ratio is `expansion`.
+fn finish(f: &Smooth, from: f64, rt: f64, expansion: f64, pts: &mut Vec<(f64, f64)>) {
+    let last = *f.x.last().unwrap();
+    let end = expansion.sqrt();
+    let mut stop = last;
+    // Past the last point the wall goes on straight, but no farther than its own length again.
+    if f.at(last).0 < end { let (y, s) = f.at(last); stop = if s > 0. { last + ((end - y) / s).min(last) } else { last } } else {
+        let (mut lo, mut hi) = (from.max(0.), last);
+        for _ in 0..60 { let m = 0.5 * (lo + hi); if f.at(m).0 < end { lo = m } else { hi = m } }
+        stop = stop.min(hi);
+    }
+    for k in 0..=1200 { let x = from + (stop - from) * k as f64 / 1200.; pts.push((rt * x, rt * f.at(x).0.max(1.))) }
+}
+/// Chamber and nozzle, both from points. The narrowest place is the throat: put at zero and at the given radius.
+fn whole(wall: &[[f64; 2]], error: f64, rt: f64, expansion: f64) -> Contour {
+    let f = Smooth::through(wall, error);
+    let (a, b) = (wall[0][0], wall[wall.len() - 1][0]);
+    let (x, y) = (0..=4000).map(|k| a + (b - a) * k as f64 / 4000.).map(|x| (x, f.at(x).0)).min_by(|p, q| p.1.total_cmp(&q.1)).unwrap();
+    let g = Smooth { x: f.x.iter().map(|v| (v - x) / y).collect(), y: f.y.iter().map(|v| v / y).collect(), m: f.m.iter().map(|v| v * y).collect() };
+    let first = g.x[0];
+    let mut pts: Vec<(f64, f64)> = (0..1600).map(|k| { let x = first * (1. - k as f64 / 1600.); (rt * x, rt * g.at(x).0.max(1.)) }).collect();
+    finish(&g, 0., rt, expansion, &mut pts);
+    Contour { z: pts.iter().map(|p| p.0).collect(), r: pts.iter().map(|p| p.1).collect() }
 }
 
 impl Contour {
