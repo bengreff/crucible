@@ -10,6 +10,7 @@ pub mod design;
 pub mod engine;
 pub mod equilibrium;
 pub mod euler;
+pub mod injector;
 pub mod kinetics;
 pub mod ledger;
 pub mod particles;
