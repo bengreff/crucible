@@ -1,0 +1,37 @@
+c1 116 class: exit 1: thread '<unnamed>' (36974295) panicked at crates/crucible/src/equilibrium.rs:168:17:
+equilibrium did not converge at T 124.95333310641533 rho 0.00002223313142768135 (error 2.9618954600242392e25)
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+thread '<unnamed>' (36974296) panicked at crates/crucible/src/equilibrium.rs:168:17:
+equilibrium did not converge at T 124.95428976793153 rho 0.000022122608142382477 (error 2.9618954600242392e25)
+
+thread '<unnamed>' (36974293) panicked at crates/crucible/src/equilibrium.rs:168:17:
+equilibrium did not converge at T 124.954289
+c1 117 class: exit 1: thread '<unnamed>' (36974496) panicked at crates/crucible/src/equilibrium.rs:168:17:
+equilibrium did not converge at T 147.89460292323332 rho 0.000021721428447689176 (error 2.8847438012310804e25)
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+thread '<unnamed>' (36974497) panicked at crates/crucible/src/equilibrium.rs:168:17:
+equilibrium did not converge at T 149.60923368474988 rho 0.00002182000862140746 (error 2.8798985983698614e25)
+
+thread '<unnamed>' (36974498) panicked at crates/crucible/src/equilibrium.rs:168:17:
+equilibrium did not converge at T 149.611564
+c1 123 class: exit 1: thread '<unnamed>' (36978024) panicked at crates/crucible/src/equilibrium.rs:168:17:
+equilibrium did not converge at T 149.61058659681657 rho 0.00002175695031307149 (error 2.8798985983698614e25)
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+thread '<unnamed>' (36978023) panicked at crates/crucible/src/equilibrium.rs:168:17:
+equilibrium did not converge at T 147.89588936233457 rho 0.00002165869569098689 (error 2.8847438012310804e25)
+
+thread '<unnamed>' (36978026) panicked at crates/crucible/src/equilibrium.rs:168:17:
+equilibrium did not converge at T 149.6129191
+c1 124 class: exit 1: thread '<unnamed>' (36978116) panicked at crates/crucible/src/equilibrium.rs:168:17:
+equilibrium did not converge at T 118.97120394757832 rho 0.000022283027111402394 (error 2.9868266981015786e25)
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+thread '<unnamed>' (36978119) panicked at crates/crucible/src/equilibrium.rs:168:17:
+equilibrium did not converge at T 120.25559829133019 rho 0.000022267106043195657 (error 2.9812669149622655e25)
+
+thread '<unnamed>' (36978117) panicked at crates/crucible/src/equilibrium.rs:168:17:
+equilibrium did not converge at T 120.25559
+c4 33 converge25: exit 1: engines/c4-33-converge25.json: the flow did not settle for this shape

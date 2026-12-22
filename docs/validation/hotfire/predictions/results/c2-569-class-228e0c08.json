@@ -1,0 +1,313 @@
+{
+  "version": "crucible 0.1.0",
+  "cells_across": 16,
+  "plan": {
+    "nr": 16,
+    "band_nr": 16,
+    "cores": 4,
+    "seconds": 0.0
+  },
+  "seconds": 41.126854375,
+  "spec": {
+    "name": "c2 569 class",
+    "feed": {
+      "burned": {
+        "oxidizer": "O2(L)",
+        "fuel": {
+          "H2": 1.0
+        },
+        "mixture_ratio": 3.89
+      }
+    },
+    "pressure_mpa": 12.448,
+    "shape": {
+      "throat_radius_mm": 12.7,
+      "contraction": 4.223,
+      "expansion": 1025.0,
+      "cylinder": 12.0,
+      "converge_deg": 25.0,
+      "upstream_radius": 2.0,
+      "downstream_radius": 0.4,
+      "nozzle": {
+        "bell": {
+          "start_deg": 43.0,
+          "end_deg": 8.5,
+          "length": 0.8731
+        }
+      }
+    },
+    "wall": {
+      "temperature_k": 600.0,
+      "regenerative": false
+    },
+    "burning": [
+      0.98,
+      0.978,
+      0.99
+    ],
+    "uncertain": {
+      "mixture_ratio": 0.02723,
+      "pressure_mpa": 0.06224,
+      "wall_k": 200.0
+    }
+  },
+  "bands": {
+    "cstar": {
+      "central": 2422.3215105995037,
+      "sources": [
+        {
+          "name": "grid",
+          "class": "grid",
+          "low_end": -1.436511959616837,
+          "high_end": 1.436511959616837
+        },
+        {
+          "name": "mixing and burning",
+          "class": "model",
+          "low_end": -4.937649972816871,
+          "high_end": 24.688249864084355
+        },
+        {
+          "name": "friction and heat at the wall",
+          "class": "model",
+          "low_end": 3.526688118794027,
+          "high_end": -3.2271196094970946
+        },
+        {
+          "name": "chemical reaction rates",
+          "class": "model",
+          "low_end": 0.0,
+          "high_end": 0.0
+        },
+        {
+          "name": "mixture ratio",
+          "class": "input",
+          "low_end": 1.284393384652958,
+          "high_end": -1.2873777543422875
+        },
+        {
+          "name": "pressure mpa",
+          "class": "input",
+          "low_end": -0.04877610572884805,
+          "high_end": 0.06070966651532217
+        },
+        {
+          "name": "wall k",
+          "class": "input",
+          "low_end": -3.0658266423056375,
+          "high_end": 3.3952884153895866
+        }
+      ]
+    },
+    "efficiency": {
+      "central": 0.8205499158435748,
+      "sources": [
+        {
+          "name": "grid",
+          "class": "grid",
+          "low_end": -0.0007224884451878522,
+          "high_end": 0.0007224884451878522
+        },
+        {
+          "name": "mixing and burning",
+          "class": "model",
+          "low_end": -0.0033398739493343266,
+          "high_end": 0.01680171522009377
+        },
+        {
+          "name": "friction and heat at the wall",
+          "class": "model",
+          "low_end": 0.007553379059102472,
+          "high_end": -0.006987052383508829
+        },
+        {
+          "name": "chemical reaction rates",
+          "class": "model",
+          "low_end": -0.002360719524579613,
+          "high_end": 0.0016348676005975005
+        },
+        {
+          "name": "mixture ratio",
+          "class": "input",
+          "low_end": 0.0004116332287069646,
+          "high_end": -0.0004182535476197069
+        },
+        {
+          "name": "pressure mpa",
+          "class": "input",
+          "low_end": -0.00009728316711299367,
+          "high_end": 0.00009612660872782008
+        },
+        {
+          "name": "wall k",
+          "class": "input",
+          "low_end": -0.0032147796049430966,
+          "high_end": 0.004022065064680613
+        }
+      ]
+    },
+    "isp_vac": {
+      "central": 464.2747799231172,
+      "sources": [
+        {
+          "name": "grid",
+          "class": "grid",
+          "low_end": -0.20466569337722262,
+          "high_end": 0.20466569337722262
+        },
+        {
+          "name": "mixing and burning",
+          "class": "model",
+          "low_end": -0.9466641806865255,
+          "high_end": 4.733320903432173
+        },
+        {
+          "name": "friction and heat at the wall",
+          "class": "model",
+          "low_end": 2.1338603666981157,
+          "high_end": -1.9826479490229758
+        },
+        {
+          "name": "chemical reaction rates",
+          "class": "model",
+          "low_end": -0.6689291663506083,
+          "high_end": 0.4626883127369865
+        },
+        {
+          "name": "mixture ratio",
+          "class": "input",
+          "low_end": -0.10640744574942573,
+          "high_end": 0.10181697064047057
+        },
+        {
+          "name": "pressure mpa",
+          "class": "input",
+          "low_end": -0.02754692211448173,
+          "high_end": 0.027217821681404075
+        },
+        {
+          "name": "wall k",
+          "class": "input",
+          "low_end": -0.9111721594667301,
+          "high_end": 1.137468620595257
+        }
+      ]
+    },
+    "mdot": {
+      "central": 2.6038974854628267,
+      "sources": [
+        {
+          "name": "grid",
+          "class": "grid",
+          "low_end": -0.001549706301526621,
+          "high_end": 0.001549706301526621
+        },
+        {
+          "name": "mixing and burning",
+          "class": "model",
+          "low_end": 0.005331282000134774,
+          "high_end": -0.026333302000665082
+        },
+        {
+          "name": "friction and heat at the wall",
+          "class": "model",
+          "low_end": -0.0037945353637001134,
+          "high_end": 0.0034819205418439303
+        },
+        {
+          "name": "chemical reaction rates",
+          "class": "model",
+          "low_end": 0.0,
+          "high_end": 0.0
+        },
+        {
+          "name": "mixture ratio",
+          "class": "input",
+          "low_end": -0.001383221419125391,
+          "high_end": 0.0013879099286726593
+        },
+        {
+          "name": "pressure mpa",
+          "class": "input",
+          "low_end": -0.012982689137891246,
+          "high_end": 0.012969243363124772
+        },
+        {
+          "name": "wall k",
+          "class": "input",
+          "low_end": 0.0033076717022839652,
+          "high_end": -0.0036533541526466706
+        }
+      ]
+    },
+    "thrust_vac": {
+      "central": 11855.518760938805,
+      "sources": [
+        {
+          "name": "grid",
+          "class": "grid",
+          "low_end": -1.8108767429876025,
+          "high_end": 1.8108767429876025
+        },
+        {
+          "name": "mixing and burning",
+          "class": "model",
+          "low_end": 0.0,
+          "high_end": 0.0
+        },
+        {
+          "name": "friction and heat at the wall",
+          "class": "model",
+          "low_end": 37.2134565627166,
+          "high_end": -34.916752292994715
+        },
+        {
+          "name": "chemical reaction rates",
+          "class": "model",
+          "low_end": -17.10178027481743,
+          "high_end": 11.829045971075175
+        },
+        {
+          "name": "mixture ratio",
+          "class": "input",
+          "low_end": -9.011186722882485,
+          "high_end": 8.917984135516235
+        },
+        {
+          "name": "pressure mpa",
+          "class": "input",
+          "low_end": -59.75856762870717,
+          "high_end": 59.69595838125315
+        },
+        {
+          "name": "wall k",
+          "class": "input",
+          "low_end": -8.278011305177642,
+          "high_end": 12.420679508981266
+        }
+      ]
+    }
+  },
+  "ledger": {
+    "available": 32930352.156551603,
+    "jet": 26973414.092899553,
+    "unmixed": 1112189.9188659117,
+    "bound": 124988.33165173803,
+    "thermal": 2472809.6580933915,
+    "transverse": 410106.1046593712,
+    "uneven": 3224.7171311943844,
+    "wall_heat": 0.0,
+    "friction": 2536183.4388390183,
+    "pressure_credit": 702547.6618099388,
+    "residual": -16.44377863605041,
+    "mdot": 2.60699689806588,
+    "thrust": 11859.14051442478
+  },
+  "ideal_isp": 499.9832079440727,
+  "chamber_temperature": 3070.700129104173,
+  "wall_heat_w": 1973905.049509212,
+  "peak_heat_flux": 108822161.42381603,
+  "warnings": [
+    "At sea level the flow would separate from the wall inside this nozzle, which the steady solver does not cover, so it gives no sea-level numbers. The resolved flow in the window can work it out."
+  ]
+}

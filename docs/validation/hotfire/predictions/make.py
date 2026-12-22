@@ -2,7 +2,7 @@
 python3 make.py engines | run BINARY | table"""
 import glob, json, os, re, subprocess, sys
 HERE = os.path.dirname(os.path.abspath(__file__))
-ENG, RUNS = os.path.join(HERE, "engines"), os.path.join(HERE, "runs")
+ENG, RUNS = os.path.join(HERE, "engines"), os.path.join(HERE, "results")
 IN = 25.4  # mm
 
 GAS_LIQUID = [0.980, 0.978, 0.990]  # the simulator's own class average for hydrogen with liquid oxygen
@@ -113,7 +113,7 @@ def run(binary):
     for n in E:
         if saved(n): continue
         if power() < 45: sys.exit("stopped: battery below 45%")
-        r = subprocess.run(["nice", "-n", "15", binary, "run", os.path.join("engines", fname(n)), "--out", "runs"], cwd=HERE, capture_output=True, text=True)
+        r = subprocess.run(["nice", "-n", "15", binary, "run", os.path.join("engines", fname(n)), "--out", "results"], cwd=HERE, capture_output=True, text=True)
         if r.returncode or not saved(n):
             with open(os.path.join(HERE, "failures.txt"), "a") as f: f.write(f"{n}: exit {r.returncode}: {r.stderr.strip()[:600]}\n")
         print(n, r.returncode, flush=True)
