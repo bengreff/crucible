@@ -175,7 +175,9 @@ fn one_dimensional(e: &Engine, s: &Settings, o: Outcome, frozen: bool) -> Outcom
     let after = if frozen { gas.freeze(&one.throat) } else { gas };
     let mut field = o.field.clone();
     let mut wall_p = o.wall_p.clone();
-    for i in 0..field.nz {
+    // Shapes that are not one wall around an axis keep the two-dimensional picture.
+    let plain = field.rw.len() == field.nz + 1 && field.z.len() == field.nz + 1;
+    for i in 0..if plain { field.nz } else { 0 } {
         let r = 0.5 * (field.rw[i] + field.rw[i + 1]);
         let z = 0.5 * (field.z[i] + field.z[i + 1]);
         let wide = (r / rt).powi(2).max(1.0002);

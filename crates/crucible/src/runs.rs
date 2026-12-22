@@ -31,7 +31,7 @@ fn length(s: &mut Spec, v: f64) {
             let NozzleSpec::RaoBell { length } = *n else { unreachable!() };
             if let Nozzle::Bell { start_deg, end_deg, .. } = rao_bell(eps, length) { *n = NozzleSpec::Bell { start_deg, end_deg, length: v }; }
         }
-        NozzleSpec::Cone { .. } => {}
+        _ => {}
     }
 }
 /// A new exit area. A drawn wall is stretched so that its dots keep their place between throat and exit.

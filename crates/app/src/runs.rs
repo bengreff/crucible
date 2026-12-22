@@ -195,7 +195,7 @@ fn list(ui: &mut egui::Ui, lab: &mut Lab) {
 /// An engine in one line.
 fn engine(s: &Spec) -> String {
     let feed = match &s.feed { Feed::Burned { oxidizer, fuel, mixture_ratio } => format!("{} and {} at {mixture_ratio:.2}", oxidizer.replace("(L)", ""), fuel.keys().map(|k| k.replace("(L)", "")).collect::<Vec<_>>().join(" + ")), Feed::Heated { gas, temperature_k } => format!("{gas} heated to {temperature_k:.0} K") };
-    let n = match s.shape.nozzle { NozzleSpec::RaoBell { length } => format!("Rao bell, {:.0}% long", 100. * length), NozzleSpec::Bell { length, .. } => format!("bell, {:.0}% long", 100. * length), NozzleSpec::Cone { half_deg } => format!("{half_deg:.0} degree cone"), NozzleSpec::Drawn { .. } => "drawn wall".into() };
+    let n = match s.shape.nozzle { NozzleSpec::RaoBell { length } => format!("Rao bell, {:.0}% long", 100. * length), NozzleSpec::Bell { length, .. } => format!("bell, {:.0}% long", 100. * length), NozzleSpec::Cone { half_deg } => format!("{half_deg:.0} degree cone"), NozzleSpec::Drawn { .. } => "drawn wall".into(), #[allow(unreachable_patterns)] _ => "special nozzle".into() };
     format!("{feed}, {:.2} MPa, throat {:.1} mm, expansion {:.1}, {n}", s.pressure_mpa, s.shape.throat_radius_mm, s.shape.expansion)
 }
 
