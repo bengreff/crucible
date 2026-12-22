@@ -2,80 +2,20 @@
 //!
 //! Each run is one JSON file. It is divided into steps that do not depend on each other, and every finished step is written at once,
 //! so a run cut off at any moment goes on from its last finished step and ends with the same numbers.
-use crate::{assess::*, assume::Assumptions, away, compare::{compare, Comparison}, contour::Nozzle, design::rao_bell, plan::{pilot, plan, Budget, Plan}, spec::*};
+use crate::{assess::*, away, case::*, compare::{compare, Comparison}, plan::{pairs, pilot, plan, Budget, Plan}};
 use rayon::prelude::*;
 use serde::{Deserialize, Serialize};
 use std::{collections::BTreeMap, fs, io, path::{Path, PathBuf}, sync::{atomic::{AtomicBool, Ordering}, Arc, Mutex}, time::{Instant, SystemTime, UNIX_EPOCH}};
-
-/// An input of an engine that a run can vary. `get` gives None where the engine has no such thing.
-pub struct Input { pub key: &'static str, pub name: &'static str, pub unit: &'static str, get: fn(&Spec) -> Option<f64>, set: fn(&mut Spec, f64), pub limits: (f64, f64) }
-impl Input {
-    pub fn get(&self, s: &Spec) -> Option<f64> { (self.get)(s) }
-    pub fn set(&self, s: &mut Spec, v: f64) { (self.set)(s, v) }
-    pub fn find(key: &str) -> Option<&'static Input> { INPUTS.iter().find(|i| i.key == key) }
-    pub fn label(&self) -> String { if self.unit.is_empty() { self.name.into() } else { format!("{} ({})", self.name, self.unit) } }
-    /// A range worth looking at around the engine's own value.
-    pub fn range(&self, s: &Spec) -> Option<(f64, f64)> {
-        let v = self.get(s)?;
-        let (a, b) = match self.key { "mixture_ratio" => (0.7, 1.4), "nozzle_length" | "nozzle_half_angle" => (0.75, 1.25), "wall_k" => (0.5, 1.5), "temperature_k" => (0.8, 1.2), _ => (0.5, 2.) };
-        let tidy = |x: f64| { let d = 10f64.powf(x.abs().max(1e-9).log10().floor() - 1.); (x / d).round() * d };
-        Some((tidy((v * a).clamp(self.limits.0, self.limits.1)), tidy((v * b).clamp(self.limits.0, self.limits.1))))
-    }
-}
-/// A nozzle's length as a share of the 15 degree cone's. The chart of best bells knows only three lengths, so a charted bell keeps its angles.
-fn length(s: &mut Spec, v: f64) {
-    let eps = s.shape.expansion;
-    match &mut s.shape.nozzle {
-        NozzleSpec::Bell { length, .. } | NozzleSpec::Drawn { length, .. } => *length = v,
-        n @ NozzleSpec::RaoBell { .. } => {
-            let NozzleSpec::RaoBell { length } = *n else { unreachable!() };
-            if let Nozzle::Bell { start_deg, end_deg, .. } = rao_bell(eps, length) { *n = NozzleSpec::Bell { start_deg, end_deg, length: v }; }
-        }
-        _ => {}
-    }
-}
-/// A new exit area. A drawn wall is stretched so that its dots keep their place between throat and exit.
-fn expansion(s: &mut Spec, v: f64) {
-    if let NozzleSpec::Drawn { radii, .. } = &mut s.shape.nozzle { for q in radii { *q = 1. + (*q - 1.) * (v.sqrt() - 1.) / (s.shape.expansion.sqrt() - 1.); } }
-    s.shape.expansion = v;
-}
-pub const INPUTS: &[Input] = &[
-    Input { key: "mixture_ratio", name: "Mixture ratio", unit: "", limits: (0.05, 100.), get: |s| match s.feed { Feed::Burned { mixture_ratio, .. } => Some(mixture_ratio), _ => None }, set: |s, v| if let Feed::Burned { mixture_ratio, .. } = &mut s.feed { *mixture_ratio = v } },
-    Input { key: "temperature_k", name: "Gas temperature", unit: "K", limits: (500., 3500.), get: |s| match s.feed { Feed::Heated { temperature_k, .. } => Some(temperature_k), _ => None }, set: |s, v| if let Feed::Heated { temperature_k, .. } = &mut s.feed { *temperature_k = v } },
-    Input { key: "pressure_mpa", name: "Chamber pressure", unit: "MPa", limits: (0.05, 30.), get: |s| Some(s.pressure_mpa), set: |s, v| s.pressure_mpa = v },
-    Input { key: "expansion", name: "Expansion ratio", unit: "", limits: (2., 1000.), get: |s| Some(s.shape.expansion), set: expansion },
-    Input { key: "nozzle_length", name: "Nozzle length", unit: "share of a 15 degree cone", limits: (0.4, 1.5), get: |s| match s.shape.nozzle { NozzleSpec::RaoBell { length } | NozzleSpec::Bell { length, .. } | NozzleSpec::Drawn { length, .. } => Some(length), _ => None }, set: length },
-    Input { key: "nozzle_half_angle", name: "Cone half angle", unit: "degrees", limits: (4., 35.), get: |s| match s.shape.nozzle { NozzleSpec::Cone { half_deg } => Some(half_deg), _ => None }, set: |s, v| if let NozzleSpec::Cone { half_deg } = &mut s.shape.nozzle { *half_deg = v } },
-    Input { key: "spike_length", name: "Spike length kept", unit: "share of the full spike", limits: (0.05, 1.), get: |s| match s.shape.nozzle { NozzleSpec::Spike { length, .. } => Some(length), _ => None }, set: |s, v| if let NozzleSpec::Spike { length, .. } = &mut s.shape.nozzle { *length = v } },
-    Input { key: "spike_tilt", name: "Tilt of the throat", unit: "degrees", limits: (0., 90.), get: |s| match s.shape.nozzle { NozzleSpec::Spike { tilt_deg, .. } => tilt_deg, _ => None }, set: |s, v| if let NozzleSpec::Spike { tilt_deg, .. } = &mut s.shape.nozzle { *tilt_deg = Some(v) } },
-    Input { key: "throat_radius_mm", name: "Throat radius", unit: "mm", limits: (1., 1000.), get: |s| Some(s.shape.throat_radius_mm), set: |s, v| s.shape.throat_radius_mm = v },
-    Input { key: "contraction", name: "Contraction ratio", unit: "", limits: (1.5, 15.), get: |s| Some(s.shape.contraction), set: |s, v| s.shape.contraction = v },
-    Input { key: "chamber_length", name: "Straight chamber length", unit: "throat radii", limits: (0.2, 30.), get: |s| Some(s.shape.cylinder), set: |s, v| s.shape.cylinder = v },
-    Input { key: "wall_k", name: "Wall temperature", unit: "K", limits: (250., 3000.), get: |s| s.wall.cooling.is_none().then_some(s.wall.temperature_k), set: |s, v| s.wall.temperature_k = v },
-    Input { key: "elements", name: "Injector elements", unit: "", limits: (1., 5000.), get: |s| s.injector.as_ref()?.elements.map(|n| n as f64), set: |s, v| if let Some(i) = &mut s.injector { i.elements = Some(v.round().max(1.) as usize) } },
-    Input { key: "drop_oxidizer", name: "Injector drop, oxidizer", unit: "share of pressure", limits: (0.02, 1.), get: |s| Some(s.injector.as_ref()?.drop_oxidizer), set: |s, v| if let Some(i) = &mut s.injector { i.drop_oxidizer = v } },
-    Input { key: "drop_fuel", name: "Injector drop, fuel", unit: "share of pressure", limits: (0.02, 1.), get: |s| Some(s.injector.as_ref()?.drop_fuel), set: |s, v| if let Some(i) = &mut s.injector { i.drop_fuel = v } },
-];
-
-/// A number with as many digits as its size deserves, and no trailing zeros.
-pub fn plain(v: f64) -> String {
-    let d = (3 - v.abs().max(1e-12).log10().floor() as i32).clamp(0, 6) as usize;
-    let t = format!("{v:.d$}");
-    if t.contains('.') { t.trim_end_matches('0').trim_end_matches('.').into() } else { t }
-}
-/// The name of a cause of uncertainty as a person would say it: inputs by their own names.
-pub fn cause(name: &str) -> String { INPUTS.iter().find(|i| i.key == name.replace(' ', "_")).map_or(name.into(), |i| i.name.to_lowercase()) }
 
 /// One input taken through evenly spaced values.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Vary { pub input: String, pub from: f64, pub to: f64, pub points: usize }
 impl Vary {
-    pub fn new(input: &'static Input, s: &Spec, points: usize) -> Option<Self> { input.range(s).map(|(from, to)| Self { input: input.key.into(), from, to, points }) }
+    pub fn new(input: &'static Input, s: &Case, points: usize) -> Option<Self> { input.range(s).map(|(from, to)| Self { input: input.key.into(), from, to, points }) }
     pub fn value(&self, k: usize) -> f64 { if self.points < 2 { self.from } else { self.from + (self.to - self.from) * k as f64 / (self.points - 1) as f64 } }
-    fn check(&self, s: &Spec) -> Result<&'static Input, String> {
-        let i = Input::find(&self.input).ok_or_else(|| format!("no input called {}; there are {}", self.input, INPUTS.iter().map(|i| i.key).collect::<Vec<_>>().join(", ")))?;
-        if i.get(s).is_none() { return Err(format!("{} has no {} to vary", s.name, i.name.to_lowercase())) }
+    fn check(&self, s: &Case) -> Result<&'static Input, String> {
+        let i = s.input(&self.input).ok_or_else(|| format!("{} has no {} to vary; it has {}", s.name(), self.input, s.inputs().map(|i| i.key).collect::<Vec<_>>().join(", ")))?;
         if !(self.from.is_finite() && self.to.is_finite() && self.from.min(self.to) >= i.limits.0 && self.from.max(self.to) <= i.limits.1) { return Err(format!("{} can go from {} to {}", i.name, i.limits.0, i.limits.1)) }
         if self.points == 0 || self.points > 500 { return Err("between 1 and 500 points, please".into()) }
         Ok(i)
@@ -92,7 +32,7 @@ pub enum Kind {
     /// What each assumption changes in the specific impulse: put back one by one from the textbook case, and swapped one at a time.
     Audit,
     /// This engine against another, with a band on the difference. `one_injector`: see `compare`.
-    Compare { with: Box<Spec>, #[serde(default)] with_assume: Assumptions, #[serde(default, skip_serializing_if = "Option::is_none")] one_injector: Option<bool> },
+    Compare { with: Box<Case>, #[serde(default)] with_assume: Assumptions, #[serde(default, skip_serializing_if = "Option::is_none")] one_injector: Option<bool> },
 }
 impl Kind {
     pub fn name(&self) -> &'static str { match self { Kind::Engine { .. } => "one engine", Kind::Sweep { .. } => "sweep", Kind::Map { .. } => "map", Kind::Audit => "assumption audit", Kind::Compare { .. } => "comparison" } }
@@ -122,7 +62,7 @@ impl Machine {
 #[serde(deny_unknown_fields)]
 pub struct Run {
     pub name: String,
-    pub engine: Spec,
+    pub engine: Case,
     #[serde(default, skip_serializing_if = "Assumptions::is_best")]
     pub assume: Assumptions,
     pub kind: Kind,
@@ -141,7 +81,7 @@ pub enum State { #[default] Waiting, Running, Paused, Stopped, Done }
 /// What one step found.
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct Part {
-    /// Central value, low and high end of its band, for `QUANTITIES` and for "peak_heat_flux" (which has no band).
+    /// Central value, low and high end of its band, for every quantity by its key; one without a band has all three the same.
     pub values: BTreeMap<String, [f64; 3]>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub trouble: Option<String>,
@@ -172,19 +112,18 @@ pub struct Record {
     pub seconds: f64,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub trouble: Option<String>,
-    /// The window's own settings for this engine, so that it can be put back on the controls.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub window: Option<serde_json::Value>,
 }
 
 /// One piece of a run that stands on its own.
 #[derive(Clone, Debug)]
-pub struct Step { pub key: String, pub label: String, pub at: Vec<f64>, pub engine: Spec, pub assume: Assumptions, band: bool, whole: bool }
+pub struct Step { pub key: String, pub label: String, pub at: Vec<f64>, pub engine: Case, pub assume: Assumptions, band: bool, whole: bool }
 
 impl Run {
     pub fn check(&self) -> Result<(), String> {
+        self.engine.check()?;
         match &self.kind {
             Kind::Sweep { vary, .. } => { vary.check(&self.engine)?; }
+            Kind::Compare { with, .. } => with.check().map_err(|e| format!("{}: {e}", with.name()))?,
             Kind::Map { x, y } => {
                 x.check(&self.engine)?; y.check(&self.engine)?;
                 if x.input == y.input { return Err("a map needs two different inputs".into()) }
@@ -203,22 +142,22 @@ impl Run {
     pub fn band(&self) -> bool { matches!(self.kind, Kind::Engine { band: true } | Kind::Sweep { band: true, .. } | Kind::Compare { .. }) }
     /// The steps, in the order they are shown.
     pub fn steps(&self) -> Vec<Step> {
-        let one = |key: String, label: String, at: Vec<f64>, engine: Spec, assume: Assumptions| Step { key, label, at, engine, assume, band: self.band(), whole: matches!(self.kind, Kind::Engine { .. } | Kind::Compare { .. }) };
+        let one = |key: String, label: String, at: Vec<f64>, engine: Case, assume: Assumptions| Step { key, label, at, engine, assume, band: self.band(), whole: matches!(self.kind, Kind::Engine { .. } | Kind::Compare { .. }) };
         match &self.kind {
-            Kind::Engine { .. } => vec![one("engine".into(), self.engine.name.clone(), vec![], self.engine.clone(), self.assume)],
-            Kind::Compare { with, with_assume, .. } => vec![one("a".into(), self.engine.name.clone(), vec![], self.engine.clone(), self.assume), one("b".into(), with.name.clone(), vec![], (**with).clone(), *with_assume)],
+            Kind::Engine { .. } => vec![one("engine".into(), self.engine.name().to_string(), vec![], self.engine.clone(), self.assume.clone())],
+            Kind::Compare { with, with_assume, .. } => vec![one("a".into(), self.engine.name().to_string(), vec![], self.engine.clone(), self.assume.clone()), one("b".into(), with.name().to_string(), vec![], (**with).clone(), with_assume.clone())],
             Kind::Sweep { vary, .. } => (0..vary.points).filter_map(|k| {
-                let (i, v) = (Input::find(&vary.input)?, vary.value(k));
+                let (i, v) = (self.engine.input(&vary.input)?, vary.value(k));
                 let mut s = self.engine.clone();
                 i.set(&mut s, v);
-                Some(one(format!("{}={v:.9}", i.key), format!("{} {}", i.name, plain(v)), vec![v], s, self.assume))
+                Some(one(format!("{}={v:.9}", i.key), format!("{} {}", i.name, plain(v)), vec![v], s, self.assume.clone()))
             }).collect(),
             Kind::Map { x, y } => (0..y.points).flat_map(|b| (0..x.points).map(move |a| (a, b))).filter_map(|(a, b)| {
-                let (i, j, u, v) = (Input::find(&x.input)?, Input::find(&y.input)?, x.value(a), y.value(b));
+                let (i, j, u, v) = (self.engine.input(&x.input)?, self.engine.input(&y.input)?, x.value(a), y.value(b));
                 let mut s = self.engine.clone();
                 i.set(&mut s, u);
                 j.set(&mut s, v);
-                Some(one(format!("{}={u:.9} {}={v:.9}", i.key, j.key), format!("{} {}, {} {}", i.name, plain(u), j.name.to_lowercase(), plain(v)), vec![u, v], s, self.assume))
+                Some(one(format!("{}={u:.9} {}={v:.9}", i.key, j.key), format!("{} {}, {} {}", i.name, plain(u), j.name.to_lowercase(), plain(v)), vec![u, v], s, self.assume.clone()))
             }).collect(),
             Kind::Audit => {
                 let up = self.assume.ladder(&self.engine).into_iter().map(|(l, a)| ("up", l, a));
@@ -230,7 +169,7 @@ impl Run {
     /// Two runs whose finished steps are interchangeable: the same but for what is varied, and housekeeping.
     fn same_solves(&self, o: &Run) -> bool {
         let family = |k: &Kind| match k { Kind::Engine { band } => (0, *band), Kind::Sweep { band, .. } => (1, *band), Kind::Map { .. } => (2, false), Kind::Audit => (3, false), Kind::Compare { .. } => (4, true) };
-        let with = |k: &Kind| match k { Kind::Compare { with, with_assume, .. } => Some((with.clone(), *with_assume)), _ => None };
+        let with = |k: &Kind| match k { Kind::Compare { with, with_assume, .. } => Some((with.clone(), with_assume.clone())), _ => None };
         self.engine == o.engine && self.assume == o.assume && self.effort == o.effort && family(&self.kind) == family(&o.kind) && with(&self.kind) == with(&o.kind)
     }
     fn plan(&self, steps: usize) -> Plan {
@@ -240,10 +179,10 @@ impl Run {
             Effort::Standard => Plan { nr: 48, band_nr: 24, cores, seconds: 0. },
             Effort::ByHand { nr, band_nr } => Plan { nr, band_nr, cores, seconds: 0. },
             Effort::Time { seconds } => {
-                let pairs = if self.band() { 3 + self.engine.uncertain.len() } else { 0 };
+                let pairs = if self.band() { pairs(&self.engine, &self.assume) } else { 0 };
                 // Many steps run side by side, each on one core; one or two steps spread their own solves over all of them.
                 let b = if steps >= cores { Budget { seconds: seconds * cores as f64 / steps as f64, cores: 1 } } else { Budget { seconds: seconds / steps.max(1) as f64, cores } };
-                Plan { cores, seconds, ..plan(&b, pilot(&self.engine), pairs) }
+                Plan { cores, seconds, ..plan(&b, pilot(&self.engine, &self.assume), pairs) }
             }
         };
         if !self.band() { p.band_nr = 0; }
@@ -255,7 +194,7 @@ impl Record {
         static COUNT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
         let t = SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |d| d.as_micros() as u64);
         let id = format!("{t:x}-{:x}{:x}", std::process::id(), COUNT.fetch_add(1, Ordering::Relaxed));
-        Self { id, place: t as f64 * 1e-6, run, state: State::Waiting, plan: None, parts: BTreeMap::new(), seconds: 0., trouble: None, window: None }
+        Self { id, place: t as f64 * 1e-6, run, state: State::Waiting, plan: None, parts: BTreeMap::new(), seconds: 0., trouble: None }
     }
     /// Take on an edited run, keeping the finished steps that are still true.
     pub fn edit(&mut self, run: Run) {
@@ -288,7 +227,8 @@ impl Record {
     }
     /// Everything found, as a table for a spreadsheet.
     pub fn csv(&self) -> String {
-        let q: Vec<(&str, &str)> = QUANTITIES.iter().copied().chain([("peak_heat_flux", "W/m2")]).collect();
+        // Only what this run's engines can give at all.
+        let q: Vec<(&str, &str)> = QUANTITIES.iter().filter(|q| self.parts.values().any(|p| p.values.contains_key(q.key))).map(|q| (q.key, q.unit)).collect();
         let quote = |s: &str| format!("\"{}\"", s.replace('"', "'"));
         let mut head = vec!["step".to_string()];
         match &self.run.kind { Kind::Sweep { vary, .. } => head.push(vary.input.clone()), Kind::Map { x, y } => head.extend([x.input.clone(), y.input.clone()]), _ => {} }
@@ -314,13 +254,13 @@ impl Record {
 /// Solve one step on the cores the caller runs on. None if it was stopped.
 fn solve(s: &Step, p: &Plan, watch: Watch) -> Option<Part> {
     let p = Plan { band_nr: if s.band { p.band_nr } else { 0 }, ..*p };
-    let r = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| assess_here(&s.engine, &s.assume, &p, watch))).unwrap_or_else(|_| Err("outside what the gas model covers".into()));
+    let r = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| assess_here(&s.engine, &s.assume, &p, watch))).unwrap_or_else(|_| Err("outside what the models cover".into()));
     match r {
         Err(e) if e == "stopped" => None,
         Err(e) => Some(Part { values: BTreeMap::new(), trouble: Some(e), full: None }),
         Ok((a, _)) => {
             let mut values: BTreeMap<String, [f64; 3]> = a.bands.iter().map(|(k, b)| (k.clone(), if s.band { [b.central, b.lo(), b.hi()] } else { [b.central; 3] })).collect();
-            values.insert("peak_heat_flux".into(), [a.peak_heat_flux; 3]);
+            values.extend(a.also.iter().map(|(k, v)| (k.clone(), [*v; 3])));
             Some(Part { values, trouble: None, full: s.whole.then(|| Box::new(a)) })
         }
     }
@@ -488,7 +428,7 @@ impl Shelf {
     pub fn duplicate(&self, id: &str) -> Option<String> {
         let (mut r, next) = self.read(|v| { let k = v.iter().position(|r| r.id == id)?; Some((v[k].clone(), v.get(k + 1).map(|n| n.place))) })?;
         let place = next.map_or(r.place + 1., |n| 0.5 * (r.place + n));
-        r = Record { place, window: r.window.clone(), state: State::Paused, ..Record::new(Run { name: format!("{} (copy)", r.run.name), ..r.run }) };
+        r = Record { place, state: State::Paused, ..Record::new(Run { name: format!("{} (copy)", r.run.name), ..r.run }) };
         let id = r.id.clone();
         self.add(r);
         Some(id)

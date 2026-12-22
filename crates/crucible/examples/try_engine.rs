@@ -10,7 +10,7 @@ fn main() {
             let o = run(&e, &Settings { nr, ..Default::default() });
             println!("{fu} nr {nr:2} {:5.2} s steps {} {}  ideal {:.2}  frictionless {:.2}  kinetic x{:.5}  Isp {:.3}  mdot {:.4}  heat {:.2} MW", t.elapsed().as_secs_f64(), o.steps, o.converged, o.ideal_isp, o.inviscid_isp, o.kinetic_factor, o.isp_vac, o.mdot, o.heat / 1e6);
             if nr == 16 {
-                for (n, w) in o.ledger.lines() { println!("     {n:32} {:7.3}%", 100. * w / o.ledger.available); }
+                for l in o.ledger.lines() { println!("     {:32} {:7.3}%", l.name, 100. * l.watts / o.ledger.available); }
                 let l = o.layer.last().unwrap();
                 println!("     layer at exit: displacement {:.2} mm, momentum {:.2} mm, Re_theta {:.0}; y+ max {:.2}", l.disp * 1e3, l.theta * 1e3, l.re_theta, o.layer.iter().map(|x| x.y_plus).fold(0., f64::max));
             }

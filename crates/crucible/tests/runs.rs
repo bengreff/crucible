@@ -1,8 +1,9 @@
 //! Runs, assumptions and comparisons: what a person relies on when they close the window or put two engines side by side.
-use crucible::{assess::*, assume::*, compare::compare, engine::{run, Settings}, plan::Plan, runs::*, spec::*};
+use crucible::{assess::*, case::*, compare::compare, engine::{run, Settings}, plan::Plan, runs::*, spec::*};
 use std::{path::PathBuf, sync::atomic::Ordering, time::Duration};
 
-fn example() -> Spec { serde_json::from_str(include_str!("../../../engines/hydrogen-oxygen.json")).unwrap() }
+fn gas() -> Spec { serde_json::from_str(include_str!("../../../engines/hydrogen-oxygen.json")).unwrap() }
+fn example() -> Case { gas().into() }
 fn folder(name: &str) -> PathBuf {
     let f = std::env::temp_dir().join(format!("crucible-test-{name}-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&f);
@@ -111,7 +112,7 @@ fn editing_keeps_what_is_still_true() {
     r.edit(wider.clone());
     assert_eq!((r.count(), r.state), ((3, 4), State::Paused));
     let mut other = wider;
-    other.engine.pressure_mpa = 5.;
+    other.engine.gas_mut().unwrap().pressure_mpa = 5.;
     r.edit(other);
     assert_eq!(r.count(), (0, 4));
 }
@@ -127,11 +128,11 @@ fn an_engine_against_itself_is_exactly_zero() {
 /// Two nozzles on one engine: what they share cancels, so the difference is known far better than either number.
 #[test]
 fn shared_causes_cancel() {
-    let long = example();
-    let mut short = example();
+    let long = gas();
+    let mut short = gas();
     short.name = "short nozzle".into();
     short.shape.nozzle = NozzleSpec::RaoBell { length: 0.6 };
-    let of = |s: &Spec| assess_as(s, &Assumptions::default(), &PLAN, Watch::default()).unwrap().0;
+    let of = |s: &Spec| assess_as(&s.into(), &Assumptions::default(), &PLAN, Watch::default()).unwrap().0;
     let (a, b) = (of(&long), of(&short));
     let c = compare(&a, &b, None).unwrap();
     let (d, own) = (&c.difference["isp_vac"], &a.bands["isp_vac"]);
@@ -149,29 +150,29 @@ fn shared_causes_cancel() {
 
 #[test]
 fn assumptions_do_what_they_say() {
-    let s = example();
+    let (s, c) = (gas(), example());
     let set = Settings { nr: 12, ..Default::default() };
-    let go = |a: Assumptions| solve(&s, &a, &set);
+    let go = |a: Assumptions| crucible::gas::outcome(&s, &a, &set);
     let full = go(Assumptions::default());
     let plain = run(&s.engine(), &set);
     assert_eq!((full.thrust_vac, full.mdot), (plain.thrust_vac, plain.mdot));
     // The textbook case is the ideal rocket.
-    let book = go(Assumptions::textbook());
+    let book = go(Assumptions::textbook(&c));
     assert!((book.isp_vac - full.ideal_isp).abs() < 1e-9, "{} {}", book.isp_vac, full.ideal_isp);
     assert!((book.ledger.residual / book.ledger.available).abs() < 1e-6, "{}", book.ledger.residual / book.ledger.available);
     // Each simplification of the flow or the chemistry has its known sign.
-    let with = |f: &dyn Fn(&mut Assumptions)| { let mut a = Assumptions::default(); f(&mut a); go(a) };
-    let one = with(&|a| a.flow = Dimensions::OneDimensional);
-    let eq = with(&|a| a.chemistry = Chemistry::Equilibrium);
-    let fr = with(&|a| a.chemistry = Chemistry::Frozen);
-    let slip = with(&|a| a.layer = Layer::None);
-    let lam = with(&|a| a.layer = Layer::Laminar);
-    let lost = with(&|a| a.heat = Heat::Lost);
+    let with = |l: &[(&str, &str)]| go(l.iter().fold(Assumptions::default(), |a, (i, k)| a.with(&c, i, k)));
+    let one = with(&[("flow", "one_dimensional")]);
+    let eq = with(&[("chemistry", "equilibrium")]);
+    let fr = with(&[("chemistry", "frozen")]);
+    let slip = with(&[("layer", "none")]);
+    let lam = with(&[("layer", "laminar")]);
+    let lost = with(&[("heat", "lost")]);
     println!("full {:.2}, one-dimensional {:.2}, equilibrium {:.2}, frozen {:.2}, no layer {:.2}, laminar {:.2}, heat lost {:.2}", full.isp_vac, one.isp_vac, eq.isp_vac, fr.isp_vac, slip.isp_vac, lam.isp_vac, lost.isp_vac);
     assert!(one.isp_vac > full.isp_vac && eq.isp_vac > full.isp_vac && fr.isp_vac < full.isp_vac && slip.isp_vac > full.isp_vac && lam.isp_vac > full.isp_vac && lost.isp_vac < full.isp_vac);
     for (n, o) in [("one", &one), ("frozen", &fr), ("none", &slip)] { assert!((o.ledger.residual / o.ledger.available).abs() < 2e-3, "{n} {}", o.ledger.residual / o.ledger.available); }
     // Freezing costs the same share in both flows.
-    let f1 = with(&|a| (a.flow, a.chemistry) = (Dimensions::OneDimensional, Chemistry::Frozen));
+    let f1 = with(&[("flow", "one_dimensional"), ("chemistry", "frozen")]);
     println!("kept by freezing: along the flow {:.4}, one-dimensional {:.4}", fr.kinetic_factor, f1.kinetic_factor);
     assert!((fr.kinetic_factor - f1.kinetic_factor).abs() < 1e-9 && fr.kinetic_factor < 0.99);
 }
@@ -191,24 +192,6 @@ fn the_audit_adds_up() {
     assert!((sum - full.bands["isp_vac"].central).abs() < 1e-9);
     assert_eq!(up.len(), 7);
     assert!(swap.len() >= 8);
-}
-
-/// Every input that can be varied reads back what was set, on engines that have it.
-#[test]
-fn inputs_read_back() {
-    let mut s = example();
-    s.injector = Some(serde_json::from_str(r#"{"element":"shear_coax","elements":100}"#).unwrap());
-    let mut n = 0;
-    for i in INPUTS {
-        let Some((a, b)) = i.range(&s) else { continue };
-        assert!(a < b, "{}", i.key);
-        let mut t = s.clone();
-        i.set(&mut t, b);
-        assert_eq!(i.get(&t), Some(b), "{}", i.key);
-        n += 1;
-    }
-    println!("{n} inputs");
-    assert!(n >= 10);
 }
 
 /// The other computer's side: it works on a file in place, going on from the parts already there. And the table has a row for each point.

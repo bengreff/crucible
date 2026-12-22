@@ -10,7 +10,7 @@ use crate::{
     equilibrium::{Mixture, State},
     flow::{self, Flow, HotGas, W5},
     kinetics::{impulse, Chemistry},
-    ledger::{Element, Ledger},
+    ledger::{Element, Ledger, Loss},
     mesh::{Mesh, Side},
     region::Region,
     spike::{self, Built, Spike},
@@ -381,7 +381,7 @@ pub fn run(e: &Engine, s: &Settings) -> Outcome {
             Some(Element { dm, uz, ut, force: a * fl[1] - dm * uz, bound, thermal: h_tot - 0.5 * (uz * uz + ut * ut) - dead.h - bound, unmixed: 0. })
         }).collect();
         let m: f64 = elements.iter().map(|x| x.dm).sum();
-        Ledger::new(&elements, m * (e.supply.h0 - dead.h), 0.)
+        Ledger::new(&elements, m * (e.supply.h0 - dead.h))
     };
 
     let mut used = &gas;
@@ -391,6 +391,8 @@ pub fn run(e: &Engine, s: &Settings) -> Outcome {
     let (mut outside, mut air, mut skies) = (vec![], vec![], vec![]);
     let mut base = None;
     let broken = std::cell::Cell::new(false);
+    // Share of the walls' heat that comes back with the propellant.
+    let mut returned = 0.;
     let picture = |f: &Gasflow| -> Field {
         let (m, table) = (&f.mesh, f.medium.table);
         let cells = f.w.iter().map(|w| {
@@ -464,6 +466,7 @@ pub fn run(e: &Engine, s: &Settings) -> Outcome {
         let heat: f64 = lines.iter().map(|l| l.heat).sum();
         // Second pass: displaced walls, and regenerative heat back in the chamber.
         let h1 = e.supply.h0 + back.unwrap_or(if e.regenerative { heat / first.1 } else { 0. });
+        if heat != 0. { returned = ((h1 - e.supply.h0) * first.1 / heat).clamp(0., 1.) }
         let t = std::time::Instant::now();
         gas2 = prepare(&e.supply, e.p0, h1, eps, e.plug.is_some()).0;
         apart(t);
@@ -531,7 +534,12 @@ pub fn run(e: &Engine, s: &Settings) -> Outcome {
             skies.push((*p, picture(&f)));
         }
     }
-    if s.friction || e.plug.is_some() { ledger.book(thrust, mdot, |l| &mut l.friction) }
+    if s.friction || e.plug.is_some() {
+        ledger.book(thrust, mdot, Loss::Friction);
+        let heat: f64 = lines.iter().map(|l| l.heat).sum();
+        ledger.through_walls(heat * (1. - returned));
+        ledger.recirculated = heat * returned;
+    }
 
     // Finite-rate chemistry along five streamlines, each carrying a fifth of the flow.
     let mut kinetic_factor = 1.;
@@ -585,7 +593,7 @@ pub fn run(e: &Engine, s: &Settings) -> Outcome {
             den += u + p_end / (rho * u);
         }
         if den > 0. { kinetic_factor = num / den }
-        ledger.book(thrust * kinetic_factor, mdot, |l| &mut l.bound);
+        ledger.book(thrust * kinetic_factor, mdot, Loss::Bound);
         // The gas's own thrust shrinks; what the surroundings push does not.
         for x in &mut outside { x.1 = (x.1 + x.0 * here.region.closing_area()) * kinetic_factor - x.0 * here.region.closing_area() }
         thrust *= kinetic_factor;

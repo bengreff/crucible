@@ -9,13 +9,17 @@ const RAO: [(f64, [f64; 8], [f64; 8]); 3] = [
     (0.8, [21.5, 23.0, 26.3, 28.8, 30.0, 31.0, 31.5, 33.5], [14.0, 13.0, 11.0, 9.0, 8.5, 8.0, 7.5, 7.0]),
     (0.9, [20.0, 21.0, 24.0, 27.0, 28.5, 29.5, 30.2, 32.0], [11.5, 10.5, 8.0, 7.0, 6.5, 6.0, 6.0, 6.0]),
 ];
-/// A bell of the given length fraction (0.6, 0.8 or 0.9) with the chart's angles.
+/// A bell of the given length fraction with the chart's angles, read between its 60, 80 and 90% lines; outside them, the nearest line's.
 pub fn rao_bell(eps: f64, length: f64) -> Nozzle {
-    let row = RAO.iter().find(|r| (r.0 - length).abs() < 1e-9).expect("chart has 60, 80 and 90% bells");
     let x = eps.clamp(EPS[0], EPS[7]);
     let k = EPS.partition_point(|e| *e <= x).clamp(1, 7);
     let f = (x / EPS[k - 1]).ln() / (EPS[k] / EPS[k - 1]).ln();
-    Nozzle::Bell { start_deg: row.1[k - 1] + f * (row.1[k] - row.1[k - 1]), end_deg: row.2[k - 1] + f * (row.2[k] - row.2[k - 1]), length }
+    let at = |row: &(f64, [f64; 8], [f64; 8])| (row.1[k - 1] + f * (row.1[k] - row.1[k - 1]), row.2[k - 1] + f * (row.2[k] - row.2[k - 1]));
+    if let Some(r) = RAO.iter().find(|r| (r.0 - length).abs() < 1e-9) { let (start_deg, end_deg) = at(r); return Nozzle::Bell { start_deg, end_deg, length } }
+    let i = if length < RAO[1].0 { 0 } else { 1 };
+    let g = ((length - RAO[i].0) / (RAO[i + 1].0 - RAO[i].0)).clamp(0., 1.);
+    let (a, b) = (at(&RAO[i]), at(&RAO[i + 1]));
+    Nozzle::Bell { start_deg: a.0 + g * (b.0 - a.0), end_deg: a.1 + g * (b.1 - a.1), length }
 }
 
 /// Contraction ratio against throat diameter [m] (Humble et al.'s fit, secondary source).

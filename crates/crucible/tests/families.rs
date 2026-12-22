@@ -1,0 +1,121 @@
+//! Every engine family through the one format: files, checks, answers, bands and comparisons.
+use crucible::{assess::*, case::*, compare::compare, ledger::*, plan::Plan};
+const PLAN: Plan = Plan { nr: 16, band_nr: 16, cores: 4, seconds: 0. };
+
+/// What is written is read back, and a file without a family is a gas engine.
+#[test]
+fn files_come_back() {
+    for f in Family::ALL {
+        let c = f.example();
+        c.check().unwrap();
+        let text = serde_json::to_string_pretty(&c).unwrap();
+        assert_eq!(Case::read(&text).unwrap(), c);
+        assert_eq!(serde_json::from_str::<Case>(&text).unwrap(), c);
+    }
+    assert_eq!(Case::read(include_str!("../../../engines/hydrogen-oxygen.json")).unwrap().family(), Family::Gas);
+    assert!(Case::read(r#"{"family":"warp"}"#).unwrap_err().contains("warp"));
+    assert!(serde_json::from_str::<Assumptions>(r#"{"flow":"three_dimensional"}"#).is_err());
+}
+
+/// Every input reads back what was set, stays inside its own suggested range, and moves nothing else.
+#[test]
+fn inputs_read_back() {
+    let mut all: Vec<Case> = Family::ALL.map(|f| f.example()).into();
+    all[0].gas_mut().unwrap().injector = Some(serde_json::from_str(r#"{"element":"shear_coax","elements":100}"#).unwrap());
+    for c in all {
+        let mut n = 0;
+        for i in c.inputs() {
+            let (a, b) = i.range(&c).unwrap();
+            assert!(a < b && a >= i.limits.0 && b <= i.limits.1, "{}", i.key);
+            let mut t = c.clone();
+            i.set(&mut t, b);
+            assert!((i.get(&t).unwrap() / b - 1.).abs() < 1e-9, "{}", i.key);
+            for j in c.inputs().filter(|j| j.key != i.key) { assert!((j.get(&t).unwrap() / j.get(&c).unwrap() - 1.).abs() < 1e-9 || j.get(&c) == Some(0.), "{} moved {}", i.key, j.key); }
+            n += 1;
+        }
+        println!("{}: {n} inputs", c.name());
+        assert!(n >= 5);
+    }
+}
+
+/// Mistakes are caught before a solver sees them, and named.
+#[test]
+fn mistakes_are_named() {
+    let gas = |f: &dyn Fn(&mut crucible::spec::Spec)| { let mut c = Family::Gas.example(); f(c.gas_mut().unwrap()); c.check().unwrap_err() };
+    use crucible::spec::*;
+    let burned = |o: &str, f: &str, r: f64| Feed::Burned { oxidizer: o.into(), fuel: [(f.to_string(), 1.)].into(), mixture_ratio: r };
+    assert!(gas(&|s| s.feed = burned("LOX", "CH4(L)", 3.4)).contains("did you mean \"O2(L)\""));
+    assert!(gas(&|s| s.feed = burned("O2(L)", "CH4(L)", -1.)).contains("mixture ratio is -1"));
+    assert!(gas(&|s| s.shape.contraction = 0.8).contains("contraction"));
+    assert!(gas(&|s| s.shape.expansion = f64::NAN).contains("expansion"));
+    assert!(gas(&|s| { s.uncertain.clear(); s.feed = Feed::Heated { gas: "H2".into(), temperature_k: 12_000. } }).contains("plasma"));
+    let plasma = |f: &dyn Fn(&mut crucible::magnetic::Thruster)| { let mut t = crucible::magnetic::Thruster::default(); f(&mut t); t.check().unwrap_err() };
+    assert!(plasma(&|t| t.gas = "Unobtainium".into()).contains("Unobtainium"));
+    assert!(plasma(&|t| t.flow_g_s = 70.).contains("times the field's"));
+    assert!(plasma(&|t| t.entrance_m = -0.1).contains("weaken"));
+    let beam = |f: &dyn Fn(&mut crucible::beam::BeamedCore)| { let mut t = crucible::beam::BeamedCore::default(); f(&mut t); t.check().unwrap_err() };
+    assert!(beam(&|t| t.birth = 2.).contains("place of annihilation"));
+}
+
+/// The books of every family close, and what the four stages keep multiplies to the efficiency.
+#[test]
+fn books_close() {
+    for f in Family::ALL {
+        let c = f.example();
+        let a = c.solve(&Assumptions::default(), &Solve::default());
+        assert!(a.converged);
+        let l = &a.ledger;
+        let k = l.kept();
+        println!("{}: efficiency {:.4}, of the steerable part {:.4}, kept {k:.4?}, not accounted for {:+.1e}", c.name(), l.eta(), l.eta_steerable(), l.residual / l.available);
+        assert!((l.residual / l.available).abs() < 1e-5, "{}", l.residual / l.available);
+        assert!((k.iter().product::<f64>() - l.eta() - l.residual / l.available).abs() < 1e-9);
+        let back: Ledger = serde_json::from_str(&serde_json::to_string(l).unwrap()).unwrap();
+        assert!((back.losses() / l.losses() - 1.).abs() < 1e-12);
+    }
+}
+
+/// Bands, and comparisons across families, need nothing of their own from a family.
+#[test]
+fn any_two_can_be_compared() {
+    let of = |f: Family| assess_as(&f.example(), &Assumptions::default(), &PLAN, Watch::default()).unwrap().0;
+    let (a, b) = (of(Family::Beam), of(Family::Gas));
+    for x in [&a, &b] { let i = &x.bands["isp_vac"]; assert!(i.lo() < i.central && i.central < i.hi()); }
+    let c = compare(&a, &b, None).unwrap();
+    println!("{}", c.verdict("efficiency"));
+    assert!(c.together.is_empty() || c.together.iter().all(|t| t.starts_with("grid")), "{:?}", c.together);
+    assert!(c.notes.iter().any(|n| n.contains("different families")));
+    let same = compare(&a, &a, None).unwrap();
+    assert!(same.difference.values().all(|d| d.lo() == 0. && d.hi() == 0.));
+}
+
+/// An even cone of particles near the speed of light, against its closed form (check L6c of docs/LEDGER.md).
+#[test]
+fn a_fast_cone_has_its_closed_form() {
+    let (alpha, beta, n) = (15f64.to_radians(), 0.81f64, 400);
+    let u = beta / (1. - beta * beta).sqrt() * C;
+    let e: Vec<Element> = (0..n).map(|k| { let (a, b) = (alpha * k as f64 / n as f64, alpha * (k + 1) as f64 / n as f64); let m = 0.5 * (a + b); Element { dm: (a.cos() - b.cos()) / (1. - alpha.cos()), uz: u * m.cos(), ut: u * m.sin(), ..Default::default() } }).collect();
+    let g = |u: f64| (1. + (u / C).powi(2)).sqrt();
+    let l = Ledger::fast(&e, (g(u) - 1.) * C * C, (g(u) - 1.) * C * C);
+    let lambda = 0.5 * (1. + alpha.cos());
+    let eta = (g(lambda * u) - 1.) / (g(u) - 1.);
+    println!("efficiency {:.8} against {eta:.8}", l.eta());
+    assert!((l.eta() - eta).abs() < 1e-5 && (l.residual / l.available).abs() < 1e-12);
+    // Far below the speed of light it is the ordinary ledger.
+    let slow: Vec<Element> = e.iter().map(|e| Element { uz: e.uz * 1e-5, ut: e.ut * 1e-5, thermal: 1e5, ..*e }).collect();
+    let (a, b) = (Ledger::fast(&slow, 1e9, 1e9), Ledger::new(&slow, 1e9));
+    assert!((a.jet / b.jet - 1.).abs() < 1e-9 && (a.lost[Loss::Transverse] / b.lost[Loss::Transverse] - 1.).abs() < 1e-9);
+}
+
+/// The published nozzle with its own assumptions lands where the separate study of it did (docs/validation/beamed_core): 0.734 of the momentum
+/// with the measured spectrum when a pion that crosses the bore still counts, less without those.
+#[test]
+fn beamed_core_agrees_with_the_study() {
+    let c = Family::Beam.example();
+    let a = c.solve(&Assumptions::default(), &Solve { nr: 32, ..Default::default() });
+    let Detail::Beam(o) = &a.detail else { unreachable!() };
+    println!("momentum turned into thrust {:.4}, mean momentum {:.0} MeV/c, shares {:.3?}", a.get("momentum_share"), o.momentum, o.shares);
+    assert!((o.momentum - 330.).abs() < 4.);
+    assert!(a.get("momentum_share") > 0.68 && a.get("momentum_share") < 0.734);
+    let perfect = c.solve(&Assumptions::default().with(&c, "steering", "perfect"), &Solve::default());
+    assert!((perfect.get("momentum_share") - 1.).abs() < 1e-9);
+}

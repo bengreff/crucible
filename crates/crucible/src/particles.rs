@@ -135,8 +135,9 @@ pub struct Rules<'a> {
 pub struct End {
     pub fate: Fate,
     pub last: Particle,
-    /// Momentum carried off by neutrinos on the way [MeV/c].
+    /// Momentum [MeV/c] and energy [MeV] carried off by neutrinos on the way.
     pub neutrinos: [f64; 3],
+    pub neutrino_energy: f64,
     pub path: f64,
 }
 
@@ -168,8 +169,10 @@ fn pion_decay(p: &Particle, rng: &mut Rng) -> (Particle, [f64; 3]) {
 }
 
 /// Follow one particle until it escapes, is absorbed, or runs out of path.
-pub fn follow(mut a: Particle, w: &Rules, rng: &mut Rng) -> End {
-    let mut nu = [0.; 3];
+pub fn follow(a: Particle, w: &Rules, rng: &mut Rng) -> End { follow_seen(a, w, rng, &mut |_| {}) }
+/// The same, telling every place it passes.
+pub fn follow_seen(mut a: Particle, w: &Rules, rng: &mut Rng, seen: &mut dyn FnMut([f64; 3])) -> End {
+    let (mut nu, mut nu_e) = ([0.; 3], 0.);
     let mut path = 0.;
     let ctau = |m: f64| if m == PION { PION_CTAU } else if m == MUON { MUON_CTAU } else { f64::INFINITY };
     // Path to decay, in the laboratory: c tau p / m times an exponential deviate.
@@ -193,17 +196,19 @@ pub fn follow(mut a: Particle, w: &Rules, rng: &mut Rng) -> End {
         b_here = norm2(b).sqrt();
         path += ds;
         life -= ds;
+        seen(a.x);
         if let Some(fate) = (w.end)(a.x[0].hypot(a.x[1]), a.x[2]) {
-            return End { fate, last: a, neutrinos: nu, path };
+            return End { fate, last: a, neutrinos: nu, neutrino_energy: nu_e, path };
         }
         if decays {
             let (m, n) = pion_decay(&a, rng);
+            nu_e += norm2(n).sqrt();
             a = m;
             nu = std::array::from_fn(|k| nu[k] + n[k]);
             life = draw(&a, rng);
         }
     }
-    End { fate: Fate::Trapped, last: a, neutrinos: nu, path }
+    End { fate: Fate::Trapped, last: a, neutrinos: nu, neutrino_energy: nu_e, path }
 }
 
 /// Follow many particles in parallel; particle k comes from `source(k, rng)`.

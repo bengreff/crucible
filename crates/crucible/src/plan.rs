@@ -1,6 +1,6 @@
 //! Spending a compute budget: from how long, on how many cores, to which grids and how many error runs.
 //! A short pilot on the engine itself measures its cost, so the plan holds on any machine and for any shape.
-use crate::{engine::*, spec::Spec};
+use crate::case::{Assumptions, Case, End, Solve};
 use serde::{Deserialize, Serialize};
 
 /// What the user is willing to spend.
@@ -60,16 +60,18 @@ pub fn plan(b: &Budget, pilot: f64, pairs: usize) -> Plan {
 /// A question for another computer: this engine, and either a budget to spend as well as possible or a plan set by hand.
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct Request {
-    pub spec: Spec,
+    #[serde(alias = "spec")]
+    pub engine: Case,
+    #[serde(default, skip_serializing_if = "Assumptions::is_best")]
+    pub assume: Assumptions,
     pub budget: Budget,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub plan: Option<Plan>,
 }
 /// Single-core seconds per unit of work for this engine, measured at 12 cells across.
-pub fn pilot(spec: &Spec) -> f64 {
-    let e = spec.engine();
-    run(&e, &Settings { nr: 12, ..Default::default() }).seconds / work(12)
-}
+pub fn pilot(case: &Case, a: &Assumptions) -> f64 { case.solve(a, &Solve { nr: 12, ..Default::default() }).seconds / work(12) }
+/// Pairs of error runs this engine's band takes.
+pub fn pairs(case: &Case, a: &Assumptions) -> usize { case.causes(a).iter().flat_map(|c| &c.ends).filter(|e| !matches!(e, End::Model(k, _) if case.derived(k))).count().div_ceil(2) }
 
 #[cfg(test)]
 mod tests {

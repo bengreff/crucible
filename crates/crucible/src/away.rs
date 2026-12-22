@@ -26,7 +26,7 @@ pub fn run(r: &Record, stop: &AtomicBool, hear: &mut dyn FnMut(&Record)) -> Resu
     let mut h = DefaultHasher::new();
     serde_json::to_string(&(&r.run.engine, &r.run.assume, &r.run.kind, &r.run.effort, r.run.cores())).map_err(|e| e.to_string())?.hash(&mut h);
     let name = format!("{}-{:08x}", r.id, h.finish() as u32);
-    let ask = Record { state: State::Running, window: None, ..r.clone() };
+    let ask = Record { state: State::Running, ..r.clone() };
     let mut text = serde_json::to_string(&ask).map_err(|e| e.to_string())?;
     let (mut lost, mut seen) = (0, usize::MAX);
     loop {

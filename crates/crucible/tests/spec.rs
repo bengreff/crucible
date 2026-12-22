@@ -1,5 +1,5 @@
 //! The input format people write, and the band built on it.
-use crucible::{assess::*, contour::*, engine::*, spec::*};
+use crucible::{assess::*, case::*, contour::*, engine::*, gas::{ledger, numbers}, spec::*};
 use std::path::Path;
 
 fn example(name: &str) -> Spec {
@@ -16,7 +16,7 @@ fn files_round_trip_and_reject_typos() {
     }
     let text = serde_json::to_string(&example("hydrogen-oxygen.json")).unwrap();
     assert!(serde_json::from_str::<Spec>(&text.replace("pressure_mpa\":7", "presure_mpa\":7")).is_err(), "a misspelled input must not pass silently");
-    assert!(example("nuclear-thermal.json").shifted("mixture_ratio", 0.1).is_err());
+    assert!(Case::from(example("nuclear-thermal.json")).shifted("mixture_ratio", 0.1).is_err());
 }
 
 /// The mixing loss takes exactly its share: Isp scales with it, jet efficiency with its square, and the ledger still closes.
@@ -25,7 +25,7 @@ fn mixing_loss_is_booked_once() {
     let s = example("hydrogen-oxygen.json");
     let o = run(&s.engine(), &Settings { nr: 8, ..Default::default() });
     let (a, b) = (numbers(&o, 1.), numbers(&o, 0.97));
-    assert!((b[0] / a[0] - 0.97).abs() < 1e-12);
+    assert!((b["isp_vac"] / a["isp_vac"] - 0.97).abs() < 1e-12);
     let l = ledger(&o, 0.97);
     assert!((l.eta() / o.ledger.eta() - 0.97 * 0.97).abs() < 1e-9, "{} {}", l.eta(), o.ledger.eta());
     assert!((l.residual - o.ledger.residual / 0.97).abs() < 1e-6 * l.available);
@@ -75,7 +75,7 @@ fn a_long_solve_can_be_stopped() {
     let stop: &'static AtomicBool = Box::leak(Box::new(AtomicBool::new(false)));
     std::thread::spawn(move || { std::thread::sleep(Duration::from_millis(800)); stop.store(true, Ordering::Relaxed); });
     let t = Instant::now();
-    let r = crucible::assess::assess_until(&spec, &crucible::plan::Plan { nr: 64, band_nr: 0, cores: 2, seconds: 0. }, Some(stop));
+    let r = assess_as(&spec.into(), &Assumptions::default(), &crucible::plan::Plan { nr: 64, band_nr: 0, cores: 2, seconds: 0. }, Watch { stop: Some(stop), tell: None });
     assert_eq!(r.err().as_deref(), Some("stopped"));
     assert!(t.elapsed() < Duration::from_secs(8), "took {:?}", t.elapsed());
 }

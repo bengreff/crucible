@@ -185,7 +185,7 @@ fn thrust_is_the_push_on_the_coils() {
     let b = CoilSet::new(&[coil]).field(0., 0.)[1];
     let pressure = 0.1 * b * b / (2. * MU0);
     let off: Vec<f64> = [16, 32].iter().map(|n| {
-        let o = MagneticNozzle { coils: vec![coil], from: 0., to: 0.15, radius: 0.02, density: 5. / 3. * pressure / 1e10, pressure, mach: 1.05, gamma: 5. / 3. }.run(*n);
+        let o = MagneticNozzle { coils: vec![coil], from: 0., to: 0.15, radius: 0.02, density: 5. / 3. * pressure / 1e10, pressure, mach: 1.05, gamma: 5. / 3., halo: HALO, tolerance: 1e-6 }.run(*n);
         let gained = o.leaves - o.enters;
         println!("{n} cells: exhaust gains {gained:.2} N, coils {:.2}, own field {:.2}; efficiency {:.3}, settled {}", o.on_coils, o.own_field, o.efficiency, o.converged);
         assert!(o.converged);
