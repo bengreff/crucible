@@ -7,7 +7,7 @@ pub const CORES: usize = 28;
 
 /// Ask once: a result, or `None` while it is still being worked out.
 fn ask(text: &str) -> Result<Option<Assessment>, String> {
-    let mut c = Command::new("ssh").args(["-o", "BatchMode=yes", "-o", "ConnectTimeout=8", HOST, "wsl -d Ubuntu -- /home/greff/crucible-core/tools/backhouse_serve.sh"])
+    let mut c = Command::new("ssh").args(["-o", "BatchMode=yes", "-o", "ConnectTimeout=8", HOST, "wsl -d Ubuntu -- /home/greff/crucible-app/tools/backhouse_serve.sh"])
         .stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::null()).spawn().map_err(|e| e.to_string())?;
     c.stdin.take().unwrap().write_all(text.as_bytes()).map_err(|e| e.to_string())?;
     let out = c.wait_with_output().map_err(|e| e.to_string())?;

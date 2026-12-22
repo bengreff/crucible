@@ -24,7 +24,7 @@ computed and is unopened. **Blind:** case 1 for everyone; cases 2, 3 and 4 only 
 Cases 3 and 4 are read from graphs by eye (about 0.5 points, 2 s and 3 MW/m2).
 
 ## What this says
-1. **The frictionless flow is good.** Wall pressure is right within about 5% out to area ratio 1000, and case 2's thrust within 1%.
+1. **The frictionless flow is good.** Wall pressure is right within 7% RMS out to area ratio 500 (blind, case 1) and 11% beyond, and case 2's thrust within 1%.
 2. **Burning is assumed too poor for good hydrogen injectors.** Case 2 reached 98.6 to 100.2% of ideal c*; the class average of 98% (97.8 to 99.0) was derived from rated engines. That is most of case 2's Isp miss.
 3. **Friction and wall heat are too high where the wall layer is thin.** Case 1's Isp lies between a turbulent layer (455 s for reading 112) and a laminar one (474 s; measured 468.9). Its thrust coefficient is 3.4% low for that reason. Case 2's
    heat flux is 1.4 to 1.7 times too high up to area ratio 500, although its layer should be turbulent. **Not explained yet.**
