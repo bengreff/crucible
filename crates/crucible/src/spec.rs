@@ -52,7 +52,7 @@ fn four() -> f64 { 4. }
 fn thirty() -> f64 { 30. }
 fn up() -> f64 { 1.5 }
 fn down() -> f64 { 0.382 }
-#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case", deny_unknown_fields)]
 pub enum NozzleSpec {
     /// Rao's thrust-optimized bell at 0.6, 0.8 or 0.9 of a 15 degree cone's length.
@@ -61,6 +61,17 @@ pub enum NozzleSpec {
     Cone { half_deg: f64 },
     /// Drawn by hand: wall radii in throat radii at 20, 40, 60 and 80% of the way from the throat arc to the exit.
     Drawn { start_deg: f64, length: f64, radii: [f64; 4] },
+    /// A wall given as measured points, each its distance from the throat and its radius, both in throat radii. The wall is cut where its
+    /// area ratio reaches `expansion`, or carried on straight to there. Points ahead of the throat (negative distances) replace the
+    /// chamber's shape too.
+    Points {
+        #[serde(deserialize_with = "checked")]
+        wall: Vec<[f64; 2]>,
+        /// How far the smooth wall may pass from the points (RMS), in throat radii: the error of the measurement. 0 goes through them all,
+        /// scatter included, and scatter in a wall makes false waves in the flow.
+        #[serde(default)]
+        error: f64,
+    },
     /// A plug nozzle ("aerospike"): an annular throat around a central spike. `throat_radius_mm` is then the radius of a round throat
     /// of the same area, and `expansion` the area inside the shroud's lip over it.
     Spike {
@@ -72,6 +83,10 @@ pub enum NozzleSpec {
         #[serde(default)]
         profile: Profile,
     },
+}
+fn checked<'a, D: serde::Deserializer<'a>>(d: D) -> Result<Vec<[f64; 2]>, D::Error> {
+    let wall = Vec::<[f64; 2]>::deserialize(d)?;
+    fault(&wall).map_or(Ok(wall), |x| Err(serde::de::Error::custom(x)))
 }
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -87,7 +102,7 @@ pub struct WallSpec {
 /// Measured combustion efficiency of research injectors by class: 50th, 10th and 90th percentiles, every source weighing the same
 /// (data/calibration/injector_cstar_efficiency.csv, tools/injector_classes.py).
 // The upper end is not from the engines above: ten firings of a liquid-oxygen and hydrogen injector gave 98.6 to 100.2% of ideal c*
-// (NASA TP-1999-208522, case 2 of docs/validation/hotfire).
+// (NASA TP-1999-208522, docs/validation/hydrogen_lox).
 pub const GAS_LIQUID: [f64; 3] = [0.980, 0.978, 1.];
 pub const LIQUID_HYDROCARBON: [f64; 3] = [0.967, 0.939, 0.992];
 pub const LIQUID_STORABLE: [f64; 3] = [0.941, 0.877, 0.973];
@@ -123,11 +138,12 @@ impl Spec {
     }
     pub fn chamber(&self) -> Chamber {
         let s = &self.shape;
-        let nozzle = match s.nozzle {
-            NozzleSpec::RaoBell { length } => rao_bell(s.expansion, length),
-            NozzleSpec::Bell { start_deg, end_deg, length } => Nozzle::Bell { start_deg, end_deg, length },
-            NozzleSpec::Cone { half_deg } => Nozzle::Cone { half_deg },
-            NozzleSpec::Drawn { start_deg, length, radii } => Nozzle::Drawn { start_deg, length, radii },
+        let nozzle = match &s.nozzle {
+            &NozzleSpec::RaoBell { length } => rao_bell(s.expansion, length),
+            &NozzleSpec::Bell { start_deg, end_deg, length } => Nozzle::Bell { start_deg, end_deg, length },
+            &NozzleSpec::Cone { half_deg } => Nozzle::Cone { half_deg },
+            &NozzleSpec::Drawn { start_deg, length, radii } => Nozzle::Drawn { start_deg, length, radii },
+            NozzleSpec::Points { wall, error } => Nozzle::Points { wall: wall.clone(), error: *error },
             // The injector only needs a chamber of the same areas.
             NozzleSpec::Spike { .. } => Nozzle::Cone { half_deg: 15. },
         };
