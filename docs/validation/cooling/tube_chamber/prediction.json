@@ -1,0 +1,675 @@
+{
+  "case": "NASA Lewis hydrogen-oxygen chamber with 150 hydrogen-cooled steel tubes",
+  "columns": "central value, plus or minus (root sum of squares)",
+  "note": "wall_k is the hottest point of the tube crown; drops exclude manifolds",
+  "predictions": [
+    {
+      "coolant_rise_k": [
+        67.7101131972286,
+        11.661381779273064
+      ],
+      "pressure_drop_mpa": [
+        0.5982020880738743,
+        0.09100077398198005
+      ],
+      "run": 44.0,
+      "stations": [
+        {
+          "coolant_k": [
+            32.5,
+            0.8
+          ],
+          "coolant_mpa": [
+            4.193,
+            0.007
+          ],
+          "flux_mw_m2": [
+            6.18,
+            1.15
+          ],
+          "wall_k": [
+            405.0,
+            141.0
+          ],
+          "z_mm": 203.86
+        },
+        {
+          "coolant_k": [
+            43.4,
+            2.0
+          ],
+          "coolant_mpa": [
+            3.83,
+            0.077
+          ],
+          "flux_mw_m2": [
+            17.98,
+            3.25
+          ],
+          "wall_k": [
+            535.0,
+            176.0
+          ],
+          "z_mm": 31.75
+        },
+        {
+          "coolant_k": [
+            45.1,
+            2.3
+          ],
+          "coolant_mpa": [
+            3.479,
+            0.164
+          ],
+          "flux_mw_m2": [
+            23.78,
+            4.23
+          ],
+          "wall_k": [
+            606.0,
+            202.0
+          ],
+          "z_mm": 0.0
+        },
+        {
+          "coolant_k": [
+            51.5,
+            4.3
+          ],
+          "coolant_mpa": [
+            3.575,
+            0.159
+          ],
+          "flux_mw_m2": [
+            16.79,
+            2.53
+          ],
+          "wall_k": [
+            735.0,
+            284.0
+          ],
+          "z_mm": -53.98
+        },
+        {
+          "coolant_k": [
+            74.1,
+            9.2
+          ],
+          "coolant_mpa": [
+            3.662,
+            0.137
+          ],
+          "flux_mw_m2": [
+            9.15,
+            1.06
+          ],
+          "wall_k": [
+            1214.0,
+            386.0
+          ],
+          "z_mm": -222.1
+        }
+      ],
+      "warnings": [
+        "The stainless 347 wall is too hot 167 mm upstream of the throat: 1291 K against a limit of 1150 K (soft and oxidizing above this).",
+        "The hot wall yields a little on every firing, as most high-pressure chambers do, so it has a limited number of starts."
+      ]
+    },
+    {
+      "coolant_rise_k": [
+        51.996325038519146,
+        9.515460464936147
+      ],
+      "pressure_drop_mpa": [
+        0.9306089482224416,
+        0.14157428827733007
+      ],
+      "run": 79.0,
+      "stations": [
+        {
+          "coolant_k": [
+            33.0,
+            0.6
+          ],
+          "coolant_mpa": [
+            4.878,
+            0.012
+          ],
+          "flux_mw_m2": [
+            6.09,
+            1.14
+          ],
+          "wall_k": [
+            348.0,
+            120.0
+          ],
+          "z_mm": 203.86
+        },
+        {
+          "coolant_k": [
+            42.5,
+            1.8
+          ],
+          "coolant_mpa": [
+            4.314,
+            0.11
+          ],
+          "flux_mw_m2": [
+            17.75,
+            3.18
+          ],
+          "wall_k": [
+            564.0,
+            188.0
+          ],
+          "z_mm": 31.75
+        },
+        {
+          "coolant_k": [
+            43.6,
+            1.6
+          ],
+          "coolant_mpa": [
+            3.782,
+            0.223
+          ],
+          "flux_mw_m2": [
+            23.39,
+            4.12
+          ],
+          "wall_k": [
+            643.0,
+            216.0
+          ],
+          "z_mm": 0.0
+        },
+        {
+          "coolant_k": [
+            48.6,
+            2.8
+          ],
+          "coolant_mpa": [
+            3.929,
+            0.223
+          ],
+          "flux_mw_m2": [
+            16.58,
+            2.63
+          ],
+          "wall_k": [
+            621.0,
+            216.0
+          ],
+          "z_mm": -53.98
+        },
+        {
+          "coolant_k": [
+            64.7,
+            6.8
+          ],
+          "coolant_mpa": [
+            4.051,
+            0.196
+          ],
+          "flux_mw_m2": [
+            9.02,
+            1.06
+          ],
+          "wall_k": [
+            945.0,
+            325.0
+          ],
+          "z_mm": -222.1
+        }
+      ],
+      "warnings": [
+        "The hot wall yields a little on every firing, as most high-pressure chambers do, so it has a limited number of starts."
+      ]
+    },
+    {
+      "coolant_rise_k": [
+        37.27956491315679,
+        6.8800667187315625
+      ],
+      "pressure_drop_mpa": [
+        1.3473776657658447,
+        0.21480259917399067
+      ],
+      "run": 83.0,
+      "stations": [
+        {
+          "coolant_k": [
+            30.0,
+            0.6
+          ],
+          "coolant_mpa": [
+            4.928,
+            0.02
+          ],
+          "flux_mw_m2": [
+            6.11,
+            1.15
+          ],
+          "wall_k": [
+            325.0,
+            106.0
+          ],
+          "z_mm": 203.86
+        },
+        {
+          "coolant_k": [
+            38.4,
+            1.6
+          ],
+          "coolant_mpa": [
+            4.106,
+            0.159
+          ],
+          "flux_mw_m2": [
+            17.81,
+            3.22
+          ],
+          "wall_k": [
+            554.0,
+            178.0
+          ],
+          "z_mm": 31.75
+        },
+        {
+          "coolant_k": [
+            39.1,
+            1.2
+          ],
+          "coolant_mpa": [
+            3.378,
+            0.303
+          ],
+          "flux_mw_m2": [
+            23.48,
+            4.17
+          ],
+          "wall_k": [
+            626.0,
+            202.0
+          ],
+          "z_mm": 0.0
+        },
+        {
+          "coolant_k": [
+            42.8,
+            1.5
+          ],
+          "coolant_mpa": [
+            3.58,
+            0.307
+          ],
+          "flux_mw_m2": [
+            16.74,
+            2.75
+          ],
+          "wall_k": [
+            572.0,
+            184.0
+          ],
+          "z_mm": -53.98
+        },
+        {
+          "coolant_k": [
+            52.8,
+            4.1
+          ],
+          "coolant_mpa": [
+            3.742,
+            0.278
+          ],
+          "flux_mw_m2": [
+            9.21,
+            1.12
+          ],
+          "wall_k": [
+            729.0,
+            267.0
+          ],
+          "z_mm": -222.1
+        }
+      ],
+      "warnings": [
+        "The hot wall yields a little on every firing, as most high-pressure chambers do, so it has a limited number of starts."
+      ]
+    },
+    {
+      "coolant_rise_k": [
+        35.474924293663776,
+        6.760661717701382
+      ],
+      "pressure_drop_mpa": [
+        1.4586528429590655,
+        0.2412040308913917
+      ],
+      "run": 91.0,
+      "stations": [
+        {
+          "coolant_k": [
+            31.2,
+            0.6
+          ],
+          "coolant_mpa": [
+            4.754,
+            0.021
+          ],
+          "flux_mw_m2": [
+            6.01,
+            1.13
+          ],
+          "wall_k": [
+            317.0,
+            188.0
+          ],
+          "z_mm": 203.86
+        },
+        {
+          "coolant_k": [
+            38.8,
+            1.4
+          ],
+          "coolant_mpa": [
+            3.899,
+            0.172
+          ],
+          "flux_mw_m2": [
+            17.54,
+            3.18
+          ],
+          "wall_k": [
+            546.0,
+            333.0
+          ],
+          "z_mm": 31.75
+        },
+        {
+          "coolant_k": [
+            38.9,
+            0.9
+          ],
+          "coolant_mpa": [
+            3.123,
+            0.332
+          ],
+          "flux_mw_m2": [
+            23.13,
+            4.11
+          ],
+          "wall_k": [
+            614.0,
+            378.0
+          ],
+          "z_mm": 0.0
+        },
+        {
+          "coolant_k": [
+            42.4,
+            1.2
+          ],
+          "coolant_mpa": [
+            3.295,
+            0.356
+          ],
+          "flux_mw_m2": [
+            16.49,
+            2.71
+          ],
+          "wall_k": [
+            561.0,
+            341.0
+          ],
+          "z_mm": -53.98
+        },
+        {
+          "coolant_k": [
+            52.4,
+            3.9
+          ],
+          "coolant_mpa": [
+            3.464,
+            0.323
+          ],
+          "flux_mw_m2": [
+            9.07,
+            1.1
+          ],
+          "wall_k": [
+            725.0,
+            462.0
+          ],
+          "z_mm": -222.1
+        }
+      ],
+      "warnings": [
+        "The hot wall yields a little on every firing, as most high-pressure chambers do, so it has a limited number of starts."
+      ]
+    },
+    {
+      "coolant_rise_k": [
+        23.829990641559952,
+        3.6642953267032716
+      ],
+      "pressure_drop_mpa": [
+        2.6659097074694182,
+        0.49830931364278713
+      ],
+      "run": 92.0,
+      "stations": [
+        {
+          "coolant_k": [
+            32.9,
+            0.4
+          ],
+          "coolant_mpa": [
+            6.089,
+            0.046
+          ],
+          "flux_mw_m2": [
+            6.02,
+            1.14
+          ],
+          "wall_k": [
+            301.0,
+            55.0
+          ],
+          "z_mm": 203.86
+        },
+        {
+          "coolant_k": [
+            38.2,
+            1.2
+          ],
+          "coolant_mpa": [
+            4.556,
+            0.338
+          ],
+          "flux_mw_m2": [
+            17.54,
+            3.19
+          ],
+          "wall_k": [
+            535.0,
+            94.0
+          ],
+          "z_mm": 31.75
+        },
+        {
+          "coolant_k": [
+            37.8,
+            0.8
+          ],
+          "coolant_mpa": [
+            3.23,
+            0.606
+          ],
+          "flux_mw_m2": [
+            23.12,
+            4.12
+          ],
+          "wall_k": [
+            600.0,
+            108.0
+          ],
+          "z_mm": 0.0
+        },
+        {
+          "coolant_k": [
+            41.1,
+            0.6
+          ],
+          "coolant_mpa": [
+            3.437,
+            0.649
+          ],
+          "flux_mw_m2": [
+            16.51,
+            2.76
+          ],
+          "wall_k": [
+            537.0,
+            91.0
+          ],
+          "z_mm": -53.98
+        },
+        {
+          "coolant_k": [
+            48.1,
+            1.8
+          ],
+          "coolant_mpa": [
+            3.727,
+            0.596
+          ],
+          "flux_mw_m2": [
+            9.17,
+            1.19
+          ],
+          "wall_k": [
+            509.0,
+            119.0
+          ],
+          "z_mm": -222.1
+        }
+      ],
+      "warnings": [
+        "The hot wall yields a little on every firing, as most high-pressure chambers do, so it has a limited number of starts."
+      ]
+    },
+    {
+      "coolant_rise_k": [
+        35.73166534688142,
+        4.892058135137486
+      ],
+      "pressure_drop_mpa": [
+        3.105550321942856,
+        0.6701463252923102
+      ],
+      "run": 94.0,
+      "stations": [
+        {
+          "coolant_k": [
+            33.7,
+            0.5
+          ],
+          "coolant_mpa": [
+            6.699,
+            0.054
+          ],
+          "flux_mw_m2": [
+            8.41,
+            1.57
+          ],
+          "wall_k": [
+            379.0,
+            95.0
+          ],
+          "z_mm": 203.86
+        },
+        {
+          "coolant_k": [
+            41.1,
+            1.4
+          ],
+          "coolant_mpa": [
+            5.073,
+            0.414
+          ],
+          "flux_mw_m2": [
+            24.19,
+            4.26
+          ],
+          "wall_k": [
+            675.0,
+            175.0
+          ],
+          "z_mm": 31.75
+        },
+        {
+          "coolant_k": [
+            40.3,
+            0.7
+          ],
+          "coolant_mpa": [
+            3.563,
+            0.777
+          ],
+          "flux_mw_m2": [
+            31.8,
+            5.41
+          ],
+          "wall_k": [
+            765.0,
+            196.0
+          ],
+          "z_mm": 0.0
+        },
+        {
+          "coolant_k": [
+            44.3,
+            1.7
+          ],
+          "coolant_mpa": [
+            3.595,
+            1.226
+          ],
+          "flux_mw_m2": [
+            22.64,
+            3.7
+          ],
+          "wall_k": [
+            692.0,
+            176.0
+          ],
+          "z_mm": -53.98
+        },
+        {
+          "coolant_k": [
+            55.5,
+            1.6
+          ],
+          "coolant_mpa": [
+            3.917,
+            1.195
+          ],
+          "flux_mw_m2": [
+            12.15,
+            1.41
+          ],
+          "wall_k": [
+            777.0,
+            265.0
+          ],
+          "z_mm": -222.1
+        }
+      ],
+      "warnings": [
+        "The hot wall yields a little on every firing, as most high-pressure chambers do, so it has a limited number of starts.",
+        "The parahydrogen coolant passes half the speed of sound, the most NASA SP-8087 allows."
+      ]
+    }
+  ]
+}

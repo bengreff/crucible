@@ -3,7 +3,8 @@
 //! The gas side comes in as heat flux against wall temperature at each station (the boundary layer supplies it). Each station is solved
 //! as a two-dimensional wall between channels; the coolant is marched along them as a real fluid. Everything else is a published
 //! correlation, named where it is used, with its scatter carried into the band. Nothing is fitted to an engine.
-use crate::{coolant::*, ledger::{Band, Source}};
+use crate::{boundary::{march, Edge, LayerTable, Options, Wall}, coolant::*, ledger::{Band, Source}};
+use rayon::prelude::*;
 use serde::{Deserialize, Serialize};
 use std::{collections::BTreeMap, f64::consts::PI, sync::OnceLock};
 
@@ -98,6 +99,9 @@ pub struct Regenerative {
     /// Equivalent sand roughness of the channels.
     #[serde(default = "milled")]
     pub roughness_um: f64,
+    /// Brazed tubes with round crowns instead of milled slots: they carry the coolant's pressure as hoops, not as flat plates.
+    #[serde(default)]
+    pub tubes: bool,
     #[serde(default)]
     pub direction: Direction,
 }
@@ -106,7 +110,7 @@ fn milled() -> f64 { 2. }
 impl Regenerative {
     /// "Cooled by this propellant", everything else to be designed.
     pub fn with(coolant: &str) -> Self {
-        Regenerative { coolant: coolant.into(), share: 1., flow_kg_s: None, inlet_temperature_k: None, inlet_pressure_mpa: None, channels: None, width_mm: None, height_mm: None, wall_mm: None, material: None, roughness_um: milled(), direction: Direction::Counter }
+        Regenerative { coolant: coolant.into(), share: 1., flow_kg_s: None, inlet_temperature_k: None, inlet_pressure_mpa: None, channels: None, width_mm: None, height_mm: None, wall_mm: None, material: None, roughness_um: milled(), tubes: false, direction: Direction::Counter }
     }
 }
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -163,6 +167,16 @@ impl Site {
         if b.1 >= a.1 { return self.gas.t.max(b.0) }
         b.0 + b.1 * (b.0 - a.0) / (a.1 - b.1)
     }
+}
+/// Convective flux at every edge station for several uniform wall temperatures, from the boundary layer: the `q` of each `Site`.
+pub fn flux_table(gas: &LayerTable, edge: &[Edge], temperatures: &[f64], opt: Options) -> Vec<Vec<(f64, f64)>> {
+    let runs: Vec<Vec<f64>> = temperatures.par_iter().map(|t| {
+        let wall: Vec<Wall> = edge.iter().map(|e| Wall::Enthalpy(gas.h_at_t(e.p, *t))).collect();
+        march(gas, edge, &wall, opt).iter().map(|s| s.q).collect()
+    }).collect();
+    // The layer has no thickness at its first stations, so the flux there means nothing: hold the first value past its start.
+    let start = |i: usize| i.max(edge.iter().position(|e| e.x > 0.5 * e.r).unwrap_or(0));
+    (0..edge.len()).map(|i| temperatures.iter().zip(&runs).map(|(t, q)| (*t, q[start(i)])).collect()).collect()
 }
 /// The engine around the wall.
 #[derive(Clone, Debug, Default)]
@@ -524,7 +538,7 @@ impl<'a> Solver<'a> {
                     let (q, r) = f.flux(lo);
                     let cold = lo - q * thickness_mm * 1e-3 / m.conductivity(lo);
                     self.put(i, WallSite { t_hot: lo, t_peak: lo, t_cold: cold, q, q_radiation: r, ..Default::default() });
-                    self.stress(i, m, 0., 1., thickness_mm * 1e-3);
+                    self.stress(i, m, 0., 1., thickness_mm * 1e-3, false);
                 }
                 self.survives(m, a, b);
             }
@@ -569,10 +583,10 @@ impl<'a> Solver<'a> {
         self.out[i] = w;
     }
     /// Elastic stress in the hot wall (Huzel and Huang, NASA SP-125, eq. 4-34 for rectangular passages) over the yield strength.
-    fn stress(&mut self, i: usize, m: &Metal, p: f64, w: f64, t: f64) {
+    fn stress(&mut self, i: usize, m: &Metal, p: f64, w: f64, t: f64, tubes: bool) {
         let o = &mut self.out[i];
         let mean = 0.5 * (o.t_peak + o.t_cold);
-        let bend = if p > 0. { 0.5 * (p - self.hot.sites[i].gas.p).abs() * (w / t).powi(2) } else { 0. };
+        let bend = if p > 0. { 0.5 * (p - self.hot.sites[i].gas.p).abs() * if tubes { w / t } else { (w / t).powi(2) } } else { 0. };
         let heat = 1e9 * m.look(&m.modulus_gpa, mean) * m.look(&m.expansion, mean) * o.q.max(0.) * t / (2. * (1. - m.poisson) * m.conductivity(mean));
         o.pressure_stress = bend / m.strength(mean);
         o.total_stress = (bend + heat) / m.strength(mean);
@@ -818,7 +832,7 @@ impl<'a> Solver<'a> {
                     wall.q = q;
                 }
                 self.put(*i, wall);
-                self.stress(*i, m, p, ch.w, ch.t);
+                self.stress(*i, m, p, ch.w, ch.t, r.tubes);
             }
             p -= drop;
             if let Some((j, sp)) = steps.get(step + 1) {

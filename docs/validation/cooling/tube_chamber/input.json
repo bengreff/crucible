@@ -1,0 +1,198 @@
+{
+ "case": "NASA Lewis hydrogen-oxygen chamber with 150 hydrogen-cooled steel tubes",
+ "sources": [
+  "NASA TN D-7207 (Schacht and Quentmeyer 1973), NTRS 19730010241: tables I and II, figure 1"
+ ],
+ "oxidizer": "O2(L)",
+ "fuel": "H2",
+ "injector_mm": -368.0,
+ "tubes": 150,
+ "material": "stainless_347",
+ "columns": [
+  "z from throat [mm]",
+  "tube height, outside [mm]",
+  "tube width, outside [mm]",
+  "chamber diameter [mm]"
+ ],
+ "stations": [
+  [
+   -352.78,
+   6.88,
+   5.79,
+   273.56
+  ],
+  [
+   -295.28,
+   6.65,
+   5.79,
+   273.56
+  ],
+  [
+   -222.1,
+   6.38,
+   5.79,
+   273.56
+  ],
+  [
+   -171.37,
+   6.22,
+   5.61,
+   264.69
+  ],
+  [
+   -122.2,
+   5.72,
+   5.05,
+   238.33
+  ],
+  [
+   -76.05,
+   4.85,
+   4.11,
+   195.3
+  ],
+  [
+   -53.98,
+   4.24,
+   3.58,
+   169.67
+  ],
+  [
+   -31.75,
+   3.56,
+   3.02,
+   144.02
+  ],
+  [
+   -16.43,
+   3.22,
+   2.77,
+   131.32
+  ],
+  [
+   0,
+   3.18,
+   2.67,
+   127.0
+  ],
+  [
+   8.2,
+   3.2,
+   2.69,
+   128.07
+  ],
+  [
+   16.43,
+   3.23,
+   2.77,
+   131.32
+  ],
+  [
+   31.75,
+   3.3,
+   2.92,
+   139.52
+  ],
+  [
+   126.85,
+   4.06,
+   4.01,
+   190.5
+  ],
+  [
+   203.86,
+   4.42,
+   4.9,
+   231.78
+  ],
+  [
+   268.07,
+   4.57,
+   5.64,
+   266.32
+  ]
+ ],
+ "corner_radius_mm": 1.02,
+ "run_columns": [
+  "run",
+  "chamber pressure [MPa]",
+  "O/F",
+  "coolant flow [kg/s]",
+  "coolant inlet pressure [MPa]",
+  "coolant inlet temperature [K]",
+  "tube wall [mm]"
+ ],
+ "runs": [
+  [
+   44,
+   2.088,
+   6.31,
+   4.345,
+   4.238,
+   27.6,
+   0.254
+  ],
+  [
+   79,
+   2.108,
+   5.579,
+   5.384,
+   4.954,
+   29.2,
+   0.3048
+  ],
+  [
+   83,
+   2.115,
+   5.54,
+   7.058,
+   5.051,
+   26.8,
+   0.3048
+  ],
+  [
+   91,
+   2.077,
+   5.502,
+   7.072,
+   4.881,
+   28.2,
+   0.3048
+  ],
+  [
+   92,
+   2.07,
+   5.506,
+   9.866,
+   6.337,
+   30.9,
+   0.3048
+  ],
+  [
+   94,
+   3.112,
+   5.51,
+   9.902,
+   6.948,
+   30.9,
+   0.3048
+  ]
+ ],
+ "instruments_z_mm": [
+  203.86,
+  31.75,
+  0,
+  -53.98,
+  -222.1
+ ],
+ "flux_spread": {
+  "value": 0.2,
+  "status": "the report's own +-20% variation around the chamber"
+ },
+ "seen_before_predicting": [
+  "nothing of this report's results; the page with tables I and II, figure 1 and the apparatus text were read"
+ ],
+ "not_seen": [
+  "figures 6 to 22 and table III: wall temperature, coolant temperature and pressure at five stations, heat-transfer ratios"
+ ]
+}
