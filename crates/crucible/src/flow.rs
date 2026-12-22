@@ -398,6 +398,14 @@ pub fn surroundings<'a>(gas: &'a HotGas<'a>, res: &'a Isentrope, outside: W5) ->
             [-rho * u, rho * u * u * f.n[0] + p * f.n[0], rho * u * u * f.n[1] + p * f.n[1], -rho * u * res.h0, 0.]
         }
         Side::Jet => gas.physical(&released(gas, w, f.n, gas.table.p_a(outside[0], outside[3]).0), f.n),
+        Side::Exit => {
+            // Faster than sound nothing can be felt from outside; slower, the outside pressure takes over in proportion.
+            let (p, a) = gas.table.p_a(w[0], w[3]);
+            let m = (w[1] * f.n[0] + w[2] * f.n[1]) / a;
+            if m >= 1. { return gas.physical(w, f.n) }
+            let out = gas.table.p_a(outside[0], outside[3]).0;
+            gas.physical(&released(gas, w, f.n, out + (p - out) * m.max(0.).powi(2)), f.n)
+        }
         _ => gas.flux(w, &outside, f.n),
     })
 }
@@ -423,6 +431,7 @@ pub fn follow_jet(f: &mut Flow<5, HotGas>, region: &mut crate::region::Region, l
         let i = q.l as usize / f.mesh.nj;
         (0.5 * (f.mesh.t[i] + f.mesh.t[i + 1]) * last as f64, w[2].atan2(w[1]))
     }).collect();
+    if heads.is_empty() { return 0. }
     let mut worst = 0f64;
     let old = region.outer.clone();
     for k in lip..last {
@@ -431,10 +440,18 @@ pub fn follow_jet(f: &mut Flow<5, HotGas>, region: &mut crate::region::Region, l
         let (a, b) = (heads[j - 1], heads[j]);
         let want = a.1 + ((x - a.0) / (b.0 - a.0)).clamp(0., 1.) * (b.1 - a.1);
         let d = [old[k + 1][0] - old[k][0], old[k + 1][1] - old[k][1]];
-        let (l, now) = ((d[0] * d[0] + d[1] * d[1]).sqrt(), d[1].atan2(d[0]));
+        let now = d[1].atan2(d[0]);
         worst = worst.max((want - now).abs());
         let th = now + relax * (want - now);
-        region.outer[k + 1] = [region.outer[k][0] + l * th.cos(), region.outer[k][1] + l * th.sin()];
+        // Each edge point slides along its own grid line, which keeps the lines from crossing.
+        let (t, from, body) = ([th.cos(), th.sin()], region.outer[k], region.inner[k + 1]);
+        let q = [old[k + 1][0] - body[0], old[k + 1][1] - body[1]];
+        let l = (q[0] * q[0] + q[1] * q[1]).sqrt();
+        let q = [q[0] / l, q[1] / l];
+        let cross = |a: [f64; 2], b: [f64; 2]| a[0] * b[1] - a[1] * b[0];
+        let w = cross([from[0] - body[0], from[1] - body[1]], t) / cross(q, t);
+        let w = if w.is_finite() { w.clamp(0.5 * l, 2. * l) } else { l };
+        region.outer[k + 1] = [body[0] + w * q[0], body[1] + w * q[1]];
     }
     region.fit(&mut f.mesh);
     worst

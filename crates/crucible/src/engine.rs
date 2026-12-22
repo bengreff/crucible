@@ -35,10 +35,12 @@ pub struct Settings {
     pub stop: Option<&'static std::sync::atomic::AtomicBool>,
     /// Outside pressures to solve a plug nozzle at, besides vacuum [Pa]. Zeros are skipped.
     pub outside: [f64; 4],
+    /// Scale of the pressure behind a cut-off plug: see `base_pressure`.
+    pub wake: f64,
 }
 impl Default for Settings {
     fn default() -> Self {
-        Self { nr: 16, aspect: 2., tolerance: 1e-5, friction: true, layer: Options::default(), kinetics: true, rate_scale: 1., parallel: false, stop: None, outside: [101_325., 0., 0., 0.] }
+        Self { nr: 16, aspect: 2., tolerance: 1e-5, friction: true, layer: Options::default(), kinetics: true, rate_scale: 1., parallel: false, stop: None, outside: [101_325., 0., 0., 0.], wake: CLOSED_WAKE[0] }
     }
 }
 
@@ -120,6 +122,8 @@ pub struct Outcome {
     pub wall_trouble: Option<String>,
     /// Every wall: `wall_p` and `layer` repeat the one that makes the thrust.
     pub lines: Vec<WallLine>,
+    /// Wall pressures and base of a plug nozzle at each of those pressures.
+    pub air: Vec<(f64, Vec<WallLine>, Option<Base>)>,
     /// Net thrust of a plug nozzle at the outside pressures it was solved for [Pa, N], vacuum first. Empty for a bell, whose inner
     /// flow does not feel the outside until it separates.
     pub outside: Vec<(f64, f64)>,
@@ -176,7 +180,7 @@ fn prepare(supply: &Supply, p0: f64, h0: f64, eps: f64) -> (Gas, crate::rocket1d
     let (ch, ex) = (one.chamber.clone(), &one.exit);
     let isen = Isentrope::build(&mix, &ch, (ex.p / ch.p * 0.05).min(1e-3));
     let r_lo = ex.rho * 0.02;
-    let cold = mix.at_pt(ex.p * 0.1, (ex.t * 0.35).max(120.), ex);
+    let cold = mix.at_pt(ex.p * 0.1, (ex.t * 0.35).max(25.), ex);
     let table = Table::build(&mix, r_lo, ch.rho * 1.4, cold.e, ch.e + 0.15 * (ch.e - cold.e));
     (Gas { mix, chamber: ch, isen, table }, one)
 }
@@ -259,7 +263,7 @@ fn settle<'a>(place: &mut Place, sizes: &[usize], hot: &'a HotGas<'a>, gas: &'a 
         let last = k + 1 == sizes.len();
         let tol = if last { s.tolerance } else { 10. * s.tolerance };
         let watch = |f: &Gasflow| vec![force(f), f.through(Side::Inlet)[0]];
-        if let Some(b) = place.plug.as_ref().filter(|b| !b.open) {
+        if let Some(b) = place.plug.as_ref().filter(|b| !b.open && b.lip + 1 < b.region.outer.len()) {
             let mut before = f64::MAX;
             for q in 0..60 {
                 steps += f.settle(1e-3, if q == 0 && prev.is_none() { 60 } else { 10 }, s.parallel, s.stop, &watch).steps;
@@ -295,15 +299,17 @@ fn guess(m: &Mesh, place: &Place, gas: &Gas) -> Vec<W5> {
     }).collect()
 }
 
-/// Pressure on the flat end of a cut-off plug, given the wall pressure and Mach number where the plug ends.
-/// Two regimes. In thin air the wake behind the base closes on itself and its pressure follows the plug's end alone. In thick air the
-/// wake is open and the base feels the outside. The closed value is `docs/validation/plug/BASE.md`'s fit.
-pub fn base_pressure(p_end: f64, mach_end: f64, ambient: f64) -> f64 {
-    let closed = p_end * closed_wake(mach_end);
-    closed.max(ambient * OPEN_WAKE)
+/// Pressure on the flat end of a cut-off plug, given wall pressure, Mach number and ratio of specific heats where the plug ends.
+/// Two regimes. In thin air the wake behind the base closes on itself and its pressure follows the plug's end alone; in thick air the
+/// wake is open and the base feels the outside. The form is the one Onofri and Nasuti use (recalled, not checked), scaled to eleven
+/// cold-air plugs measured at Notre Dame (docs/validation/plug/CALIBRATION.md): scatter 14%, ends at Mach 1.4 to 2.0 only.
+pub fn base_pressure(p_end: f64, mach_end: f64, gamma: f64, ambient: f64, scale: f64) -> f64 {
+    (scale * p_end * (0.05 + 0.967 / (1. + 0.5 * gamma * mach_end * mach_end))).max(OPEN_WAKE * ambient)
 }
-pub const OPEN_WAKE: f64 = 0.9;
-pub fn closed_wake(m: f64) -> f64 { 0.05 + 0.967 / (1. + 0.7 * m * m) }
+/// Central value and range of the scale above.
+pub const CLOSED_WAKE: [f64; 3] = [1.34, 1.0, 1.7];
+/// Base pressure over outside pressure while the wake is open (a guess; slightly below 1 because the jet drags gas out of the wake).
+pub const OPEN_WAKE: f64 = 0.95;
 
 pub fn run(e: &Engine, s: &Settings) -> Outcome {
     let c = &e.contour;
@@ -359,7 +365,7 @@ pub fn run(e: &Engine, s: &Settings) -> Outcome {
     let (mut wall_t, mut walls, mut wall_trouble) = (e.wall_t.clone(), None, None);
     let (mut thrust, mut mdot) = first;
     let mut lines: Vec<WallLine> = vec![];
-    let mut outside = vec![];
+    let (mut outside, mut air) = (vec![], vec![]);
     let mut base = None;
     // Wall layers on a settled flow, and the cooled wall they lead to.
     let layers = |f: &Gasflow, g: &Gas, lt: &LayerTable, wall_t: &[(f64, f64)]| -> Vec<WallLine> {
@@ -396,7 +402,7 @@ pub fn run(e: &Engine, s: &Settings) -> Outcome {
         let b = (rb > 0.02 * real.closing_area().sqrt()).then(|| {
             let end = &f.w[(f.mesh.ni - 1) * f.mesh.nj];
             let (p, a) = f.medium.table.p_a(end[0], end[3]);
-            let pressure = base_pressure(p, (end[1] * end[1] + end[2] * end[2]).sqrt() / a, ambient);
+            let pressure = base_pressure(p, (end[1] * end[1] + end[2] * end[2]).sqrt() / a, a * a * end[0] / p, ambient, s.wake);
             Base { area: PI * rb * rb, pressure, force: pressure * PI * rb * rb }
         });
         t += b.map_or(0., |b| b.force) - ambient * real.closing_area();
@@ -451,13 +457,15 @@ pub fn run(e: &Engine, s: &Settings) -> Outcome {
         if e.plug.is_some() {
             outside.push((0., thrust));
             for p in s.outside.iter().filter(|p| **p > 0.) {
-                let mut air = place(&gas.isen, *p);
-                air.region = shrink(&air.region, &lines, &mesh);
-                let (f, n, fine) = settle(&mut air, &sizes, &hot2, &gas2, None, s);
+                let mut there = place(&gas.isen, *p);
+                there.region = shrink(&there.region, &lines, &mesh);
+                let (f, n, fine) = settle(&mut there, &sizes, &hot2, &gas2, None, s);
                 steps += n;
                 ok &= fine;
                 let l = layers(&f, &gas2, &lt2, &wall_t);
-                outside.push((*p, pushed(&f, &place(&gas.isen, *p).region, &l, *p).0));
+                let (t, b) = pushed(&f, &place(&gas.isen, *p).region, &l, *p);
+                outside.push((*p, t));
+                air.push((*p, l, b));
             }
         }
     } else if e.plug.is_some() {
@@ -466,11 +474,13 @@ pub fn run(e: &Engine, s: &Settings) -> Outcome {
         mdot = -flow.through(Side::Inlet)[0];
         outside.push((0., thrust));
         for p in s.outside.iter().filter(|p| **p > 0.) {
-            let mut air = place(&gas.isen, *p);
-            let (f, n, fine) = settle(&mut air, &sizes, &hot, &gas, None, s);
+            let mut there = place(&gas.isen, *p);
+            let (f, n, fine) = settle(&mut there, &sizes, &hot, &gas, None, s);
             steps += n;
             ok &= fine;
-            outside.push((*p, pushed(&f, &place(&gas.isen, *p).region, &[], *p).0));
+            let (t, b) = pushed(&f, &place(&gas.isen, *p).region, &[], *p);
+            outside.push((*p, t));
+            air.push((*p, vec![], b));
         }
     }
     if s.friction || e.plug.is_some() { ledger.book(thrust, mdot, |l| &mut l.friction) }
@@ -566,6 +576,7 @@ pub fn run(e: &Engine, s: &Settings) -> Outcome {
         walls,
         wall_trouble,
         outside,
+        air,
         base,
     }
 }

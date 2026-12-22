@@ -186,6 +186,7 @@ pub fn assemble(mut inner: Vec<[f64; 2]>, mut outer: Vec<[f64; 2]>, throat_at: u
     let spread = fan.nu[fan.p.partition_point(|p| *p > ambient).min(fan.p.len() - 1)] - nu_e;
     let open = spread > 20f64.to_radians();
     let w_lip = ((outer[lip][0] - inner[lip][0]).powi(2) + (outer[lip][1] - inner[lip][1]).powi(2)).sqrt();
+    let lip_line = [(outer[lip][0] - inner[lip][0]) / w_lip, (outer[lip][1] - inner[lip][1]) / w_lip];
     let m = 2000;
     let arc: Vec<f64> = cut.windows(2).scan(0., |s, q| { *s += ((q[1][0] - q[0][0]).powi(2) + (q[1][1] - q[0][1]).powi(2)).sqrt(); Some(*s) }).collect();
     let all = *arc.last().unwrap();
@@ -202,12 +203,17 @@ pub fn assemble(mut inner: Vec<[f64; 2]>, mut outer: Vec<[f64; 2]>, throat_at: u
         outer.push(if open { [zl + f * (z_end - zl), rl + 20f64.to_radians().tan() * f * (z_end - zl)] } else {
             let l = ((v[0] - u[0]).powi(2) + (v[1] - u[1]).powi(2)).sqrt();
             let q = [-(v[1] - u[1]) / l, (v[0] - u[0]) / l];
+            // Swing smoothly from the lip's own line to the square one.
+            let b = (-x / w_lip).exp();
+            let q = [q[0] + b * (lip_line[0] - q[0]), q[1] + b * (lip_line[1] - q[1])];
+            let n = (q[0] * q[0] + q[1] * q[1]).sqrt();
+            let q = [q[0] / n, q[1] / n];
             // The ring square to the spike must pass the flow at the pressure it has there.
             let (wall_p, _) = fan.on_ray((rl - at[1]).atan2(at[0] - zl), nu_e);
             let area = mdot / fan.flux_at(wall_p.max(ambient));
             let c = q[1].max(1e-3);
             let w = ((at[1] * at[1] + area * c / PI).sqrt() - at[1]) / c;
-            let w = w + (w_lip - w) * (-x / w_lip).exp();
+            let w = w + (w_lip - w) * b;
             [at[0] + w * q[0], at[1] + w * q[1]]
         });
     }

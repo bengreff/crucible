@@ -130,6 +130,8 @@ pub struct Station {
     pub re_theta: f64,
     /// Share of the turbulence that published limits say survives this nozzle's throat, whether or not the layer was computed so.
     pub survives: f64,
+    /// Share of a pressure rise that had to be left out because the layer could not follow it: above 0, expect the flow to leave the wall.
+    pub eased: f64,
     /// Total enthalpy the layer has given up, per length of circumference [W/m]: the integral of rho u (H0 - H) dy.
     pub deficit: f64,
 }
@@ -222,6 +224,12 @@ pub fn march(gas: &dyn LayerGas, edge: &[Edge], wall: &[Wall], opt: Options) -> 
         };
         let to_y = (2. * xi[k]).sqrt() / (e.r * e.u); // dy = to_y d(eta) / rho
         let mut st = Station { x: e.x, ..Default::default() };
+        let before = (f_.clone(), h_.clone(), s_.clone());
+        // A pressure rise too steep for the layer has no solution here: the real one would lift off the wall for a stretch. The rise is
+        // then eased until the layer survives it, and the station is marked.
+        for ease in [1., 0.6, 0.3, 0.] {
+        let (beta, due_dx) = if beta < 0. { (ease * beta, ease * due_dx) } else { (beta, due_dx) };
+        st.eased = 1. - ease;
         let mut last_shear = 0.;
         for it in 0..200 {
             let pr: Vec<[f64; 3]> = (0..n).map(|j| gas.props(e.p, h_[j] - 0.5 * (e.u * f_[j]).powi(2))).collect();
@@ -331,9 +339,12 @@ pub fn march(gas: &dyn LayerGas, edge: &[Edge], wall: &[Wall], opt: Options) -> 
             s_ = stream(&f_);
             let done = (new_shear / last_shear - 1.).abs() < 1e-7;
             last_shear = new_shear;
-            if done && it > 4 {
+            if (done && it > 4) || !new_shear.is_finite() {
                 break;
             }
+        }
+        if beta >= 0. || ease == 0. || (last_shear.is_finite() && last_shear > 0. && f_.iter().all(|f| (-0.05..1.2).contains(f))) { break }
+        (f_, h_, s_) = before.clone();
         }
         st.deficit = (1..n).map(|j| 0.5 * (f_[j] * (e.h0 - h_[j]) + f_[j - 1] * (e.h0 - h_[j - 1])) * (eta[j] - eta[j - 1])).sum::<f64>() * to_y * e.u;
         out.push(st);

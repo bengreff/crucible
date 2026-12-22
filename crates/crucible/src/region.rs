@@ -42,12 +42,17 @@ impl Region {
             let w = |k: usize| ((self.inner[k][0] - self.outer[k][0]).powi(2) + (self.inner[k][1] - self.outer[k][1]).powi(2)).sqrt();
             0.5 * (d(&self.inner) + d(&self.outer)) / (0.5 * (w(k) + w(k + 1)))
         };
+        // Pins too close together for a cell of ordinary length between them count as one.
+        let span = |a: usize, b: usize| (a..b).map(step).sum::<f64>() * nj as f64 / aspect;
+        let mut pins = vec![0];
+        let last = *self.pins.last().unwrap();
+        for p in &self.pins[1..] { if *p == last || (span(*pins.last().unwrap(), *p) > 0.7 && span(*p, last) > 0.7) { pins.push(*p) } }
         let mut out = vec![0.];
-        for q in self.pins.windows(2) {
+        for q in pins.windows(2) {
             let mut acc = vec![0.];
             for k in q[0]..q[1] { acc.push(acc.last().unwrap() + step(k)) }
             let all = *acc.last().unwrap();
-            let n = ((all * nj as f64 / aspect).ceil() as usize).max(4);
+            let n = ((all * nj as f64 / aspect).ceil() as usize).max(if pins.len() < 4 { 4 } else { 1 });
             for i in 1..=n {
                 let x = all * i as f64 / n as f64;
                 let k = acc.partition_point(|y| *y < x).clamp(1, acc.len() - 1);
@@ -116,4 +121,71 @@ impl Region {
     }
     /// Radius of the flat end of a cut-off body, zero for a full point or a bell.
     pub fn base_radius(&self) -> f64 { if self.sides.last().unwrap()[0] == Side::Body { self.inner.last().unwrap()[1] } else { 0. } }
+}
+
+fn sub(a: [f64; 2], b: [f64; 2]) -> [f64; 2] { [a[0] - b[0], a[1] - b[1]] }
+fn len(a: [f64; 2]) -> f64 { (a[0] * a[0] + a[1] * a[1]).sqrt() }
+
+/// Points evenly spaced along a chain of straight lines.
+pub fn even(p: &[[f64; 2]], n: usize) -> Vec<[f64; 2]> {
+    let mut s = vec![0.];
+    for q in p.windows(2) { s.push(s.last().unwrap() + len(sub(q[1], q[0]))) }
+    let all = *s.last().unwrap();
+    (0..=n).map(|i| {
+        let x = all * i as f64 / n as f64;
+        let k = s.partition_point(|y| *y < x).clamp(1, s.len() - 1);
+        let f = (x - s[k - 1]) / (s[k] - s[k - 1]).max(1e-300);
+        let (a, b) = (p[k - 1], p[k]);
+        [a[0] + f * (b[0] - a[0]), a[1] + f * (b[1] - a[1])]
+    }).collect()
+}
+/// A chain of straight lines with its inner corners replaced by arcs of radius `r`, smaller where a side is too short to hold them.
+pub fn rounded(p: &[[f64; 2]], r: f64) -> Vec<[f64; 2]> {
+    let mut o = vec![p[0]];
+    for q in p.windows(3) {
+        let (u, v) = (sub(q[1], q[0]), sub(q[2], q[1]));
+        let (lu, lv) = (len(u), len(v));
+        let turn = (u[0] * v[1] - u[1] * v[0]).atan2(u[0] * v[0] + u[1] * v[1]);
+        let cut = (r * (0.5 * turn.abs()).tan()).min(0.45 * lu).min(0.45 * lv);
+        let (a, b) = ([q[1][0] - u[0] / lu * cut, q[1][1] - u[1] / lu * cut], [q[1][0] + v[0] / lv * cut, q[1][1] + v[1] / lv * cut]);
+        // A conic through both ends, tangent to both sides: an arc to within a hair for the turns met here.
+        let w = (0.5 * turn).cos();
+        for k in 0..=24 {
+            let t = k as f64 / 24.;
+            let (x, y, z) = ((1. - t) * (1. - t), 2. * w * t * (1. - t), t * t);
+            o.push(std::array::from_fn(|i| (x * a[i] + y * q[1][i] + z * b[i]) / (x + y + z)));
+        }
+    }
+    o.push(*p.last().unwrap());
+    o
+}
+/// Match an inner and an outer wall, both given from upstream to downstream, into the duct between them up to the outer wall's end
+/// (its lip). Each connecting line meets both walls at the same angle. Returns the matching points, where the passage is narrowest,
+/// and what is left of the inner wall beyond the lip.
+pub fn duct(inner: &[[f64; 2]], outer: &[[f64; 2]]) -> (Vec<[f64; 2]>, Vec<[f64; 2]>, usize, Vec<[f64; 2]>) {
+    let n = 4000;
+    let (a, b) = (even(inner, n), even(outer, n));
+    let way = |p: &[[f64; 2]], k: usize| { let (i, j) = (k.saturating_sub(12), (k + 12).min(n)); let d = sub(p[j], p[i]); let l = len(d); [d[0] / l, d[1] / l] };
+    let skew = |i: usize, k: usize| { let d = sub(b[k], a[i]); let l = len(d); let (s, t) = (way(&a, i), way(&b, k)); (d[0] * (s[0] + t[0]) + d[1] * (s[1] + t[1])) / l };
+    // At the lip: the nearest place where the angles match, searched outward from the closest point.
+    let near = (0..=n).min_by(|x, y| len(sub(b[n], a[*x])).total_cmp(&len(sub(b[n], a[*y])))).unwrap();
+    let start = (0..n).filter(|i| skew(*i, n) >= 0. && skew(i + 1, n) < 0.).min_by_key(|i| i.abs_diff(near)).unwrap_or(near);
+    let mut pairs = vec![(start, n)];
+    let mut i = start;
+    for k in (0..n).rev() {
+        while i > 0 && skew(i, k) < 0. { i -= 1 }
+        if i == 0 { break }
+        pairs.push((i, k));
+    }
+    pairs.reverse();
+    // The match can stand still and then jump at a bend: smooth it, keeping both ends.
+    let mut s: Vec<f64> = pairs.iter().map(|p| p.0 as f64).collect();
+    for _ in 0..400 { let o = s.clone(); for k in 1..s.len() - 1 { s[k] = 0.25 * o[k - 1] + 0.5 * o[k] + 0.25 * o[k + 1] } }
+    let on = |x: f64| { let k = (x as usize).min(n - 1); let f = x - k as f64; [a[k][0] + f * (a[k + 1][0] - a[k][0]), a[k][1] + f * (a[k + 1][1] - a[k][1])] };
+    let x: Vec<[f64; 2]> = s.iter().map(|x| on(*x)).collect();
+    let y: Vec<[f64; 2]> = pairs.iter().map(|p| b[p.1]).collect();
+    let gap = |k: usize| len(sub(y[k], x[k])) * (x[k][1] + y[k][1]);
+    let throat = (0..x.len()).min_by(|p, q| gap(*p).total_cmp(&gap(*q))).unwrap();
+    let beyond = std::iter::once(*x.last().unwrap()).chain(a[start + 1..].iter().copied()).collect();
+    (x, y, throat, beyond)
 }
