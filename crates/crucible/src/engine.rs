@@ -144,7 +144,7 @@ pub struct WallLine {
     pub lacking: Vec<f64>,
 }
 #[derive(Clone, Copy, Debug)]
-pub struct Base { pub area: f64, pub pressure: f64, pub force: f64, /** What the pressure would be if the wake were closed. */ pub closed: f64 }
+pub struct Base { pub area: f64, pub pressure: f64, pub force: f64, /** What the pressure would be if the wake were closed. */ pub closed: f64, /** Pressure and Mach number of the flow where the plug ends. */ pub end: [f64; 2] }
 impl Outcome {
     /// Net thrust in surroundings at this pressure. For a plug nozzle it is interpolated between the solved pressures.
     pub fn thrust_at(&self, ambient: f64) -> f64 {
@@ -302,17 +302,15 @@ fn guess(m: &Mesh, place: &Place, gas: &Gas) -> Vec<W5> {
     }).collect()
 }
 
-/// Pressure on the flat end of a cut-off plug, given wall pressure, Mach number and ratio of specific heats where the plug ends.
-/// Two regimes. In thin air the wake behind the base closes on itself and its pressure follows the plug's end alone; in thick air the
-/// wake is open and the base feels the outside. The form is the one Onofri and Nasuti use (recalled, not checked), scaled to eleven
-/// cold-air plugs measured at Notre Dame (docs/validation/plug/CALIBRATION.md): scatter 14%, ends at Mach 1.4 to 2.0 only.
-pub fn base_pressure(p_end: f64, mach_end: f64, gamma: f64, ambient: f64, scale: f64) -> f64 {
-    (scale * p_end * (0.05 + 0.967 / (1. + 0.5 * gamma * mach_end * mach_end))).max(OPEN_WAKE * ambient)
-}
-/// Central value and range of the scale above.
-pub const CLOSED_WAKE: [f64; 3] = [1.34, 1.0, 1.7];
-/// Base pressure over outside pressure while the wake is open (a guess; slightly below 1 because the jet drags gas out of the wake).
-pub const OPEN_WAKE: f64 = 0.95;
+/// Pressure on the flat end of a cut-off plug. Two regimes: in thin air the wake behind the base closes on itself and its pressure
+/// follows the wall pressure where the plug ends; in thick air the wake is open and the base feels the outside.
+/// Both numbers are measured averages (docs/validation/plug/RESULT.md): cold air, 13 plugs from two laboratories for the closed wake,
+/// ends at Mach 1.4 to 3.3 with no trend, scatter 15%; two laboratories for the open one, 0.99 to 1.15.
+pub fn base_pressure(p_end: f64, ambient: f64, scale: f64) -> f64 { (scale * p_end).max(OPEN_WAKE * ambient) }
+/// Closed-wake base pressure over the wall pressure where the plug ends: central value and range.
+pub const CLOSED_WAKE: [f64; 3] = [0.49, 0.36, 0.64];
+/// Open-wake base pressure over the outside pressure.
+pub const OPEN_WAKE: f64 = 1.05;
 
 pub fn run(e: &Engine, s: &Settings) -> Outcome {
     let c = &e.contour;
@@ -408,8 +406,9 @@ pub fn run(e: &Engine, s: &Settings) -> Outcome {
         let b = (rb > 0.02 * real.closing_area().sqrt()).then(|| {
             let end = &f.w[(f.mesh.ni - 1) * f.mesh.nj];
             let (p, a) = f.medium.table.p_a(end[0], end[3]);
-            let pressure = base_pressure(p, (end[1] * end[1] + end[2] * end[2]).sqrt() / a, a * a * end[0] / p, ambient, s.wake);
-            Base { area: PI * rb * rb, pressure, force: pressure * PI * rb * rb, closed: base_pressure(p, (end[1] * end[1] + end[2] * end[2]).sqrt() / a, a * a * end[0] / p, 0., s.wake) }
+            let mach = (end[1] * end[1] + end[2] * end[2]).sqrt() / a;
+            let pressure = base_pressure(p, ambient, s.wake);
+            Base { area: PI * rb * rb, pressure, force: pressure * PI * rb * rb, closed: s.wake * p, end: [p, mach] }
         });
         t += b.map_or(0., |b| b.force) - ambient * real.closing_area();
         (t, b)

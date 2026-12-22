@@ -132,6 +132,7 @@ fn main() {
                     l += &format!(", {what} {c:.4}{}{}", p.map_or(String::new(), |p| format!(" base/p0 {p:.3}")), if o.converged { "" } else { " NOT SETTLED" });
                     if what == "central" && *name != "full" { for (w, k) in [("wake low", 1), ("wake high", 2)] { let (c, p) = f(CLOSED_WAKE[k]); l += &format!(", {w} {c:.4} base/p0 {:.3}", p.unwrap_or(0.)) } }
                 }
+                if a.get(5).is_some() { let o = run(&e, &Settings { friction: false, ..base }); if let Some(b) = o.base { l = format!("{name}, vacuum: end pressure/chamber {:.5}, end Mach {:.3}, settled {}", b.end[0] / 6.895e6, b.end[1], o.converged) } }
                 println!("{l}");
             });
         }

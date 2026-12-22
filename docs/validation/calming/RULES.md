@@ -31,9 +31,9 @@ experiments, so test 4 is blind to me but not independent of the model; test 3 i
 ## Result, blind (22 December, predictions committed in e8f4fdf)
 | Model | Two nozzles, 198 heat readings, RMS | Accelerated wall, RMS |
 |---|---|---|
-| today's (local) | 108% | see `score.py` |
-| carried (Jones and Launder) | 50% | |
-| lagged (STAN5) | 114% | |
+| today's (local) | 108% | 23.8% |
+| carried (Jones and Launder) | 50% | 7.3% |
+| lagged (STAN5) | 114% | 11.1% |
 
 Both nozzles go quiet at throat Reynolds numbers below about 1.3 million (30 degrees) to 2 million (60 degrees), and today's model does not see it: 2 to 3 times too much heat there. Where the
 layer stays turbulent it is within 20 to 35%. The carried model sees the calming but reads 30% low in turbulent runs. Neither candidate qualifies; today's model stays the default for now.
@@ -45,3 +45,15 @@ speed per length): 1 below K1, 0 above K2, straight line between. It gets there 
 **Calibration:** those four, on the two nozzles above only (now open).
 **Judged on data that had no part in it:** JPL nozzle heat flux (RMS at most 15.4%), and the accelerated wall (RMS below today's model's). If it passes both it becomes the default, and the hot-fire cases 1 and 2
 are rerun and reported whatever they show. The limits of K in the literature (fading starts near 2 to 3.5 millionths) are a check on the fitted numbers, not an input.
+
+## Result of the third candidate
+Fitted: K1 = 2.2 millionths, K2 = 4.0 millionths, fades over 9 layer thicknesses, comes back over 150. The two values of K are where the literature puts them. On its own two nozzles the error falls from 108% to 45%.
+
+| Judged on | Limit | Result |
+|---|---|---|
+| JPL nozzle | 15.4% | **41%** (38% low): failed |
+| Accelerated wall | below 23.8% | 21.0%: passed |
+
+**So it does not become the default, and neither did the others.** What was learned: the JPL layer stayed turbulent at accelerations that calmed both Lewis nozzles. JPL's air came out of a burner, Lewis's out of a
+quiet pipe, and its layer was thicker. How rough the incoming gas is probably decides which happens, and for a rocket chamber nobody measures that. A chamber with injectors and flames is more like JPL's,
+so the turbulent model stays the central answer, and the fitted model, which is what happens when the incoming gas is quiet, now marks the other end of the error band.
