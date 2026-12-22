@@ -1,0 +1,551 @@
+{
+  "case": "NASA Lewis plug-nozzle chamber with liquid-hydrogen-cooled copper cylinders",
+  "columns": "central value, plus or minus (root sum of squares of the sources)",
+  "position": "throat; pressure drop and coolant rise over the whole cylinder, manifolds not included",
+  "predictions": [
+    {
+      "configuration": "1",
+      "flow_kg_s": 0.841,
+      "throat": {
+        "backside_k": [
+          331.78,
+          87.64
+        ],
+        "coolant_k": [
+          58.91,
+          6.26
+        ],
+        "coolant_rise_k": [
+          73.41,
+          7.52
+        ],
+        "hot_wall_mean_k": [
+          670.27,
+          190.81
+        ],
+        "hot_wall_peak_k": [
+          679.88,
+          193.77
+        ],
+        "pressure_drop_mpa": [
+          2.42,
+          1.41
+        ],
+        "rib_at_0.89mm_k": [
+          523.02,
+          145.98
+        ],
+        "rib_at_1.78mm_k": [
+          391.62,
+          105.91
+        ]
+      },
+      "warnings": [
+        "The hot wall yields a little on every firing, as most high-pressure chambers do, so it has a limited number of starts."
+      ]
+    },
+    {
+      "configuration": "2",
+      "flow_kg_s": 0.886,
+      "throat": {
+        "backside_k": [
+          228.21,
+          52.3
+        ],
+        "coolant_k": [
+          57.81,
+          6.33
+        ],
+        "coolant_rise_k": [
+          70.08,
+          7.56
+        ],
+        "hot_wall_mean_k": [
+          534.13,
+          139.14
+        ],
+        "hot_wall_peak_k": [
+          537.39,
+          140.08
+        ],
+        "pressure_drop_mpa": [
+          3.18,
+          1.27
+        ],
+        "rib_at_0.89mm_k": [
+          396.78,
+          100.18
+        ],
+        "rib_at_1.78mm_k": [
+          276.46,
+          66.0
+        ]
+      },
+      "warnings": [
+        "The hot wall yields a little on every firing, as most high-pressure chambers do, so it has a limited number of starts.",
+        "The parahydrogen coolant passes half the speed of sound, the most NASA SP-8087 allows."
+      ]
+    },
+    {
+      "configuration": "2",
+      "flow_kg_s": 0.841,
+      "throat": {
+        "backside_k": [
+          245.42,
+          57.26
+        ],
+        "coolant_k": [
+          59.28,
+          6.4
+        ],
+        "coolant_rise_k": [
+          74.11,
+          7.52
+        ],
+        "hot_wall_mean_k": [
+          553.64,
+          146.15
+        ],
+        "hot_wall_peak_k": [
+          556.98,
+          147.13
+        ],
+        "pressure_drop_mpa": [
+          2.91,
+          1.31
+        ],
+        "rib_at_0.89mm_k": [
+          416.16,
+          106.58
+        ],
+        "rib_at_1.78mm_k": [
+          294.59,
+          71.47
+        ]
+      },
+      "warnings": [
+        "The hot wall yields a little on every firing, as most high-pressure chambers do, so it has a limited number of starts.",
+        "The parahydrogen coolant passes half the speed of sound, the most NASA SP-8087 allows."
+      ]
+    },
+    {
+      "configuration": "2",
+      "flow_kg_s": 0.75,
+      "throat": {
+        "backside_k": [
+          286.98,
+          71.26
+        ],
+        "coolant_k": [
+          62.81,
+          6.61
+        ],
+        "coolant_rise_k": [
+          83.18,
+          7.52
+        ],
+        "hot_wall_mean_k": [
+          599.65,
+          163.43
+        ],
+        "hot_wall_peak_k": [
+          603.13,
+          164.47
+        ],
+        "pressure_drop_mpa": [
+          2.4,
+          1.43
+        ],
+        "rib_at_0.89mm_k": [
+          461.95,
+          122.84
+        ],
+        "rib_at_1.78mm_k": [
+          337.96,
+          86.3
+        ]
+      },
+      "warnings": [
+        "The hot wall yields a little on every firing, as most high-pressure chambers do, so it has a limited number of starts."
+      ]
+    },
+    {
+      "configuration": "3",
+      "flow_kg_s": 0.714,
+      "throat": {
+        "backside_k": [
+          79.71,
+          14.4
+        ],
+        "coolant_k": [
+          64.25,
+          9.02
+        ],
+        "coolant_rise_k": [
+          86.48,
+          8.01
+        ],
+        "hot_wall_mean_k": [
+          300.08,
+          187.89
+        ],
+        "hot_wall_peak_k": [
+          300.08,
+          187.89
+        ],
+        "pressure_drop_mpa": [
+          7.49,
+          0.36
+        ],
+        "rib_at_0.89mm_k": [
+          175.12,
+          88.68
+        ],
+        "rib_at_1.78mm_k": [
+          87.46,
+          19.91
+        ]
+      },
+      "warnings": [
+        "The hot wall yields a little on every firing, as most high-pressure chambers do, so it has a limited number of starts.",
+        "The parahydrogen coolant chokes: it reaches the speed of sound in the channels. Make them bigger.",
+        "The parahydrogen coolant runs out of pressure before it leaves the channels."
+      ]
+    },
+    {
+      "configuration": "3",
+      "flow_kg_s": 0.641,
+      "throat": {
+        "backside_k": [
+          88.17,
+          8.2
+        ],
+        "coolant_k": [
+          68.78,
+          8.57
+        ],
+        "coolant_rise_k": [
+          97.73,
+          7.71
+        ],
+        "hot_wall_mean_k": [
+          314.46,
+          61.48
+        ],
+        "hot_wall_peak_k": [
+          314.46,
+          61.48
+        ],
+        "pressure_drop_mpa": [
+          5.6,
+          2.53
+        ],
+        "rib_at_0.89mm_k": [
+          188.76,
+          30.91
+        ],
+        "rib_at_1.78mm_k": [
+          96.76,
+          9.64
+        ]
+      },
+      "warnings": [
+        "The hot wall yields a little on every firing, as most high-pressure chambers do, so it has a limited number of starts.",
+        "The parahydrogen coolant chokes: it reaches the speed of sound in the channels. Make them bigger.",
+        "The parahydrogen coolant leaves the channels at 2.4 MPa, below the chamber's 4.1 MPa, so it cannot be injected without another pump."
+      ]
+    },
+    {
+      "configuration": "3",
+      "flow_kg_s": 0.6,
+      "throat": {
+        "backside_k": [
+          93.87,
+          8.34
+        ],
+        "coolant_k": [
+          71.79,
+          8.38
+        ],
+        "coolant_rise_k": [
+          104.58,
+          8.18
+        ],
+        "hot_wall_mean_k": [
+          323.58,
+          62.24
+        ],
+        "hot_wall_peak_k": [
+          323.58,
+          62.24
+        ],
+        "pressure_drop_mpa": [
+          4.61,
+          1.54
+        ],
+        "rib_at_0.89mm_k": [
+          197.27,
+          31.84
+        ],
+        "rib_at_1.78mm_k": [
+          102.95,
+          10.01
+        ]
+      },
+      "warnings": [
+        "The hot wall yields a little on every firing, as most high-pressure chambers do, so it has a limited number of starts.",
+        "The parahydrogen coolant passes half the speed of sound, the most NASA SP-8087 allows.",
+        "The parahydrogen coolant leaves the channels at 3.4 MPa, below the chamber's 4.1 MPa, so it cannot be injected without another pump."
+      ]
+    },
+    {
+      "configuration": "3",
+      "flow_kg_s": 0.559,
+      "throat": {
+        "backside_k": [
+          100.28,
+          8.66
+        ],
+        "coolant_k": [
+          75.27,
+          8.22
+        ],
+        "coolant_rise_k": [
+          112.01,
+          8.56
+        ],
+        "hot_wall_mean_k": [
+          333.41,
+          63.19
+        ],
+        "hot_wall_peak_k": [
+          333.41,
+          63.19
+        ],
+        "pressure_drop_mpa": [
+          3.92,
+          1.31
+        ],
+        "rib_at_0.89mm_k": [
+          206.4,
+          32.86
+        ],
+        "rib_at_1.78mm_k": [
+          109.84,
+          10.55
+        ]
+      },
+      "warnings": [
+        "The hot wall yields a little on every firing, as most high-pressure chambers do, so it has a limited number of starts.",
+        "The parahydrogen coolant passes half the speed of sound, the most NASA SP-8087 allows.",
+        "The parahydrogen coolant leaves the channels at 4.1 MPa, below the chamber's 4.1 MPa, so it cannot be injected without another pump."
+      ]
+    },
+    {
+      "configuration": "3",
+      "flow_kg_s": 0.495,
+      "throat": {
+        "backside_k": [
+          111.98,
+          9.43
+        ],
+        "coolant_k": [
+          81.81,
+          7.99
+        ],
+        "coolant_rise_k": [
+          125.49,
+          9.34
+        ],
+        "hot_wall_mean_k": [
+          350.5,
+          64.96
+        ],
+        "hot_wall_peak_k": [
+          350.5,
+          64.96
+        ],
+        "pressure_drop_mpa": [
+          3.1,
+          1.33
+        ],
+        "rib_at_0.89mm_k": [
+          222.25,
+          34.72
+        ],
+        "rib_at_1.78mm_k": [
+          122.28,
+          11.61
+        ]
+      },
+      "warnings": [
+        "The hot wall yields a little on every firing, as most high-pressure chambers do, so it has a limited number of starts.",
+        "The parahydrogen coolant passes half the speed of sound, the most NASA SP-8087 allows."
+      ]
+    },
+    {
+      "configuration": "3",
+      "flow_kg_s": 0.4,
+      "throat": {
+        "backside_k": [
+          133.79,
+          12.75
+        ],
+        "coolant_k": [
+          95.14,
+          7.74
+        ],
+        "coolant_rise_k": [
+          152.7,
+          11.22
+        ],
+        "hot_wall_mean_k": [
+          378.34,
+          82.05
+        ],
+        "hot_wall_peak_k": [
+          378.34,
+          82.05
+        ],
+        "pressure_drop_mpa": [
+          2.17,
+          1.52
+        ],
+        "rib_at_0.89mm_k": [
+          249.61,
+          45.36
+        ],
+        "rib_at_1.78mm_k": [
+          145.1,
+          15.83
+        ]
+      },
+      "warnings": [
+        "The hot wall yields a little on every firing, as most high-pressure chambers do, so it has a limited number of starts."
+      ]
+    },
+    {
+      "configuration": "3",
+      "flow_kg_s": 0.314,
+      "throat": {
+        "backside_k": [
+          160.88,
+          18.01
+        ],
+        "coolant_k": [
+          113.07,
+          7.83
+        ],
+        "coolant_rise_k": [
+          191.65,
+          14.39
+        ],
+        "hot_wall_mean_k": [
+          410.42,
+          104.02
+        ],
+        "hot_wall_peak_k": [
+          410.42,
+          104.02
+        ],
+        "pressure_drop_mpa": [
+          1.52,
+          1.43
+        ],
+        "rib_at_0.89mm_k": [
+          281.49,
+          59.34
+        ],
+        "rib_at_1.78mm_k": [
+          173.08,
+          22.09
+        ]
+      },
+      "warnings": [
+        "The hot wall yields a little on every firing, as most high-pressure chambers do, so it has a limited number of starts."
+      ]
+    },
+    {
+      "configuration": "3",
+      "flow_kg_s": 0.255,
+      "throat": {
+        "backside_k": [
+          188.42,
+          22.98
+        ],
+        "coolant_k": [
+          131.08,
+          8.31
+        ],
+        "coolant_rise_k": [
+          234.56,
+          17.98
+        ],
+        "hot_wall_mean_k": [
+          442.24,
+          116.47
+        ],
+        "hot_wall_peak_k": [
+          442.24,
+          116.47
+        ],
+        "pressure_drop_mpa": [
+          1.14,
+          0.72
+        ],
+        "rib_at_0.89mm_k": [
+          313.13,
+          68.65
+        ],
+        "rib_at_1.78mm_k": [
+          201.4,
+          27.64
+        ]
+      },
+      "warnings": [
+        "The hot wall yields a little on every firing, as most high-pressure chambers do, so it has a limited number of starts."
+      ]
+    },
+    {
+      "configuration": "3",
+      "flow_kg_s": 0.182,
+      "throat": {
+        "backside_k": [
+          250.51,
+          35.44
+        ],
+        "coolant_k": [
+          167.12,
+          10.21
+        ],
+        "coolant_rise_k": [
+          327.31,
+          24.96
+        ],
+        "hot_wall_mean_k": [
+          512.53,
+          135.87
+        ],
+        "hot_wall_peak_k": [
+          512.53,
+          135.88
+        ],
+        "pressure_drop_mpa": [
+          0.74,
+          0.4
+        ],
+        "rib_at_0.89mm_k": [
+          382.85,
+          85.87
+        ],
+        "rib_at_1.78mm_k": [
+          265.01,
+          40.87
+        ]
+      },
+      "warnings": [
+        "The hot wall yields a little on every firing, as most high-pressure chambers do, so it has a limited number of starts."
+      ]
+    }
+  ]
+}

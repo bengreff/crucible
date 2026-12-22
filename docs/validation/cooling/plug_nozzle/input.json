@@ -1,0 +1,289 @@
+{
+ "case": "NASA Lewis plug-nozzle chamber with liquid-hydrogen-cooled copper cylinders",
+ "sources": [
+  "NASA TM-105679 (Carlile and Quentmeyer 1992), NTRS 19920016715: configurations, flows",
+  "NASA TM X-73665 (Quentmeyer 1977), NTRS 19770024295: configuration 1 wall section and thermocouple depths",
+  "NASA TP-3380 (Quentmeyer and Roncace 1993), NTRS 19940008097: gas-side heat flux, measured in a water-cooled calorimeter of the same shape"
+ ],
+ "cylinder": {
+  "inside_radius_mm": 33.02,
+  "throat_from_injector_mm": 97.0,
+  "length_mm": 152.4,
+  "wall_mm": 0.889,
+  "material": "ofhc_copper",
+  "closeout": "copper, 4.95 mm from hot face to outside in configuration 1"
+ },
+ "gas": {
+  "oxidizer": "O2(L)",
+  "fuel": "H2",
+  "mixture_ratio": 6.0,
+  "chamber_pressure_mpa": 4.136
+ },
+ "flux_mw_m2": [
+  [
+   -9.7,
+   4.5
+  ],
+  [
+   -8.85,
+   6
+  ],
+  [
+   -8.2,
+   9
+  ],
+  [
+   -7.6,
+   7.5
+  ],
+  [
+   -6.9,
+   23.5
+  ],
+  [
+   -6.3,
+   25
+  ],
+  [
+   -5.6,
+   28.5
+  ],
+  [
+   -4.9,
+   29
+  ],
+  [
+   -4.3,
+   29.5
+  ],
+  [
+   -3.7,
+   30
+  ],
+  [
+   -3.1,
+   32.5
+  ],
+  [
+   -2.4,
+   34.7
+  ],
+  [
+   -1.8,
+   39
+  ],
+  [
+   -1.1,
+   44.5
+  ],
+  [
+   -0.5,
+   48.5
+  ],
+  [
+   0.15,
+   53.5
+  ],
+  [
+   0.8,
+   48.5
+  ],
+  [
+   1.45,
+   39
+  ],
+  [
+   2.1,
+   34.5
+  ],
+  [
+   2.7,
+   32
+  ],
+  [
+   3.35,
+   27
+  ],
+  [
+   3.95,
+   24.5
+  ]
+ ],
+ "flux_wall_k": [
+  [
+   -9,
+   350
+  ],
+  [
+   -7,
+   515
+  ],
+  [
+   -5,
+   600
+  ],
+  [
+   -3.8,
+   590
+  ],
+  [
+   -2.5,
+   625
+  ],
+  [
+   -1.2,
+   680
+  ],
+  [
+   -0.6,
+   700
+  ],
+  [
+   0.1,
+   725
+  ],
+  [
+   0.8,
+   695
+  ],
+  [
+   1.4,
+   620
+  ],
+  [
+   3.3,
+   550
+  ]
+ ],
+ "coolant": {
+  "name": "parahydrogen",
+  "inlet_temperature_k": 28.0,
+  "inlet_temperature_spread_k": 5.0,
+  "inlet_pressure_mpa": 8.0,
+  "inlet_pressure_spread_mpa": 3.0,
+  "status": "guessed: the reports do not print the inlet state"
+ },
+ "flux_spread": {
+  "value": 0.08,
+  "status": "guessed: scatter of the calorimeter data"
+ },
+ "configurations": [
+  {
+   "name": "1",
+   "channels": 72,
+   "width_mm": 1.69,
+   "height_mm": 1.27,
+   "flows_kg_s": [
+    0.841
+   ]
+  },
+  {
+   "name": "2",
+   "channels": 100,
+   "width_mm": 1.02,
+   "height_mm": 1.52,
+   "flows_kg_s": [
+    0.886,
+    0.841,
+    0.75
+   ]
+  },
+  {
+   "name": "3",
+   "channels": [
+    [
+     -25,
+     100
+    ],
+    [
+     -24.9,
+     200
+    ],
+    [
+     -10,
+     200
+    ],
+    [
+     -9.9,
+     400
+    ],
+    [
+     25,
+     400
+    ],
+    [
+     25.1,
+     200
+    ],
+    [
+     33,
+     200
+    ],
+    [
+     33.1,
+     100
+    ]
+   ],
+   "width_mm": [
+    [
+     -25,
+     1.016
+    ],
+    [
+     -24.9,
+     0.508
+    ],
+    [
+     -10,
+     0.508
+    ],
+    [
+     -9.9,
+     0.254
+    ],
+    [
+     25,
+     0.254
+    ],
+    [
+     25.1,
+     0.508
+    ],
+    [
+     33,
+     0.508
+    ],
+    [
+     33.1,
+     1.016
+    ]
+   ],
+   "height_mm": 1.27,
+   "flows_kg_s": [
+    0.714,
+    0.641,
+    0.6,
+    0.559,
+    0.495,
+    0.4,
+    0.314,
+    0.255,
+    0.182
+   ],
+   "status": "400 channels of 0.254 mm at the throat are printed; the places where they split are read from a photograph (guessed, +-10 mm) and the 200-channel width assumes equal flow area, as the cross-section photographs suggest"
+  }
+ ],
+ "thermocouple_depths_mm": [
+  0.89,
+  1.78
+ ],
+ "seen_before_predicting": [
+  "design intent of configuration 1: 778 K hot wall at 0.909 kg/s",
+  "a sentence that configuration 3 halves the wall temperature at equal pressure drop",
+  "fatigue lives",
+  "the calorimeter's flux profile (used as input)"
+ ],
+ "not_seen": [
+  "TM-105679 figures 7 to 13 and TM X-73665 figures 13 to 19: rib, backside and hot-wall temperatures, pressure drops"
+ ]
+}
