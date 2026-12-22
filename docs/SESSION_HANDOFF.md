@@ -20,8 +20,18 @@ backhouse. Later the same evening: the website shot was "just illustrative of th
 | Injector, 96 firings | 2.5 points RMS at 90% burned or more, 8 to 12 below (`docs/validation/injector/`) |
 | Cooling, two hydrogen-cooled chambers, blind | mixed, wall temperature RMS 97 and 142 K (`docs/validation/cooling/`) |
 
-**Next:** (1) score the blind hot-fire predictions in `docs/validation/hotfire/predictions/` (cases 2 to 4 were seen by the lead by accident, see the README there; print sealed cases by exact line numbers only);
-(2) runs on backhouse in a new folder `/home/greff/crucible-core`; (3) hot-cone separation is 11% late; (4) kerosene soot and films need engine data.
+**Hot-fire tests, cases 1 to 4 scored** (`docs/validation/hotfire/SCORES.md`): Isp of small hydrogen engines with huge nozzles 3 to 4% low, mostly outside the band; storables within 1%; wall pressure 7% RMS (blind); wall heat 1.4 to
+1.7 times too high in case 2. **Do not quote the 24-of-24 engine test as the tool's accuracy:** those were mostly ratings.
+
+**Runs on backhouse:** `tools/backhouse_install.sh` builds the committed core in `~/crucible-app`; the window's "numbers on: backhouse" asks `tools/backhouse_serve.sh` there, which runs each engine as a `bh-job`. Validation batches use `~/crucible-core`.
+
+**Next**
+1. Case 7: when `~/crucible-core/hotfire_out` on backhouse holds all 22 `c7-*.done`, fetch it, run `predictions/second.py FOLDER` (copy `walls.json` in from `cargo run --example contour`), commit, and only then print lines 80 to 82 of
+   `SEALED_outcomes.md`.
+2. **The wall layer is the weakest part of the performance numbers.** It is turbulent everywhere. Find a transition or relaminarization model in the literature, put it in `boundary.rs`, judge it on cases 1 and 2 and the JPL nozzle. Case 2's
+   high heat flux is unexplained: its layer should be turbulent.
+3. Recalibrate the burning classes with cases 1 to 3; judge on engines not used.
+4. Hot-cone separation is 11% late. Kerosene soot and cooling films have no engine test yet.
 
 ## The Rust core so far
 - `crates/crucible` (the physics), `crates/cli` (`cargo run --release -p crucible-cli -- run engines/hydrogen-oxygen.json`), `crates/app` (the window: `cargo run --profile app -p crucible-app`).
