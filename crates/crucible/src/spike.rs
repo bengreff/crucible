@@ -180,11 +180,14 @@ impl Spike {
 pub fn assemble(mut inner: Vec<[f64; 2]>, mut outer: Vec<[f64; 2]>, throat_at: usize, cut: &[[f64; 2]], isen: &Isentrope, throat: f64, fan: Fan, nu_e: f64, ambient: f64) -> Built {
     let lip = outer.len() - 1;
     let (zl, rl, mdot, z_end) = (outer[lip][0], outer[lip][1], isen.flux * throat, cut.last().unwrap()[0]);
-    // Outside pressure sets how far the jet spreads at the lip. In thin air it leaves through an open side 20 degrees outward of
-    // the axis, where the gas already crosses at the speed of sound and nothing outside can be felt on the spike. Otherwise the
+    // Outside pressure sets how far the jet spreads at the lip. In thin air it leaves through an open side at most 20 degrees outward of
+    // the axis: every straight line from the lip is a wave of the fan there, crossed at the speed of sound, so nothing beyond it is felt
+    // on the spike. The line stops where the tabulated expansion does. Otherwise the
     // outer edge is the jet's own, first guessed at the width the flow needs at that pressure, then moved by the solver.
     let spread = fan.nu[fan.p.partition_point(|p| *p > ambient).min(fan.p.len() - 1)] - nu_e;
-    let open = spread > 20f64.to_radians();
+    let open = spread > 20f64.to_radians() || ambient <= *fan.p.last().unwrap();
+    let last = (*fan.nu.last().unwrap(), *fan.m.last().unwrap());
+    let side = (last.0 - nu_e - (1. / last.1).asin()).min(20f64.to_radians());
     let w_lip = ((outer[lip][0] - inner[lip][0]).powi(2) + (outer[lip][1] - inner[lip][1]).powi(2)).sqrt();
     let lip_line = [(outer[lip][0] - inner[lip][0]) / w_lip, (outer[lip][1] - inner[lip][1]) / w_lip];
     let m = 2000;
@@ -205,7 +208,7 @@ pub fn assemble(mut inner: Vec<[f64; 2]>, mut outer: Vec<[f64; 2]>, throat_at: u
         let half = 0.05 * all.min(10. * x);
         let (u, v) = (point(x - half), point((x + half).min(all)));
         inner.push(at);
-        outer.push(if open { [zl + f * (z_end - zl), rl + 20f64.to_radians().tan() * f * (z_end - zl)] } else {
+        outer.push(if open { [zl + f * (z_end - zl), rl + side.tan() * f * (z_end - zl)] } else {
             let l = ((v[0] - u[0]).powi(2) + (v[1] - u[1]).powi(2)).sqrt();
             let q = [-(v[1] - u[1]) / l, (v[0] - u[0]) / l];
             // Swing smoothly from the lip's own line to the square one.

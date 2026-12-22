@@ -6,7 +6,7 @@
 - Segment: contraction 3.25 at 6 degrees; bell to the printed exit area in 2.55 in, half angle 24 degrees after the throat and 6 at the exit (guessed).
 - Tilt: from the design's own area ratios, as the turning the gas still has to do outside the segment. The ramp is the traced contour, smoothed; it starts where the segment's exit meets it.
 - Stagnation pressure: injector-end pressure less the momentum loss for the contraction ratio. Propellants from the tank, liquid; the cooling heat goes back into the chamber; walls 800 K (guess).
-- Burning: the class average for hydrogen, 0.980 (0.978 to 1.000). Engine Isp counts the turbine flow and none of its push, except through the base pressure rule.
+- Burning: the class average for hydrogen, 0.980 (0.978 to 1.000). Engine Isp counts the turbine flow (bed 2: derived from the engine's and the chamber's mixture ratios) and none of its push, except through the base pressure rule.
 - Base: the rule of `engine.rs`, set on cold plugs without bleed (1.05 of the outside pressure when open, 0.49 of the end-of-ramp pressure when closed). Here 1 to 3% of the flow is bled into the base, which it knows nothing of.
 
 **A good result**
