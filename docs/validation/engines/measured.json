@@ -1,0 +1,881 @@
+{
+ "about": "Published performance of the engines in engines.json at the same operating point. label: rated, design, test or flight. alternates are other printed values, kept for the record.",
+ "outcomes": [
+  {
+   "id": "rs25_block2a_npl",
+   "operating_point_match": "SSME orientation data (June 1998), nominal power level 104.5%, 69:1. Isp is printed as approximately, on the highlights slide, without naming a power level or the word vacuum there.",
+   "quantities": {
+    "isp_vacuum_s": {
+     "value": 452,
+     "label": "rated",
+     "source": "s1",
+     "locator": "SSME Highlights slide (document p.6), Specific impulse",
+     "original": "approximately 452 seconds",
+     "basis": "engine",
+     "note": "Approximate value; no power level given on the line."
+    },
+    "thrust_vacuum_n": {
+     "value": 2188080.205,
+     "label": "rated",
+     "source": "s1",
+     "locator": "SSME Highlights slide, Nominal Power Level 104.5%",
+     "original": "491,900 lbs"
+    }
+   },
+   "sources": [
+    {
+     "id": "s1_pdf",
+     "citation": "Copy of BC98-04 used (same document as s1)",
+     "url": "https://enginehistory.org/Rockets/SSME/SSMEorientation.pdf"
+    }
+   ]
+  },
+  {
+   "id": "j2_sa208_504",
+   "operating_point_match": "Infobox data for the SA-208/SA-504 version, as the spec. NASA fact sheet (Dec 1968; Pc 763 psia, MR 5.5, area ratio 27.5 against spec 27.15) kept as alternate. No total mass flow printed.",
+   "quantities": {
+    "isp_vacuum_s": {
+     "value": 421,
+     "label": "rated",
+     "source": "s2",
+     "locator": "infobox, Specific impulse, vacuum (SA-208/SA-504)",
+     "original": "421 s",
+     "basis": "engine"
+    },
+    "isp_sea_level_s": {
+     "value": 200,
+     "label": "rated",
+     "source": "s2",
+     "locator": "infobox, Specific impulse, sea-level",
+     "original": "200 s",
+     "basis": "engine"
+    },
+    "thrust_vacuum_n": {
+     "value": 1033100,
+     "label": "rated",
+     "source": "s2",
+     "locator": "infobox, Thrust, vacuum",
+     "original": "1,033.1 kN (232,250 lbf)"
+    }
+   },
+   "alternates": [
+    {
+     "value": 424,
+     "label": "rated",
+     "source": "s5",
+     "locator": "Engine Fact Sheet, Specific impulse",
+     "original": "424 sec (427 at 5:1 mixture ratio)",
+     "basis": "unspecified"
+    },
+    {
+     "value": 1023090.968,
+     "label": "rated",
+     "source": "s5",
+     "locator": "Engine Fact Sheet, Thrust (altitude)",
+     "original": "230,000 lb (vehicle 503 2nd stage 225,000 lb)"
+    }
+   ]
+  },
+  {
+   "id": "j2x_100pct_pl",
+   "operating_point_match": "Key requirements at primary mode, MR 5.5, full nozzle; design requirements, not measurements.",
+   "quantities": {
+    "isp_vacuum_s": {
+     "value": 448,
+     "label": "design",
+     "source": "s2",
+     "locator": "Figure 2, J-2X Key Requirements, Minimum Vacuum Isp",
+     "original": "448 sec",
+     "basis": "engine"
+    },
+    "thrust_vacuum_n": {
+     "value": 1307777.1504,
+     "label": "design",
+     "source": "s2",
+     "locator": "Figure 2, Nominal Vacuum Thrust",
+     "original": "294k (lbf)"
+    }
+   }
+  },
+  {
+   "id": "vulcain2_rated",
+   "operating_point_match": "Table 1, Technical specifications VULCAIN II: Pc 115 bar, MR 7.15, area ratio 60.",
+   "quantities": {
+    "isp_vacuum_s": {
+     "value": 433,
+     "label": "rated",
+     "source": "s1",
+     "locator": "Table 1, Specific impulse (vacuum)",
+     "original": "433 s",
+     "basis": "unspecified"
+    },
+    "thrust_vacuum_n": {
+     "value": 1350000,
+     "label": "rated",
+     "source": "s1",
+     "locator": "Table 1, Total thrust (vacuum)",
+     "original": "1 350 kN"
+    },
+    "mass_flow_kg_s": {
+     "value": 320,
+     "label": "rated",
+     "source": "s1",
+     "locator": "Table 1, Overall mass flow rate",
+     "original": "320 kg/s",
+     "basis": "unspecified"
+    }
+   },
+   "alternates": [
+    {
+     "value": 429,
+     "label": "rated",
+     "source": "wiki_v2",
+     "locator": "infobox, Specific impulse vacuum, Vulcain 2",
+     "original": "429 s",
+     "note": "secondary; its MR, Pc and nozzle ratio differ"
+    }
+   ],
+   "sources": [
+    {
+     "id": "s1_pdf",
+     "citation": "AIAA 2006-4372 copy at DLR elib (same document as s1)",
+     "url": "https://elib.dlr.de/92220/1/AIAA-2006-4372.pdf"
+    },
+    {
+     "id": "wiki_v2",
+     "citation": "Wikipedia, 'Vulcain (rocket engine)'",
+     "url": "https://en.wikipedia.org/wiki/Vulcain_(rocket_engine)"
+    }
+   ]
+  },
+  {
+   "id": "f1",
+   "operating_point_match": "Figure 3-1 and 3-13 nominal values, engines with MD128/MD174, sea level, standard pump inlet conditions; 16:1. Total mass flow is not printed (only fuel and oxidizer separately), so none recorded. No vacuum values in this manual; vacuum Isp and thrust taken from a secondary catalog figure.",
+   "quantities": {
+    "isp_vacuum_s": {
+     "value": 304,
+     "label": "rated",
+     "source": "wiki_f1",
+     "locator": "infobox, Specific impulse, vacuum",
+     "original": "304 s",
+     "basis": "unspecified",
+     "note": "Secondary source; infobox does not state the block/MD configuration and lists sea level 263 s, against 265.3 s in the manual, so it may describe the earlier 1,500,000 lbf rating or a different block."
+    },
+    "isp_sea_level_s": {
+     "value": 265.3,
+     "label": "rated",
+     "source": "s1",
+     "locator": "Sec. III, Fig. 3-1, footnote (a) value",
+     "original": "265.3 sec",
+     "basis": "engine"
+    },
+    "thrust_vacuum_n": {
+     "value": 7770000,
+     "label": "rated",
+     "source": "wiki_f1",
+     "locator": "infobox, Thrust, vacuum",
+     "original": "7,770 kN (1,746,000 lbf)",
+     "note": "Secondary source; configuration not stated."
+    },
+    "thrust_sea_level_n": {
+     "value": 6770193.2752,
+     "label": "rated",
+     "source": "s1",
+     "locator": "Sec. III, Fig. 3-1",
+     "original": "1,522,000 lb"
+    },
+    "c_star_m_s": {
+     "value": 1661.4648,
+     "label": "rated",
+     "source": "s1",
+     "locator": "Sec. III, Fig. 3-13, Characteristic velocity, nozzle stagnation, footnote (a) value",
+     "original": "5,451 ft/sec",
+     "basis": "thrust_chamber"
+    }
+   },
+   "sources": [
+    {
+     "id": "wiki_f1",
+     "citation": "Wikipedia, 'Rocketdyne F-1' (secondary)",
+     "url": "https://en.wikipedia.org/wiki/Rocketdyne_F-1"
+    }
+   ]
+  },
+  {
+   "id": "fastrac_mc1_15to1",
+   "operating_point_match": "Table 2 nominal at 100% power, Pc 652 psia, MR 2.17. The table does not name the nozzle; its 63,939 lbf vacuum thrust and 314 s may or may not be the 15:1 nozzle (text quotes 60,000 lbf vacuum for 15:1, a rounded rating). Design requirement values, not measurements. Spec area ratio 15.",
+   "quantities": {
+    "isp_vacuum_s": {
+     "value": 314.0,
+     "label": "design",
+     "source": "s1",
+     "locator": "Table 2, Specific Impulse, Iv (Key Performance Requirements)",
+     "original": "314.0 sec (310.0 minimum)",
+     "basis": "unspecified",
+     "note": "Nozzle configuration not stated in the table."
+    },
+    "thrust_vacuum_n": {
+     "value": 284414.8409,
+     "label": "design",
+     "source": "s1",
+     "locator": "Table 2, Vacuum Thrust",
+     "original": "63,939 lbf",
+     "note": "Nozzle configuration not stated in the table."
+    }
+   },
+   "alternates": [
+    {
+     "value": 266893.296,
+     "label": "rated",
+     "source": "s1",
+     "locator": "introduction, rated power level with 15:1 nozzle",
+     "original": "60,000 lbf",
+     "note": "rounded rating for the 15:1 nozzle"
+    }
+   ]
+  },
+  {
+   "id": "nk33_aj26_58",
+   "operating_point_match": "Nominal values at 100% power, Kistler standard inlet conditions, modified NK-33 (AJ26-58/59); same table gives Pc 2109 psia, MR 2.59, area ratio 27.7.",
+   "quantities": {
+    "isp_vacuum_s": {
+     "value": 331,
+     "label": "rated",
+     "source": "s1",
+     "locator": "Table I, Vacuum delivered specific impulse",
+     "original": "331 lbf-sec/lbm",
+     "basis": "unspecified"
+    },
+    "isp_sea_level_s": {
+     "value": 297,
+     "label": "rated",
+     "source": "s1",
+     "locator": "Table I, Sea level delivered specific impulse",
+     "original": "297 lbf-sec/lbm",
+     "basis": "unspecified"
+    },
+    "thrust_vacuum_n": {
+     "value": 1685875.9864,
+     "label": "rated",
+     "source": "s1",
+     "locator": "Table I",
+     "original": "379,000 lbf"
+    },
+    "thrust_sea_level_n": {
+     "value": 1512395.344,
+     "label": "rated",
+     "source": "s1",
+     "locator": "Table I",
+     "original": "340,000 lbf"
+    },
+    "mass_flow_kg_s": {
+     "value": 518.9097,
+     "label": "rated",
+     "source": "s1",
+     "locator": "Table I, Propellant flowrate into main combustion chamber",
+     "original": "1144 lbm/sec",
+     "basis": "thrust_chamber",
+     "note": "Flow into main chamber; the 5.0 lbm/s TVC fuel tapoff is listed separately and not included. No total engine flow is printed."
+    }
+   },
+   "alternates": [
+    {
+     "value": 1681427.7648,
+     "label": "rated",
+     "source": "s1",
+     "locator": "introduction text",
+     "original": "378,000 lbf",
+     "note": "vacuum thrust in the introduction"
+    }
+   ]
+  },
+  {
+   "id": "rd170",
+   "operating_point_match": "Table 2 nominal values; Pc 3560 psia, MR 2.6, area ratio 36.4 in the same table.",
+   "quantities": {
+    "isp_vacuum_s": {
+     "value": 337,
+     "label": "rated",
+     "source": "s1",
+     "locator": "Table 2, Specific impulse (Vacuum)",
+     "original": "337 sec",
+     "basis": "unspecified"
+    },
+    "isp_sea_level_s": {
+     "value": 309,
+     "label": "rated",
+     "source": "s1",
+     "locator": "Table 2, Specific impulse (S.L.)",
+     "original": "309 sec",
+     "basis": "unspecified"
+    },
+    "thrust_vacuum_n": {
+     "value": 7904489.7832,
+     "label": "rated",
+     "source": "s1",
+     "locator": "Table 2, Nominal thrust (Vacuum)",
+     "original": "1,777,000 lb"
+    },
+    "thrust_sea_level_n": {
+     "value": 7259497.6512,
+     "label": "rated",
+     "source": "s1",
+     "locator": "Table 2, Nominal thrust (S.L.)",
+     "original": "1,632,000 lb"
+    }
+   }
+  },
+  {
+   "id": "le8",
+   "operating_point_match": "Spec point is test A8E003 (sea level, low-expansion test nozzle). The only Isp the pointer describes is a predicted value extrapolated to the flight nozzle, and c* is given as an efficiency: both excluded. The IHI Engineering Review paper (s1) could not be retrieved, so any measured thrust or flow for A8E003 is unchecked.",
+   "quantities": {}
+  },
+  {
+   "id": "lm10mira_tca_ue2",
+   "operating_point_match": "Spec point is the UE2 thrust-chamber firing of 6 Sept 2012. The s2 vacuum Isp and thrust are flight-engine targets for a different configuration: excluded. Mass flow in s3 is a plotted trace (Figure 8), not a printed figure, and s3 was not retrieved (s2's publisher refused the fetch, HTTP 403).",
+   "quantities": {}
+  },
+  {
+   "id": "aerojet_lox_lch4_rce_altitude_nozzle",
+   "operating_point_match": "Table 5 averages of 7 altitude hot-fire tests, nominal propellant temperature, MR bin 2.25-2.74 (target 2.5; average MR 2.48), 45:1 nozzle. Chamber pressure of the individual tests may differ from the 175 psia target.",
+   "quantities": {
+    "isp_vacuum_s": {
+     "value": 305.85,
+     "label": "test",
+     "source": "s5",
+     "locator": "Table 5, MR target 2.5, Nominal column, Isp_vacuum average (uncertainty 4.31%)",
+     "original": "305.85 sec",
+     "basis": "unspecified",
+     "note": "Whether the igniter flow is included is not stated in the table."
+    },
+    "thrust_vacuum_n": {
+     "value": 438.0609,
+     "label": "test",
+     "source": "s5",
+     "locator": "Table 5, same column, Thrust_vacuum average",
+     "original": "98.48 lbf"
+    },
+    "c_star_m_s": {
+     "value": 1644.8319,
+     "label": "test",
+     "source": "s5",
+     "locator": "Table 5, same column, C* average",
+     "original": "5396.43 ft/s",
+     "basis": "thrust_chamber"
+    },
+    "mass_flow_kg_s": {
+     "value": 0.1433,
+     "label": "design",
+     "source": "s5",
+     "locator": "Table 2, Total Engine Flow (including igniter), target nominal",
+     "original": "0.1433 kg/sec (0.3159 lbm/sec)",
+     "basis": "engine",
+     "note": "Target flow, not a measurement; does not correspond to the measured thrust and Isp."
+    }
+   },
+   "alternates": [
+    {
+     "value": 317,
+     "label": "design",
+     "source": "s5",
+     "locator": "Table 2, Vacuum Specific Impulse (target)",
+     "original": "317 sec"
+    },
+    {
+     "value": 445,
+     "label": "design",
+     "source": "s5",
+     "locator": "Table 2, Vacuum thrust (target)",
+     "original": "445 N (100 lbf)"
+    }
+   ]
+  },
+  {
+   "id": "sps_aj10_137",
+   "operating_point_match": "Block II nominal values from the engine assembly paragraph (chamber pressure 102 psia, area ratio 62.5:1); MR 1.6 is the Block II operating ratio.",
+   "quantities": {
+    "isp_vacuum_s": {
+     "value": 309,
+     "label": "rated",
+     "source": "s1",
+     "locator": "Engine assembly paragraph (p.5), average specific impulse",
+     "original": "309 seconds",
+     "basis": "unspecified"
+    },
+    "thrust_vacuum_n": {
+     "value": 95636.7644,
+     "label": "rated",
+     "source": "s1",
+     "locator": "Engine assembly paragraph (p.5)",
+     "original": "21 500 pounds"
+    }
+   }
+  },
+  {
+   "id": "lm_ascent_engine",
+   "operating_point_match": "Table I design characteristics and nominal performance for a nominal 460 s duty cycle; Pc 123 psia, MR 1.6, area ratio 45.6, as the spec.",
+   "quantities": {
+    "isp_vacuum_s": {
+     "value": 309.7,
+     "label": "rated",
+     "source": "s3",
+     "locator": "Table I, Specific impulse (footnote a: typical of the engine class, nominal duty cycle)",
+     "original": "309.7 sec",
+     "basis": "unspecified"
+    },
+    "thrust_vacuum_n": {
+     "value": 15346,
+     "label": "rated",
+     "source": "s3",
+     "locator": "Table I, Thrust",
+     "original": "15 346 N (3450 lb)"
+    },
+    "mass_flow_kg_s": {
+     "value": 5.08,
+     "label": "rated",
+     "source": "s3",
+     "locator": "Table I, Propellant flow rate",
+     "original": "5.08 kg/sec (11.2 lb/sec)",
+     "basis": "unspecified"
+    }
+   },
+   "alternates": [
+    {
+     "value": 311,
+     "label": "rated",
+     "source": "s2",
+     "locator": "infobox, Specific impulse, vacuum",
+     "original": "311 seconds"
+    }
+   ]
+  },
+  {
+   "id": "lm_descent_engine",
+   "operating_point_match": "Fixed throttle point, 47.5:1 nozzle; Apollo 12 (LM-6) flight reconstruction, FTP portion, corrected to standard inlet conditions, MR 1.598.",
+   "quantities": {
+    "isp_vacuum_s": {
+     "value": 304.5,
+     "label": "flight",
+     "source": "s3",
+     "locator": "Summary, engine performance corrected to standard inlet conditions, FTP",
+     "original": "304.5 seconds",
+     "basis": "unspecified"
+    },
+    "thrust_vacuum_n": {
+     "value": 43298.9891,
+     "label": "flight",
+     "source": "s3",
+     "locator": "Same paragraph",
+     "original": "9734 pounds"
+    }
+   },
+   "alternates": [
+    {
+     "value": 305,
+     "label": "design",
+     "source": "s1",
+     "locator": "Basic design requirements, item 7, end of duty cycle (rated thrust)",
+     "original": "305 lbf-sec/lbm"
+    },
+    {
+     "value": 311,
+     "label": "rated",
+     "source": "s2",
+     "locator": "infobox, Specific impulse, full thrust",
+     "original": "311 s",
+     "note": "full thrust, not FTP; configuration not stated"
+    }
+   ]
+  },
+  {
+   "id": "lr87_aj_5",
+   "operating_point_match": "Single-chamber figures (area ratio 8, chamber pressure 54 bar, MR 1.93). The 750 kg/s and 1913 kN on the page are for the twin set and are not used.",
+   "quantities": {
+    "isp_vacuum_s": {
+     "value": 297,
+     "label": "rated",
+     "source": "s1",
+     "locator": "engine summary, Specific impulse",
+     "original": "297 s",
+     "basis": "unspecified"
+    },
+    "isp_sea_level_s": {
+     "value": 259,
+     "label": "rated",
+     "source": "s1",
+     "locator": "engine summary, Specific impulse sea level",
+     "original": "259 s",
+     "basis": "unspecified"
+    },
+    "thrust_vacuum_n": {
+     "value": 1096800,
+     "label": "rated",
+     "source": "s1",
+     "locator": "engine summary, Thrust",
+     "original": "1,096.80 kN (246,570 lbf)",
+     "note": "taken as per chamber: the page gives 956.5 kN sea level per chamber against 1913 kN for the pair"
+    },
+    "thrust_sea_level_n": {
+     "value": 956500,
+     "label": "rated",
+     "source": "s1",
+     "locator": "engine table, Thrust (sl)",
+     "original": "956.500 kN (215,030 lbf)"
+    }
+   }
+  },
+  {
+   "id": "lr91_aj_5",
+   "operating_point_match": "Catalog figures, area ratio 49.2, chamber pressure 56.2 bar, MR 1.8.",
+   "quantities": {
+    "isp_vacuum_s": {
+     "value": 315,
+     "label": "rated",
+     "source": "s1",
+     "locator": "engine summary, Specific impulse",
+     "original": "315 s",
+     "basis": "unspecified"
+    },
+    "thrust_vacuum_n": {
+     "value": 444800,
+     "label": "rated",
+     "source": "s1",
+     "locator": "engine summary, Thrust",
+     "original": "444.80 kN (99,995 lbf)"
+    }
+   }
+  },
+  {
+   "id": "le5b3_qual",
+   "operating_point_match": "Specification comparison table, LE-5B-3 column: Pc 3.61 MPa. No mass flow printed.",
+   "quantities": {
+    "isp_vacuum_s": {
+     "value": 448.0,
+     "label": "rated",
+     "source": "le5b_2017",
+     "locator": "Table 1, Vacuum Isp, LE-5B-3",
+     "original": "448.0 sec",
+     "basis": "engine"
+    },
+    "thrust_vacuum_n": {
+     "value": 137200,
+     "label": "rated",
+     "source": "le5b_2017",
+     "locator": "Table 1, Vacuum Thrust, LE-5B-3",
+     "original": "137.2 kN"
+    }
+   },
+   "sources": [
+    {
+     "id": "le5b_2017",
+     "citation": "EUCASS 2017-189, LE-5B-3 paper with LE-5B-2 comparison table",
+     "url": "https://www.eucass.eu/doi/EUCASS2017-189.pdf"
+    }
+   ]
+  },
+  {
+   "id": "le7a_nominal",
+   "operating_point_match": "MHI Technical Review Table 1, LE-7A column: MR 5.9, Pc 12.3, expansion 47.",
+   "quantities": {
+    "isp_vacuum_s": {
+     "value": 440,
+     "label": "rated",
+     "source": "s1",
+     "locator": "Table 1 LE-9 engine specifications, column LE-7A, Specific impulse",
+     "original": "440 sec",
+     "basis": "unspecified",
+     "note": "Table does not say vacuum on the Isp row; its thrust row is under vacuum."
+    },
+    "thrust_vacuum_n": {
+     "value": 1098000,
+     "label": "rated",
+     "source": "s1",
+     "locator": "Table 1, column LE-7A, Propulsive power (under vacuum)",
+     "original": "1098 kN"
+    }
+   },
+   "alternates": [
+    {
+     "value": 446,
+     "label": "rated",
+     "source": "s2",
+     "locator": "infobox, Specific impulse, vacuum",
+     "original": "446 seconds",
+     "note": "secondary; its nozzle ratio 52 differs"
+    }
+   ],
+   "sources": [
+    {
+     "id": "s1_pdf",
+     "citation": "Watanabe et al., MHI Technical Review Vol. 53 No. 4 (2016), the PDF behind source s1",
+     "url": "https://www.mhi.co.jp/technology/review/pdf/e534/e534028.pdf"
+    }
+   ]
+  },
+  {
+   "id": "hm7b_rated",
+   "operating_point_match": "Secondary infobox; MR 5.0, area ratio 83.1, Pc 3.7 MPa as the spec.",
+   "quantities": {
+    "isp_vacuum_s": {
+     "value": 444.6,
+     "label": "rated",
+     "source": "s2",
+     "locator": "infobox, Specific impulse, vacuum",
+     "original": "444.6 s",
+     "basis": "unspecified"
+    },
+    "thrust_vacuum_n": {
+     "value": 62200,
+     "label": "rated",
+     "source": "s2",
+     "locator": "infobox, Thrust, vacuum",
+     "original": "62.2 kN"
+    }
+   }
+  },
+  {
+   "id": "ce20_gg_nominal",
+   "operating_point_match": "Engine design point: 200 kN, Pc 6 MPa, MR 5.05.",
+   "quantities": {
+    "isp_vacuum_s": {
+     "value": 443,
+     "label": "design",
+     "source": "s1",
+     "locator": "Sec. 1, opening paragraph",
+     "original": "443 seconds in vacuum",
+     "basis": "engine"
+    },
+    "thrust_vacuum_n": {
+     "value": 200000,
+     "label": "design",
+     "source": "s1",
+     "locator": "Sec. 1, nominal thrust",
+     "original": "200 kN",
+     "note": "paragraph states nominal thrust without saying vacuum; upper-stage engine"
+    }
+   }
+  },
+  {
+   "id": "aj10_190_oms",
+   "operating_point_match": "Maker data sheet, values at rated thrust; Pc 125 psia, area ratio 55. The sheet does not print MR for this entry.",
+   "quantities": {
+    "isp_vacuum_s": {
+     "value": 316,
+     "label": "rated",
+     "source": "s1",
+     "locator": "AJ10-190 page, Specific Impulse*",
+     "original": "316 sec (lbf-sec/lbm)",
+     "basis": "unspecified"
+    },
+    "thrust_vacuum_n": {
+     "value": 26689.3296,
+     "label": "rated",
+     "source": "s1",
+     "locator": "AJ10-190 page, Thrust/Steady State*",
+     "original": "6,000 lbf"
+    },
+    "mass_flow_kg_s": {
+     "value": 8.61,
+     "label": "rated",
+     "source": "s1",
+     "locator": "AJ10-190 page, Flowrate",
+     "original": "8.61 kg/sec (19.0 lbm/sec)",
+     "basis": "unspecified"
+    }
+   }
+  },
+  {
+   "id": "r4d_apollo_rcs",
+   "operating_point_match": "The report's 'Assumed Reference Engine Performance' point (Pc 90 psia, O/F 2.00), used for a sensitivity analysis: assumed values, not measurements.",
+   "quantities": {
+    "isp_vacuum_s": {
+     "value": 290,
+     "label": "design",
+     "source": "s1",
+     "locator": "p. 1-113, Assumed Reference Engine Performance, Isp vac",
+     "original": "290 seconds",
+     "basis": "unspecified"
+    },
+    "thrust_vacuum_n": {
+     "value": 422.5811,
+     "label": "design",
+     "source": "s1",
+     "locator": "p. 1-113, F vac",
+     "original": "95 pounds"
+    },
+    "mass_flow_kg_s": {
+     "value": 0.1486,
+     "label": "design",
+     "source": "s1",
+     "locator": "p. 1-113, wp",
+     "original": ".3276 (lb/sec)",
+     "basis": "unspecified",
+     "note": "Unit not printed beside the figure; lb/sec read from the report convention."
+    }
+   }
+  },
+  {
+   "id": "aestus_eps",
+   "operating_point_match": "First infobox block (pressure-fed Aestus, not the pump-fed variant): MR 1.9, area ratio 84, Pc 11 bar.",
+   "quantities": {
+    "isp_vacuum_s": {
+     "value": 324,
+     "label": "rated",
+     "source": "s1",
+     "locator": "infobox, pressure-fed, Specific impulse, vacuum",
+     "original": "324 s",
+     "basis": "unspecified"
+    },
+    "thrust_vacuum_n": {
+     "value": 29600,
+     "label": "rated",
+     "source": "s1",
+     "locator": "infobox, pressure-fed, Thrust, vacuum",
+     "original": "29.6 kN"
+    }
+   }
+  },
+  {
+   "id": "viking_4b",
+   "operating_point_match": "Viking 4B column of the variant table (UH 25, MR 1.70). No version-specific Isp printed: the infobox gives only a range over all variants (not used), and the other listed sources print none for this engine.",
+   "quantities": {
+    "thrust_vacuum_n": {
+     "value": 805000,
+     "label": "rated",
+     "source": "s1",
+     "locator": "Technical data table, Vacuum thrust, column Viking 4B",
+     "original": "805 kN"
+    },
+    "mass_flow_kg_s": {
+     "value": 273,
+     "label": "rated",
+     "source": "s1",
+     "locator": "Technical data table, Propellant consumption, column Viking 4B",
+     "original": "273 kg/s",
+     "basis": "unspecified"
+    }
+   },
+   "alternates": [
+    {
+     "value": 798000,
+     "label": "rated",
+     "source": "s2",
+     "locator": "Ariane 4 stage 2, Thrust (labelled Viking 4, not 4B)",
+     "original": "798 kN vac"
+    }
+   ]
+  },
+  {
+   "id": "rd_253",
+   "operating_point_match": "Infobox values explicitly for RD-253 (not RD-275), Pc 14.7 MPa, area ratio 26.2.",
+   "quantities": {
+    "isp_vacuum_s": {
+     "value": 316,
+     "label": "rated",
+     "source": "s1",
+     "locator": "infobox, Specific impulse, vacuum, RD-253",
+     "original": "316 s",
+     "basis": "unspecified"
+    },
+    "isp_sea_level_s": {
+     "value": 285,
+     "label": "rated",
+     "source": "s1",
+     "locator": "infobox, Specific impulse, sea-level, RD-253",
+     "original": "285 s",
+     "basis": "unspecified"
+    },
+    "thrust_vacuum_n": {
+     "value": 1630000,
+     "label": "rated",
+     "source": "s1",
+     "locator": "infobox, Thrust vacuum, RD-253",
+     "original": "1,630 kN"
+    },
+    "thrust_sea_level_n": {
+     "value": 1470000,
+     "label": "rated",
+     "source": "s1",
+     "locator": "infobox, Thrust sea-level, RD-253",
+     "original": "1,470 kN"
+    }
+   }
+  },
+  {
+   "id": "h1b",
+   "operating_point_match": "SA-206 and subsequent: 205,000 lbf sea level, 8:1. Vacuum Isp from the Wikipedia infobox, which does not tie it to a version (its SA-206 table repeats 289 under an unqualified Specific impulse).",
+   "quantities": {
+    "isp_vacuum_s": {
+     "value": 289,
+     "label": "rated",
+     "source": "s2",
+     "locator": "infobox, Specific impulse, vacuum",
+     "original": "289 s",
+     "basis": "unspecified",
+     "note": "Secondary; version not stated on the infobox line."
+    },
+    "isp_sea_level_s": {
+     "value": 263,
+     "label": "rated",
+     "source": "s4",
+     "locator": "1987 Rocketdyne data sheet, Specific Impulse (ambient not stated; taken as sea level with the 205,000 lb rating)",
+     "original": "263 sec",
+     "basis": "unspecified"
+    },
+    "thrust_sea_level_n": {
+     "value": 911885.428,
+     "label": "rated",
+     "source": "s4",
+     "locator": "data sheet, Thrust",
+     "original": "205,000 lb"
+    }
+   },
+   "alternates": [
+    {
+     "value": 255,
+     "label": "rated",
+     "source": "s2",
+     "locator": "infobox, Specific impulse, sea-level",
+     "original": "255 s",
+     "note": "conflicts with the data sheet; version not stated"
+    }
+   ]
+  },
+  {
+   "id": "rs27a",
+   "operating_point_match": "Extended 12:1 nozzle as on Delta II. Values from a secondary infobox (Astronautix pointer refused the fetch, HTTP 403).",
+   "quantities": {
+    "isp_vacuum_s": {
+     "value": 302,
+     "label": "rated",
+     "source": "s2",
+     "locator": "infobox, Specific impulse vacuum, RS-27A",
+     "original": "302 s",
+     "basis": "unspecified"
+    },
+    "isp_sea_level_s": {
+     "value": 255,
+     "label": "rated",
+     "source": "s2",
+     "locator": "infobox, Specific impulse sea-level, RS-27A",
+     "original": "255 s",
+     "basis": "unspecified"
+    },
+    "thrust_vacuum_n": {
+     "value": 1054200,
+     "label": "rated",
+     "source": "s2",
+     "locator": "infobox, Thrust vacuum, RS-27A",
+     "original": "1,054.2 kN (237,000 lbf)"
+    },
+    "thrust_sea_level_n": {
+     "value": 890100,
+     "label": "rated",
+     "source": "s2",
+     "locator": "infobox, Thrust sea-level, RS-27A",
+     "original": "890.1 kN (200,100 lbf)"
+    }
+   }
+  }
+ ]
+}

@@ -1,4 +1,4 @@
-# TN D-6594 Table VI, smooth wall, inlet 2; K. Columns are nominal P0 in N/cm2; actual P0,T0 in INPUTS.md
+# TN D-6594 Table VI, smooth wall, inlet 2; K. Columns are nominal P0 in N/cm2; actual P0,T0 in data.md
 station,x_cm,Tw_K_P0_206.8,Tw_K_P0_110.3,Tw_K_P0_75.8,Tw_K_P0_51.7,Tw_K_P0_31.0,Tw_K_P0_20.7
 2,-5.296,398.9,375.3,362.9,352.2,338.6,330.4
 3,-4.45,399.8,375.0,363.3,351.8,339.7,331.6

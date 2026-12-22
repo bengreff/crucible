@@ -1,0 +1,10 @@
+# NASA TN D-467. First three rows: fig. 9, thrust coefficient carried to vacuum along the measured line (thrust over flow coefficient x pressure x throat area), read within 0.002.
+# Last three: fig. 6, thrust over ideal thrust where the outside pressure equals the wall pressure at the exit, corrected by the report for condensing moisture, read within 0.001.
+# throat_arc: radius of the wall past the throat, in throat radii, from the printed lengths.
+cone_deg,area_ratio,throat_arc,vacuum_coefficient,design_ratio
+15.3,9.2,2.0,1.632,
+25,9.9,2.0,1.589,
+29,10.5,1.7,1.549,
+15.3,24.5,2.0,,0.9867
+25,24.3,2.0,,0.9625
+29,28.9,1.7,,0.9378

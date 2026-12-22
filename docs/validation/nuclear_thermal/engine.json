@@ -1,0 +1,32 @@
+{
+ "name": "XE-Prime nozzle",
+ "feed": {
+  "heated": {
+   "gas": "H2",
+   "temperature_k": 2278
+  }
+ },
+ "pressure_mpa": 3.809,
+ "shape": {
+  "throat_radius_mm": 110.235,
+  "contraction": 12,
+  "expansion": 10,
+  "cylinder": 1,
+  "converge_deg": 45,
+  "upstream_radius": 1.0,
+  "downstream_radius": 0.5,
+  "nozzle": {
+   "cone": {
+    "half_deg": 17.5
+   }
+  }
+ },
+ "wall": {
+  "temperature_k": 700,
+  "regenerative": false
+ },
+ "uncertain": {
+  "wall_k": 300,
+  "throat_radius_mm": 1.102
+ }
+}

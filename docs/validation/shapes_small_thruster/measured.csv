@@ -1,0 +1,10 @@
+# NASA TM-107285, text on figs. 10 and 11: how much higher the bell's thrust coefficient is than the cone's, "generally", over mixture ratios 4 to 8.
+# error: the two uncertainties of Table III combined (bell and cone, root sum of squares). In the first two rows the bell stood on a stand with too little preload.
+# bell_coefficient, cone_coefficient: thrust coefficients at mixture ratio 6 on the report's fitted curves (figs. 10 and 11), read within 0.005.
+film_percent,face_pressure_kpa,bell_over_cone_percent,error_percent,bell_coefficient,cone_coefficient
+61,500,6,4.1,1.853,1.754
+61,370,7,7.0,1.885,1.747
+61,255,11,6.1,1.969,1.742
+75,500,4,2.6,1.851,1.771
+75,370,8,3.0,1.909,1.742
+75,255,11,4.6,1.943,1.717

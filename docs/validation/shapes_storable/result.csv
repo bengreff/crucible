@@ -1,0 +1,11 @@
+quantity,at,unit,measured,ours,band_low,band_high,miss,measurement_error
+Apollo contour over cone; same area ratio,mixture 1.4,pt,-1.0360,-0.064838,-0.90357,0.76010,+0.97,0.6
+Apollo contour over cone; same area ratio,mixture 1.6,pt,-0.75758,-0.12174,-0.98172,0.71274,+0.64,0.6
+Apollo contour over cone; same area ratio,mixture 1.8,pt,-0.48361,-0.21779,-1.0890,0.65309,+0.27,0.6
+Apollo contour over cone; same area ratio,mixture 2,pt,-0.37393,-0.28264,-1.1580,0.59573,+0.09,0.6
+Apollo contour over cone; same area ratio,mixture 2.2,pt,-0.42485,-0.19458,-1.0992,0.70648,+0.23,0.6
+Titan contour at 40 over cone at 60,mixture 1.4,pt,-1.5812,-1.4823,-2.3794,-0.59834,+0.10,0.6
+Titan contour at 40 over cone at 60,mixture 1.6,pt,-1.8398,-1.6270,-2.5481,-0.72738,+0.21,0.6
+Titan contour at 40 over cone at 60,mixture 1.8,pt,-1.9344,-1.8110,-2.7477,-0.89008,+0.12,0.6
+Titan contour at 40 over cone at 60,mixture 2,pt,-2.1368,-1.9441,-2.8861,-0.99344,+0.19,0.6
+Titan contour at 40 over cone at 60,mixture 2.2,pt,-2.3898,-1.9055,-2.8721,-0.94497,+0.48,0.6

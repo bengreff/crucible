@@ -1,0 +1,7 @@
+quantity,at,unit,measured,ours,band_low,band_high,miss,measurement_error
+steeper cone over shallower,25 over 15.3 degrees near area ratio 10,pt,-2.6348,-2.9435,-3.6150,-2.2738,-0.31,0.5
+steeper cone over shallower,29 over 15.3 degrees near area ratio 10,pt,-5.0858,-4.6106,-5.2844,-3.9390,+0.48,0.5
+steeper cone over shallower,29 over 25 degrees near area ratio 10,pt,-2.5173,-1.7177,-2.3204,-1.1153,+0.80,0.5
+steeper cone over shallower,25 over 15.3 degrees near area ratio 25,pt,-2.4526,-2.6624,-3.2870,-2.0408,-0.21,0.5
+steeper cone over shallower,29 over 15.3 degrees near area ratio 25,pt,-4.9559,-4.5579,-5.1994,-3.9202,+0.40,0.5
+steeper cone over shallower,29 over 25 degrees near area ratio 25,pt,-2.5662,-1.9474,-2.5647,-1.3308,+0.62,0.5

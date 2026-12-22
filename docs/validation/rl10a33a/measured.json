@@ -1,0 +1,7 @@
+{
+ "source": "NASA TM-107318 Table 6.1.1, printed p. 37: output of NASA's cycle model at a typical operating point. The report holds that model to 10 ground tests, most values within 4%.",
+ "isp_vac_s": 445.6,
+ "thrust_vac_n": 73004,
+ "flow_kg_s": 16.7471,
+ "wall_heat_mw": 8.139
+}
