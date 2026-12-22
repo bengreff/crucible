@@ -69,7 +69,7 @@ fn main() {
         .add_plugins(DefaultPlugins.set(WindowPlugin { primary_window: Some(Window { title: "CRUCIBLE".into(), resolution: (1500, 900).into(), visible: path.is_none() || drag.is_some(), ..default() }), ..default() }))
         .add_plugins((EguiPlugin::default(), view::FlowPlugin))
         .add_systems(Startup, setup)
-        .add_systems(Last, breathe)
+        .add_systems(Last, (breathe, leave))
         .add_systems(Update, (mouse, |mut l: ResMut<Lab>| l.tick(), draw, orbit, tracers, shoot).chain())
         .add_systems(EguiPrimaryContextPass, panels::panels);
     if path.is_none() {
@@ -82,6 +82,10 @@ fn main() {
     }
     app.run();
 }
+
+/// End at once when asked to. Bevy 0.19 sometimes waits forever for its drawing thread on the way out, with the solvers still working behind a
+/// window that is gone. Nothing is lost: every finished step of a run is already on disk.
+fn leave(mut asked: MessageReader<AppExit>) { if asked.read().next().is_some() { std::process::exit(0) } }
 
 /// Hold the frame rate down. A window that is covered gets no pacing from the screen and would otherwise draw as fast as it can.
 fn breathe(shot: Res<Shot>, window: Query<&Window, With<PrimaryWindow>>, mut hidden: MessageReader<bevy::window::WindowOccluded>, mut state: Local<(bool, Option<std::time::Instant>)>) {
@@ -163,7 +167,9 @@ fn orbit(shot: Res<Shot>, mut lab: ResMut<Lab>, window: Single<&Window, With<Pri
         **projection = Projection::Orthographic(OrthographicProjection { scaling_mode: ScalingMode::AutoMin { min_width: 6.7 * o.zoom, min_height: 3.4 * o.zoom }, ..OrthographicProjection::default_3d() });
     } else {
         let q = Quat::from_rotation_y(o.yaw) * Quat::from_rotation_x(-o.pitch);
-        **t = Transform::from_translation(q * Vec3::Z * o.far).looking_at(Vec3::ZERO, Vec3::Y);
+        // A narrow view stands further back, so that the exit stays in the picture.
+        let back = (1.09 * height as f32 / width as f32).max(1.);
+        **t = Transform::from_translation(q * Vec3::Z * o.far * back).looking_at(Vec3::ZERO, Vec3::Y);
         if !matches!(**projection, Projection::Perspective(_)) { **projection = Projection::default(); }
     }
 }

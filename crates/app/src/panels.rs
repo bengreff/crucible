@@ -82,12 +82,6 @@ fn plot(ui: &mut egui::Ui, title: &str, x: &[f64], y: &[f64], mark: Option<(f64,
     let step = (x.len() / 600).max(1);
     ui.painter().add(egui::Shape::line((0..x.len()).step_by(step).map(|i| egui::pos2(px(x[i]), py(y[i]))).collect(), egui::Stroke::new(1.6, LINE)));
 }
-/// A number with as many digits as its size deserves, and no trailing zeros.
-pub fn plain(v: f64) -> String {
-    let d = (3 - v.abs().max(1e-12).log10().floor() as i32).clamp(0, 6) as usize;
-    let t = format!("{v:.d$}");
-    if t.contains('.') { t.trim_end_matches('0').trim_end_matches('.').into() } else { t }
-}
 /// Seconds as a person would say them.
 pub fn spell(s: f64) -> String {
     if s < 90. { format!("{s:.0} s") } else if s < 5400. { format!("{:.0} min", s / 60.) } else { format!("{:.1} h", s / 3600.) }
@@ -247,9 +241,10 @@ fn toolbar(ui: &mut egui::Ui, lab: &mut Lab) {
             }
         }
         ui.checkbox(&mut lab.tracers, "tracers");
+        if lab.desk.on && lab.desk.opened.is_some() { return }
         ui.separator();
         // What the picture is, so that a coarse one is never taken for the final one.
-        if let (true, Some(o)) = (lab.desk.on, &lab.desk.opened) { ui.colored_label(DIM, o.what()); return }
+        if lab.desk.on && lab.desk.opened.is_some() { return }
         if let Some(p) = lab.progress { ui.add(egui::ProgressBar::new(p).desired_width(90.).text("resolving")); }
         match lab.fine_now() { Some(f) => ui.colored_label(DIM, format!("resolved, {} across{}", f.nr, if f.settled { "" } else { ", NOT settled" })), None => ui.colored_label(DIM, "quick flow, no friction yet") };
     });

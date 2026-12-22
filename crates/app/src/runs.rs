@@ -1,6 +1,6 @@
 //! The list of runs: what to solve, how hard and where, how far each one is, and what came of it.
 //! Left the list, right the chosen run, in the middle its chart or the flow inside one of its engines.
-use crate::{lab::*, panels::{plain, spell, DIM, LINE, WARN}, view::{self, Frame}};
+use crate::{lab::*, panels::{spell, DIM, LINE, WARN}, view::{self, Frame}};
 use bevy_egui::egui::{self, Align2, Color32, FontId, Pos2, Rect, Stroke};
 use crucible::{assume::{self, ITEMS}, compare::{compare, Comparison}, engine::Settings, runs::*, spec::{Feed, NozzleSpec, Spec}};
 use std::{path::PathBuf, sync::{atomic::Ordering, mpsc, Arc, Mutex}, time::Instant};
@@ -22,7 +22,7 @@ pub fn home() -> PathBuf {
 /// The flow inside one engine of a finished run.
 pub struct Opened { id: String, key: String, name: String, pub frame: Frame, nr: usize, full: usize }
 impl Opened {
-    pub fn what(&self) -> String { format!("{}, {} across{}", self.name, self.nr, if self.nr < self.full { format!(" (its numbers used {})", self.full) } else { String::new() }) }
+    pub fn what(&self) -> String { format!("{}, {} cells across{}", self.name, self.nr, if self.nr < self.full { format!(" (its numbers used {})", self.full) } else { String::new() }) }
 }
 /// Copies of chosen records, made again only when the list has changed.
 type Seen = Option<(u64, Arc<Record>)>;
@@ -118,7 +118,7 @@ pub fn tabs(ui: &mut egui::Ui, lab: &mut Lab) {
         if ui.selectable_value(&mut lab.desk.chart, false, "Flow").on_hover_text("The flow inside the engine opened last").clicked() { lab.dirty = true; }
         ui.separator();
     }
-    if lab.desk.on && lab.desk.chart { ui.colored_label(DIM, "Runs are kept in runs/queue, one file each, and go on after the window has been closed."); }
+    if lab.desk.on && lab.desk.chart { ui.colored_label(DIM, "Kept on disk: a run cut off by closing the window goes on where it was."); }
 }
 
 fn state(r: &Record, held: bool) -> (String, Color32) {
@@ -230,8 +230,8 @@ fn settings(ui: &mut egui::Ui, lab: &mut Lab, r: &Record, run: &mut Run) {
     let s = run.engine.clone();
     match &mut run.kind {
         Kind::Engine { band } => { ui.checkbox(band, "with its error band"); }
-        Kind::Sweep { vary: v, band } => { vary(ui, "sweep", v, &s, 200); ui.checkbox(band, "with an error band at every point (about six times the work)"); }
-        Kind::Map { x, y } => { ui.colored_label(DIM, "across"); vary(ui, "x", x, &s, 50); ui.colored_label(DIM, "upward"); vary(ui, "y", y, &s, 50); if x.input == y.input { ui.colored_label(WARN, "Choose two different inputs."); } }
+        Kind::Sweep { vary: v, band } => { vary(ui, "sweep", v, &s, 200); ui.checkbox(band, "with an error band at every point (several times the work)"); }
+        Kind::Map { x, y } => { ui.colored_label(DIM, "across"); vary(ui, "x", x, &s, 50); ui.colored_label(DIM, "upward"); vary(ui, "y", y, &s, 50); }
         Kind::Audit => { ui.colored_label(DIM, "Starts from the textbook case and puts the real effects back one by one, then swaps each assumption alone."); }
         Kind::Compare { with, with_assume, one_injector } => {
             ui.label("against");
@@ -265,11 +265,12 @@ fn settings(ui: &mut egui::Ui, lab: &mut Lab, r: &Record, run: &mut Run) {
         if ui.selectable_label(matches!(e, Effort::ByHand { .. }), "By hand").clicked() && !matches!(e, Effort::ByHand { .. }) { *e = Effort::ByHand { nr: 32, band_nr: 16 }; }
     });
     ui.spacing_mut().slider_width = 150.;
+    let banded = run.band();
     match &mut run.effort {
         Effort::Time { seconds } => { ui.add(egui::Slider::new(seconds, 5.0..=43200.).logarithmic(true).text("time").custom_formatter(|v, _| spell(v))); }
         Effort::ByHand { nr, band_nr } => {
             ui.add(egui::Slider::new(nr, 8..=128).step_by(4.).text("cells across"));
-            ui.add(egui::Slider::new(band_nr, 0..=64).step_by(4.).text("for the error runs"));
+            if banded { ui.add(egui::Slider::new(band_nr, 0..=64).step_by(4.).text("for the error runs")); }
             *band_nr = (*band_nr).min(*nr);
             if *band_nr > 0 { *band_nr = (*band_nr).max(8); }
         }
@@ -322,7 +323,7 @@ fn detail(ui: &mut egui::Ui, lab: &mut Lab) {
     ui.separator();
     let open = n == 0 || lab.desk.unlocked.as_deref() == Some(r.id.as_str());
     if live || !open {
-        ui.colored_label(DIM, format!("{}; {}; {} on {} cores", if r.run.assume.is_best() { "full model".to_string() } else { r.run.assume.simplified().join(", ") }, effort(&r.run.effort), r.run.machine.name(), r.run.cores()));
+        ui.colored_label(DIM, format!("{}; {}; {} on {} cores", if r.run.assume.is_best() { "Full model".to_string() } else { r.run.assume.simplified().join(", ") }, effort(&r.run.effort), r.run.machine.name(), r.run.cores()));
         if !live && ui.button("Change the settings").on_hover_text("Finished points that no longer hold are dropped; to keep them, duplicate the run first").clicked() { lab.desk.unlocked = Some(r.id.clone()); }
     } else {
         let mut run = r.run.clone();
@@ -346,13 +347,13 @@ fn numbers(ui: &mut egui::Ui, p: &Part, wide: bool) {
     });
 }
 fn results(ui: &mut egui::Ui, lab: &mut Lab, r: &Arc<Record>) {
-    let wide = matches!(r.run.kind, Kind::Engine { band: true } | Kind::Sweep { band: true, .. } | Kind::Compare { .. });
+    let wide = r.run.band();
     let found = r.found();
     // What a sweep or map found at the chosen point; one engine speaks for itself.
     let key = lab.desk.point.clone().or_else(|| (matches!(r.run.kind, Kind::Engine { .. } | Kind::Compare { .. })).then(|| found[0].0.key.clone()));
     match key.and_then(|k| found.iter().find(|(s, _)| s.key == k)) {
         Some((s, p)) => {
-            if matches!(r.run.kind, Kind::Compare { .. }) { ui.horizontal(|ui| for (s, _) in &found { if ui.selectable_label(lab.desk.point.as_deref().unwrap_or("a") == s.key, &s.label).clicked() { lab.desk.point = Some(s.key.clone()); } }); } else { ui.strong(&s.label); }
+            if matches!(r.run.kind, Kind::Compare { .. }) { for (s, _) in &found { if ui.add(egui::Button::selectable(lab.desk.point.as_deref().unwrap_or("a") == s.key, &s.label).truncate()).clicked() { lab.desk.point = Some(s.key.clone()); } } } else { ui.strong(&s.label); }
             if let Some(t) = &p.trouble { ui.colored_label(WARN, format!("No answer: {t}.")); }
             numbers(ui, p, wide);
             ui.horizontal(|ui| {
@@ -378,6 +379,7 @@ fn results(ui: &mut egui::Ui, lab: &mut Lab, r: &Arc<Record>) {
             if ui.selectable_label(d.other.is_none(), "none").clicked() { d.other = None; }
             for (id, n) in &others { if ui.selectable_label(d.other.as_ref() == Some(id), n).clicked() { (d.other, d.chart) = (Some(id.clone()), true); } }
         });
+        if d.other.is_some() && matches!(r.run.kind, Kind::Sweep { band: true, .. }) { ui.colored_label(DIM, "Each band is for that engine alone. Much of what widens them is shared, so the difference is known better than they suggest: a comparison run gives its own band."); }
     }
 }
 
@@ -469,7 +471,7 @@ fn sweep(ui: &mut egui::Ui, lab: &mut Lab, r: &Record, other: Option<&Record>, v
 
 fn map(ui: &mut egui::Ui, lab: &mut Lab, r: &Record, x: &Vary, y: &Vary) {
     quantity(ui, &mut lab.desk, r);
-    let (key, name, f, unit) = SHOWN[lab.desk.quantity];
+    let (key, _, f, unit) = SHOWN[lab.desk.quantity];
     let found = r.found();
     let v: Vec<(&Step, f64)> = found.iter().filter_map(|(s, p)| Some((s, f * p.central(key)?))).collect();
     if v.is_empty() { empty(ui, r); return }
@@ -479,7 +481,7 @@ fn map(ui: &mut egui::Ui, lab: &mut Lab, r: &Record, x: &Vary, y: &Vary) {
     let side = |v: &Vary| { let h = 0.5 * (v.to - v.from).abs().max(1e-9) / (v.points.max(2) - 1) as f64; (v.from.min(v.to) - h, v.from.max(v.to) + h, h) };
     let ((x0, x1, hx), (y0, y1, hy)) = (side(x), side(y));
     let (i, j) = (Input::find(&x.input).unwrap(), Input::find(&y.input).unwrap());
-    let pl = Plane::new(ui, Rect::from_min_max(area.min, area.max - egui::vec2(70., 0.)), (x0, x1), (y0, y1), (&i.label(), &format!("{} against {}", name, j.label())));
+    let pl = Plane::new(ui, Rect::from_min_max(area.min, area.max - egui::vec2(70., 0.)), (x0, x1), (y0, y1), (&i.label(), &j.label()));
     let p = ui.painter();
     let hue = |q: f64| { let c = view::color(0.08 + 0.9 * ((q - lo) / (hi - lo).max(1e-12)) as f32); Color32::from_rgb((c[0] * 255.) as u8, (c[1] * 255.) as u8, (c[2] * 255.) as u8) };
     let tile = |s: &Step| Rect::from_two_pos(pl.at(s.at[0] - hx, s.at[1] - hy), pl.at(s.at[0] + hx, s.at[1] + hy));
@@ -487,12 +489,14 @@ fn map(ui: &mut egui::Ui, lab: &mut Lab, r: &Record, x: &Vary, y: &Vary) {
     // Lines of equal value, by marching over the squares between neighboring points.
     let grid: std::collections::HashMap<(usize, usize), f64> = v.iter().map(|(s, q)| { let n = |v: &Vary, a: f64| ((a - v.from) / (v.to - v.from) * (v.points - 1) as f64).round() as usize; ((n(x, s.at[0]), n(y, s.at[1])), *q) }).collect();
     let levels = ticks(lo, hi, 7.);
+    // Dark lines on bright tiles, bright lines on dark ones.
+    let ink = |l: f64| if l > 0.5 * (lo + hi) { Color32::from_black_alpha(150) } else { Color32::from_white_alpha(130) };
     for a in 0..x.points - 1 { for b in 0..y.points - 1 {
         let c = [(0, 0), (1, 0), (1, 1), (0, 1)].map(|(p, q)| grid.get(&(a + p, b + q)).map(|z| (pl.at(x.value(a + p), y.value(b + q)), *z)));
         let [Some(c0), Some(c1), Some(c2), Some(c3)] = c else { continue };
         for l in &levels {
             let cuts: Vec<Pos2> = [(c0, c1), (c1, c2), (c2, c3), (c3, c0)].iter().filter(|(p, q)| (p.1 < *l) != (q.1 < *l)).map(|(p, q)| p.0 + (q.0 - p.0) * ((l - p.1) / (q.1 - p.1)) as f32).collect();
-            for w in cuts.chunks_exact(2) { p.line_segment([w[0], w[1]], Stroke::new(1.2, Color32::from_white_alpha(120))); }
+            for w in cuts.chunks_exact(2) { p.line_segment([w[0], w[1]], Stroke::new(1.3, ink(*l))); }
         }
     } }
     let best = v.iter().max_by(|a, b| a.1.total_cmp(&b.1)).unwrap();
@@ -514,19 +518,18 @@ fn map(ui: &mut egui::Ui, lab: &mut Lab, r: &Record, x: &Vary, y: &Vary) {
     }
 }
 
-/// Bars from a common middle: name, low and high end, color.
+/// Bars from a common zero: name, low and high end, color, and the numbers in words.
 fn bars(ui: &mut egui::Ui, rows: &[(String, f64, f64, Color32, String)]) {
-    let wide = rows.iter().fold(1e-9f64, |a, r| a.max(r.1.abs()).max(r.2.abs()));
+    let (lo, hi) = rows.iter().fold((0f64, 1e-9f64), |(a, b), r| (a.min(r.1).min(r.2), b.max(r.1).max(r.2)));
     let names = 330f32.min(0.45 * ui.available_width());
-    for (n, lo, hi, hue, t) in rows {
+    for (n, from, to, hue, t) in rows {
         let (r, _) = ui.allocate_exact_size(egui::vec2(ui.available_width(), 22.), egui::Sense::hover());
         let p = ui.painter();
         let (a, b) = (r.left() + names, r.right() - 130.);
-        let mid = 0.5 * (a + b);
-        let x = |v: f64| mid + 0.5 * (b - a) * (v / wide) as f32;
+        let x = |v: f64| a + (b - a) * ((v - lo) / (hi - lo)) as f32;
         p.with_clip_rect(Rect::from_min_max(r.min, egui::pos2(a - 8., r.bottom()))).text(egui::pos2(r.left() + 4., r.center().y), Align2::LEFT_CENTER, n, FontId::proportional(13.5), TEXT);
-        p.vline(mid, r.y_range(), Stroke::new(1., Color32::from_gray(90)));
-        p.rect_filled(Rect::from_x_y_ranges(x(lo.min(*hi))..=x(lo.max(*hi)).max(x(lo.min(*hi)) + 1.5), r.top() + 4.0..=r.bottom() - 4.), 2., *hue);
+        p.vline(x(0.), r.y_range(), Stroke::new(1., Color32::from_gray(90)));
+        p.rect_filled(Rect::from_x_y_ranges(x(from.min(*to))..=x(from.max(*to)).max(x(from.min(*to)) + 1.5), r.top() + 4.0..=r.bottom() - 4.), 2., *hue);
         p.text(egui::pos2(b + 10., r.center().y), Align2::LEFT_CENTER, t, FontId::proportional(13.5), TEXT);
     }
 }
@@ -541,7 +544,7 @@ fn causes(ui: &mut egui::Ui, p: &Part) {
         ui.label(format!("A perfect engine would give {:.1} s.", a.ideal_isp));
         ui.add_space(10.);
         ui.strong("What makes it uncertain (seconds)");
-        let mut s: Vec<_> = b.sources.iter().map(|s| (capital(&s.name), s.low_end, s.high_end, if s.class == "input" { COOL } else { LINE }, format!("{:+.2} {:+.2}", tidy(s.low_end), tidy(s.high_end)))).collect();
+        let mut s: Vec<_> = b.sources.iter().map(|s| (capital(&cause(&s.name)), s.low_end, s.high_end, if s.class == "input" { COOL } else { LINE }, format!("{:+.2} {:+.2}", tidy(s.low_end), tidy(s.high_end)))).collect();
         s.sort_by(|a, b| (b.2 - b.1).abs().total_cmp(&(a.2 - a.1).abs()));
         bars(ui, &s);
         ui.add_space(14.);
@@ -577,7 +580,7 @@ fn audit(ui: &mut egui::Ui, r: &Record) {
         ui.add_space(14.);
         if swap.is_empty() { ui.colored_label(DIM, "The second part appears when every step above is finished."); return }
         ui.strong("The same model with one assumption swapped (change in seconds)");
-        let rows: Vec<_> = swap.iter().map(|(n, d)| (n.clone(), 0., *d, if *d < 0. { LOSS } else { GOOD }, format!("{:+.2}", tidy(*d)))).collect();
+        let rows: Vec<_> = swap.iter().map(|(n, d)| (n.clone(), 0., *d, COOL, format!("{:+.2}", tidy(*d)))).collect();
         bars(ui, &rows);
         ui.add_space(8.);
         ui.colored_label(DIM, "A bar to the right means that this assumption makes the engine look better than the run's own model says it is.");
@@ -591,7 +594,7 @@ fn versus(ui: &mut egui::Ui, lab: &mut Lab, c: &Comparison) {
         ui.label(c.verdict(if c.difference.contains_key(SHOWN[q].0) { SHOWN[q].0 } else { "isp_vac" }));
         ui.add_space(8.);
         egui::Grid::new("versus").num_columns(5).striped(true).spacing([18., 5.]).show(ui, |ui| {
-            for t in ["", &c.a, &c.b, "Difference", "Could be anything from"] { ui.colored_label(DIM, t); }
+            for t in ["", &c.a, &c.b, "Difference", "Between"] { ui.scope(|ui| { ui.set_max_width(210.); ui.add(egui::Label::new(egui::RichText::new(t).color(DIM)).truncate()).on_hover_text(t); }); }
             ui.end_row();
             for (k, n, f, u) in SHOWN {
                 let (Some(v), Some(d)) = (c.values.get(k), c.difference.get(k)) else { continue };
@@ -624,6 +627,8 @@ pub fn panels(root: &mut egui::Ui, lab: &mut Lab, toolbar: fn(&mut egui::Ui, &mu
     let left = egui::Panel::left("list").resizable(false).exact_size(330.).show(root, |ui| { egui::ScrollArea::vertical().show(ui, |ui| list(ui, lab)); }).response.rect.width();
     let right = egui::Panel::right("run").resizable(false).exact_size(390.).show(root, |ui| { egui::ScrollArea::vertical().show(ui, |ui| detail(ui, lab)); }).response.rect.width();
     egui::Panel::top("tools").resizable(false).show(root, |ui| toolbar(ui, lab));
+    // What the picture shows, below it: the toolbar has no room.
+    if let (false, Some(o)) = (lab.desk.chart, &lab.desk.opened) { let r = root.available_rect_before_wrap(); root.painter().text(r.left_bottom() + egui::vec2(14., -12.), Align2::LEFT_BOTTOM, o.what(), FontId::proportional(14.), TEXT); }
     if lab.desk.chart { egui::CentralPanel::default().frame(egui::Frame::NONE.fill(Color32::from_gray(24)).inner_margin(12.)).show(root, |ui| center(ui, lab)); }
     [left, right, 0.]
 }

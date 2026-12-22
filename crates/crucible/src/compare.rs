@@ -6,7 +6,7 @@
 //! - together: burning, when both injectors are of one class (or one computed type), because then one unknown stands behind both;
 //! - together: an input with the same value and the same range in both, because then it is one shared condition;
 //! - apart: everything else.
-use crate::{assess::{Assessment, Move, QUANTITIES}, ledger::{Band, Source}, runs::INPUTS, spec::{Feed, Spec}};
+use crate::{assess::{Assessment, Move, QUANTITIES}, ledger::{Band, Source}, runs::{cause, INPUTS}, spec::{Feed, Spec}};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 
@@ -73,7 +73,7 @@ pub fn compare(a: &Assessment, b: &Assessment, one_injector: Option<bool>) -> Re
     for name in names {
         let (x, y) = (find(&a.moves, name), find(&b.moves, name));
         let (as_one, why) = shared(name);
-        let name = &INPUTS.iter().find(|i| i.key == name.replace(' ', "_")).map_or(name.to_string(), |i| i.name.to_lowercase());
+        let name = &cause(name);
         if as_one {
             let n = x.as_ref().or(y.as_ref()).unwrap().runs.len();
             // A cause that is absent in one engine (an assumption switched off) simply does not move it.
@@ -111,8 +111,8 @@ impl Comparison {
         let (lo, hi) = (d.lo(), d.hi());
         let unit = QUANTITIES.iter().find(|q| q.0 == quantity).map_or("", |q| q.1);
         if lo == 0. && hi == 0. && d.central == 0. { return "They are the same.".into() }
-        if lo > 0. { format!("{} is higher by {:.2} {unit}, and by {lo:.2} to {hi:.2} {unit} with everything uncertain counted.", self.a, d.central) }
-        else if hi < 0. { format!("{} is higher by {:.2} {unit}, and by {:.2} to {:.2} {unit} with everything uncertain counted.", self.b, -d.central, -hi, -lo) }
+        if lo > 0. { format!("{} is higher by {:.2} {unit} ({lo:.2} to {hi:.2} with everything uncertain counted).", self.a, d.central) }
+        else if hi < 0. { format!("{} is higher by {:.2} {unit} ({:.2} to {:.2} with everything uncertain counted).", self.b, -d.central, -hi, -lo) }
         else { format!("Too close to call: {} minus {} is {:+.2} {unit}, but could be anything from {lo:+.2} to {hi:+.2} {unit}.", self.a, self.b, d.central) }
     }
 }

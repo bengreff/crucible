@@ -55,6 +55,15 @@ pub const INPUTS: &[Input] = &[
     Input { key: "drop_fuel", name: "Injector drop, fuel", unit: "share of pressure", limits: (0.02, 1.), get: |s| Some(s.injector.as_ref()?.drop_fuel), set: |s, v| if let Some(i) = &mut s.injector { i.drop_fuel = v } },
 ];
 
+/// A number with as many digits as its size deserves, and no trailing zeros.
+pub fn plain(v: f64) -> String {
+    let d = (3 - v.abs().max(1e-12).log10().floor() as i32).clamp(0, 6) as usize;
+    let t = format!("{v:.d$}");
+    if t.contains('.') { t.trim_end_matches('0').trim_end_matches('.').into() } else { t }
+}
+/// The name of a cause of uncertainty as a person would say it: inputs by their own names.
+pub fn cause(name: &str) -> String { INPUTS.iter().find(|i| i.key == name.replace(' ', "_")).map_or(name.into(), |i| i.name.to_lowercase()) }
+
 /// One input taken through evenly spaced values.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -188,7 +197,8 @@ impl Run {
         }
     }
     pub fn cores(&self) -> usize { if self.cores == 0 { self.machine.cores() } else { self.cores } }
-    fn band(&self) -> bool { matches!(self.kind, Kind::Engine { band: true } | Kind::Sweep { band: true, .. } | Kind::Compare { .. }) }
+    /// Whether its engines come with error bands.
+    pub fn band(&self) -> bool { matches!(self.kind, Kind::Engine { band: true } | Kind::Sweep { band: true, .. } | Kind::Compare { .. }) }
     /// The steps, in the order they are shown.
     pub fn steps(&self) -> Vec<Step> {
         let one = |key: String, label: String, at: Vec<f64>, engine: Spec, assume: Assumptions| Step { key, label, at, engine, assume, band: self.band(), whole: matches!(self.kind, Kind::Engine { .. } | Kind::Compare { .. }) };
@@ -199,14 +209,14 @@ impl Run {
                 let (i, v) = (Input::find(&vary.input)?, vary.value(k));
                 let mut s = self.engine.clone();
                 i.set(&mut s, v);
-                Some(one(format!("{}={v:.9}", i.key), format!("{} {v:.4}", i.name), vec![v], s, self.assume))
+                Some(one(format!("{}={v:.9}", i.key), format!("{} {}", i.name, plain(v)), vec![v], s, self.assume))
             }).collect(),
             Kind::Map { x, y } => (0..y.points).flat_map(|b| (0..x.points).map(move |a| (a, b))).filter_map(|(a, b)| {
                 let (i, j, u, v) = (Input::find(&x.input)?, Input::find(&y.input)?, x.value(a), y.value(b));
                 let mut s = self.engine.clone();
                 i.set(&mut s, u);
                 j.set(&mut s, v);
-                Some(one(format!("{}={u:.9} {}={v:.9}", i.key, j.key), format!("{} {u:.4}, {} {v:.4}", i.name, j.name), vec![u, v], s, self.assume))
+                Some(one(format!("{}={u:.9} {}={v:.9}", i.key, j.key), format!("{} {}, {} {}", i.name, plain(u), j.name.to_lowercase(), plain(v)), vec![u, v], s, self.assume))
             }).collect(),
             Kind::Audit => {
                 let up = self.assume.ladder(&self.engine).into_iter().map(|(l, a)| ("up", l, a));
