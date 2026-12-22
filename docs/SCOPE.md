@@ -6,6 +6,13 @@ Corrections after approval are dated here.
 - 21 December: the blind database has 31 engines but only 27 have the inputs a prediction needs (`validation/engine_db/predictions/b1_tier0/RULES.md`).
   The band test is therefore scored on 27. At least 22 must land inside, the same standard as 25 of 31.
 
+- 21 December, 23:20 (Ben's answers before the night's work):
+  - **General physics, not one nozzle type.** "It should be far more generalized in terms of physics if it can only do certain things. Bigger grid maybe? More physically accurate?" The review's
+    point is that every tool carries its own family's assumptions. So: one solver for any walls and any medium, every assumption named, switchable and measured. Aerospikes and other unusual nozzles are in.
+  - Exact values and design comparisons both matter. Large and small engines count equally. Liquids and gases only: no solid or hybrid motors.
+  - Tonight: chemical, "and the foundation for everything else". Chemical until 31 December, then antimatter.
+  - The window must let Ben "control what runs to do and all that".
+
 **Goal:** find new, defensible results about next-generation engines, using one simulator you can trust.
 Numbers are marked (measured), (derived) or (guess).
 
