@@ -1,0 +1,22 @@
+{
+  "family": "magnetic_nozzle",
+  "name": "Hydrogen plasma, 15 MW",
+  "gas": "H",
+  "flow_g_s": 0.7,
+  "temperature_ev": 60.0,
+  "plasma_radius_mm": 20.0,
+  "coils": [
+    {
+      "radius": 0.1,
+      "z": 0.0,
+      "width": 0.01,
+      "length": 0.01,
+      "amp_turns": 200000.0
+    }
+  ],
+  "entrance_m": 0.0,
+  "length_m": 0.15,
+  "uncertain": {
+    "temperature_ev": 6.0
+  }
+}

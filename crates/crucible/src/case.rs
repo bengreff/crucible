@@ -143,9 +143,15 @@ macro_rules! input {
         }
     };
 }
+/// The unit people read an SI value in, and what to multiply by. For fields and curves; `QUANTITIES` carry their own.
+pub fn shown(unit: &'static str) -> (f64, &'static str) { match unit { "Pa" => (1e-5, "bar"), "W/m2" => (1e-6, "MW/m2"), u => (1., u) } }
 /// A number with as many digits as its size deserves, and no trailing zeros.
 pub fn plain(v: f64) -> String {
-    if v != 0. && !(1e-4..1e7).contains(&v.abs()) { return format!("{v:.3e}") }
+    if v != 0. && !(1e-4..1e7).contains(&v.abs()) {
+        let t = format!("{v:.3e}");
+        let (m, e) = t.split_once('e').unwrap_or((&t, "0"));
+        return format!("{}e{e}", m.trim_end_matches('0').trim_end_matches('.'))
+    }
     let d = (3 - v.abs().max(1e-12).log10().floor() as i32).clamp(0, 7) as usize;
     let t = format!("{v:.d$}");
     if t.contains('.') { t.trim_end_matches('0').trim_end_matches('.').into() } else { t }
