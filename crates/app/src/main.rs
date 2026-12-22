@@ -51,6 +51,7 @@ fn main() {
         .add_plugins(DefaultPlugins.set(WindowPlugin { primary_window: Some(Window { title: "CRUCIBLE".into(), resolution: (1500, 900).into(), visible: path.is_none() || drag.is_some(), ..default() }), ..default() }))
         .add_plugins((EguiPlugin::default(), view::FlowPlugin))
         .add_systems(Startup, setup)
+        .add_systems(Last, breathe)
         .add_systems(Update, (mouse, |mut l: ResMut<Lab>| l.tick(), draw, orbit, tracers, shoot).chain())
         .add_systems(EguiPrimaryContextPass, panels::panels);
     if path.is_none() {
@@ -62,6 +63,16 @@ fn main() {
         app.insert_resource(WinitSettings::continuous());
     }
     app.run();
+}
+
+/// Hold the frame rate down. A window that is covered gets no pacing from the screen and would otherwise draw as fast as it can.
+fn breathe(shot: Res<Shot>, window: Query<&Window, With<PrimaryWindow>>, mut hidden: MessageReader<bevy::window::WindowOccluded>, mut state: Local<(bool, Option<std::time::Instant>)>) {
+    for h in hidden.read() { state.0 = h.occluded; }
+    if shot.path.is_some() { return }
+    let watched = window.single().is_ok_and(|w| w.focused) && !state.0;
+    let least = Duration::from_millis(if watched { 16 } else { 250 });
+    if let Some(rest) = state.1.and_then(|t| least.checked_sub(t.elapsed())) { std::thread::sleep(rest); }
+    state.1 = Some(std::time::Instant::now());
 }
 
 fn setup(mut commands: Commands, mut egui: ResMut<EguiGlobalSettings>, mut shot: ResMut<Shot>, mut images: ResMut<Assets<Image>>) {
@@ -84,6 +95,7 @@ fn draw(mut commands: Commands, mut lab: ResMut<Lab>, mut d: ResMut<Drawn>, old:
     let Some(f) = lab.frame().cloned() else { return };
     let new_net = d.net.as_ref().is_none_or(|n| !Arc::ptr_eq(n, &f.net) && **n != *f.net);
     (d.range, d.gain) = (lab.shown.range(&f), view::gain(&f));
+    lab.range = d.range;
     let look = Look { lo: d.range.0, hi: d.range.1, gain: d.gain, schlieren: (lab.shown == Shown::Schlieren) as u32 as f32 };
     let pic = view::image(&f, lab.shown);
     if new_net || d.flat != lab.flat || d.shown.is_none() {

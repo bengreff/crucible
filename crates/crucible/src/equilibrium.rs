@@ -108,12 +108,18 @@ impl Mixture {
 
     /// Equilibrium at (T, rho), starting from `guess` if given.
     pub fn at(&self, t: f64, rho: f64, guess: Option<&[f64; MAX_EL]>) -> State {
+        if t < crate::thermo::T_FLOOR && self.frozen.is_none() {
+            // Far too cold to react: the composition stays what it was at the end of the property data.
+            let s = self.at(crate::thermo::T_FLOOR, rho, guess);
+            return State { pi: s.pi, ..self.freeze(&s).at(t, rho, None) }
+        }
         let ns = self.species.len();
         let props: Vec<[f64; 3]> = self.species.iter().map(|s| s.props(t)).collect();
         let shift = (rho * RU * t / P0).ln();
         let c: Vec<f64> = props.iter().map(|q| q[2] - q[1] - shift).collect(); // -g/RT - ln(rho R T/p0)
         let ne = self.ne;
         let mut n = vec![0.; ns];
+        let mut ln = vec![0.; ns];
         let mut pi = [0.; MAX_EL];
         let mut hess = [[0.; MAX_EL]; MAX_EL];
         if let Some(f) = &self.frozen {
@@ -139,6 +145,7 @@ impl Mixture {
                     for i in 0..ne {
                         l += self.a[j][i] * pi[i];
                     }
+                    ln[j] = l;
                     n[j] = l.min(60.).exp();
                     for i in 0..ne {
                         let q = self.a[j][i] * n[j];
@@ -153,15 +160,16 @@ impl Mixture {
                     break;
                 }
                 let d = solve_spd(hess, r, ne);
-                // Damp so that no species that matters changes by more than a factor e^2 in one step.
-                let mut big: f64 = 0.;
+                // Damp so that no species that matters changes by more than a factor e^2 in one step. A trace may first climb to where it
+                // starts to matter, however far that is.
+                const MATTERS: f64 = -23.; // ln(1e-10 mol/kg)
+                let mut lam: f64 = 1.;
                 for j in 0..ns {
                     let q: f64 = (0..ne).map(|i| self.a[j][i] * d[i]).sum();
-                    if n[j] * q.min(50.).exp() > 1e-10 {
-                        big = big.max(q.abs());
+                    if ln[j] + q > MATTERS || ln[j] > MATTERS {
+                        lam = lam.min(if q > 0. { (MATTERS - ln[j]).max(2.) } else { 2. } / q.abs().max(1e-300));
                     }
                 }
-                let lam = if big > 2. { 2. / big } else { 1. };
                 for i in 0..ne {
                     pi[i] += lam * d[i];
                 }

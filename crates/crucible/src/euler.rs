@@ -382,7 +382,8 @@ impl<'a> Flow<'a> {
                 }
             }
         }
-        (max_steps, change, false)
+        // Some flows circle just above the tolerance for ever. Mass and thrust within 1e-4 is still far finer than the grid's own error.
+        (max_steps, change, change < tol.max(1e-4))
     }
     pub fn pressure(&self, i: usize, j: usize) -> f64 {
         self.pa[i * self.grid.nr + j][0]

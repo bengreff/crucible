@@ -1,10 +1,14 @@
 //! From a specification to a result someone may rely on: central values, a named band, and what the models do not cover.
-use crate::{boundary::Options, cooling::Cooling, engine::*, ledger::*, plan::Plan, spec::Spec, G0};
+use crate::{boundary::Options, cooling::Cooling, engine::*, thermo::T_FLOOR, ledger::*, plan::Plan, spec::Spec, G0};
 use rayon::prelude::*;
 use serde::{Deserialize, Serialize};
 use std::{collections::BTreeMap, hash::{DefaultHasher, Hash, Hasher}, path::{Path, PathBuf}};
 
 pub const QUANTITIES: [(&str, &str); 7] = [("isp_vac", "s"), ("isp_sea_level", "s"), ("thrust_vac", "N"), ("thrust_sea_level", "N"), ("mdot", "kg/s"), ("cstar", "m/s"), ("efficiency", "")];
+
+/// One place along the wall: distance from the throat [m], area over throat area, wall pressure [Pa], heat flux [W/m^2].
+#[derive(Clone, Copy, Debug, Serialize, Deserialize)]
+pub struct Station { pub z: f64, pub area_ratio: f64, pub pressure: f64, pub heat_flux: f64 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct Assessment {
@@ -20,6 +24,9 @@ pub struct Assessment {
     pub chamber_temperature: f64,
     pub wall_heat_w: f64,
     pub peak_heat_flux: f64,
+    /// Along the wall, injector to exit.
+    #[serde(default)]
+    pub profile: Vec<Station>,
     /// Everything the reader must know before using the numbers.
     pub warnings: Vec<String>,
 }
@@ -87,8 +94,8 @@ pub fn assess_with(spec: &Spec, plan: &Plan) -> Result<(Assessment, Outcome), St
     }
     let pool = rayon::ThreadPoolBuilder::new().num_threads(plan.cores.max(1)).build().map_err(|e| e.to_string())?;
     let outs: Vec<Outcome> = pool.install(|| jobs.par_iter().with_max_len(1).map(|(e, s)| std::panic::catch_unwind(|| run(e, s)).map_err(|_| "outside what the gas model covers".to_string())).collect::<Result<_, _>>())?;
-    if outs.iter().any(|o| !o.converged || !o.isp_vac.is_finite()) {
-        return Err("the flow did not settle for this shape".into());
+    if let Some((k, o)) = outs.iter().enumerate().find(|(_, o)| !o.converged || !o.isp_vac.is_finite()) {
+        return Err(format!("the flow did not settle for this shape (run {} of {}, {} steps, Isp {:.1} s)", k + 1, outs.len(), o.steps, o.isp_vac));
     }
     let n: Vec<[f64; 7]> = outs.iter().enumerate().map(|(k, o)| numbers(o, burned.iter().find(|b| b.0 == k).map_or(burn[0], |b| b.1))).collect();
     let base = if own { n[2] } else { n[0] };
@@ -108,6 +115,7 @@ pub fn assess_with(spec: &Spec, plan: &Plan) -> Result<(Assessment, Outcome), St
     let a = Assessment {
         version: format!("crucible {}", env!("CARGO_PKG_VERSION")), cells_across: nr, plan: *plan, seconds: clock.elapsed().as_secs_f64(), spec: spec.clone(), bands, ledger: ledger(&o, burn[0]), ideal_isp: o.ideal_isp, chamber_temperature: o.chamber.t,
         wall_heat_w: o.heat, peak_heat_flux: o.layer.iter().map(|l| l.q).fold(0., f64::max), warnings: warnings(spec, &o),
+        profile: { let rt = o.field.rw.iter().copied().fold(f64::MAX, f64::min); o.wall_p.iter().zip(&o.layer).enumerate().map(|(i, (w, l))| Station { z: w.0, area_ratio: (0.5 * (o.field.rw[i] + o.field.rw[i + 1]) / rt).powi(2), pressure: w.1, heat_flux: l.q }).collect() },
     };
     Ok((a, o))
 }
@@ -150,6 +158,8 @@ pub fn warnings(spec: &Spec, o: &Outcome) -> Vec<String> {
         if b.efficiency[0] < 0.9 { say(format!("The injector is computed to burn only {:.0}% of ideal. Below 90% the model has been wrong by 8 to 12 points in tests, so take this as a rough guess.", 100. * b.efficiency[0])); }
         for x in b.notes { say(x); }
     }
+    let coldest = o.field.cells.iter().map(|c| c[4]).fold(f64::MAX, f64::min);
+    if coldest < T_FLOOR { say(format!("The exhaust cools to {coldest:.0} K, below the 200 K where the gas data end, and water would start to freeze out. Both are left out here.")); }
     if o.chamber.t > 5000. {
         say("Above 5,000 K ionization matters, and this gas model has none.".into());
     }

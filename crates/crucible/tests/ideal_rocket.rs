@@ -69,3 +69,15 @@ fn derivatives_are_exact() {
         }
     }
 }
+
+/// Fuel-rich exhaust in a nozzle of area ratio 1000 falls to 125 K. The gas model must get there, and smoothly past the end of its data.
+#[test]
+fn exhaust_far_below_the_data() {
+    use crucible::{equilibrium::Mixture, thermo::{supply, Stream}};
+    let s = |n: &str, y: f64| Stream { name: n.into(), mass_fraction: y, extra_enthalpy: 0. };
+    let m = Mixture::new(&supply(&[s("O2", 2.85 / 3.85), s("H2", 1. / 3.85)]));
+    let cold = m.at(125., 2.2e-5, None);
+    assert!(cold.p > 0. && cold.a > 0. && cold.cv > 0.);
+    let (a, b) = (m.at(199.999, 1e-4, None), m.at(200.001, 1e-4, None));
+    assert!((a.h - b.h).abs() < 50. && (a.s / b.s - 1.).abs() < 1e-5 && (a.cp / b.cp - 1.).abs() < 1e-3, "{} {} | {} {}", a.h, b.h, a.cp, b.cp);
+}

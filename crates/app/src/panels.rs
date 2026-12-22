@@ -223,8 +223,8 @@ fn toolbar(ui: &mut egui::Ui, lab: &mut Lab) {
         ui.separator();
         egui::ComboBox::from_id_salt("shown").width(170.).selected_text(lab.shown.name()).show_ui(ui, |ui| for s in Shown::ALL { ui.selectable_value(&mut lab.shown, s, s.name()); });
         if lab.shown != Shown::Schlieren {
-            if let Some(f) = lab.frame() {
-                let (lo, hi) = lab.shown.range(f);
+            if lab.frame().is_some() {
+                let (lo, hi) = lab.range;
                 ui.label(lab.shown.label(lo));
                 let (r, _) = ui.allocate_exact_size(egui::vec2(130., 12.), egui::Sense::hover());
                 for k in 0..65 { let c = view::color(k as f32 / 64.); ui.painter().rect_filled(egui::Rect::from_min_size(r.min + egui::vec2(k as f32 * 2., 0.), egui::vec2(2.5, 12.)), 0., Color32::from_rgb((c[0] * 255.) as u8, (c[1] * 255.) as u8, (c[2] * 255.) as u8)); }
