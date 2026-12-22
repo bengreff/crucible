@@ -361,6 +361,7 @@ fn steady_result(ui: &mut egui::Ui, lab: &mut Lab) {
         None if o.wall_p.last().is_some_and(|w| w.1 <= 0.35 * lab.p_air()) => { ui.colored_label(WARN, "The flow would leave the wall at this altitude. The resolved flow is working out where."); }
         _ => {}
     }
+    if s.burn.is_some() && lab.fine_now().is_some() { ui.colored_label(DIM, "Uneven mixing is drawn as rings, fuel-rich in the middle. A real injector scatters it in small streaks, so read the size of the unevenness from the picture, not its place."); }
     if let Some(t) = &lab.trouble { ui.colored_label(WARN, t); }
     if let Some(t) = &lab.band_error { ui.colored_label(WARN, format!("No error band: {t}. The numbers are the quick look's.")); }
     for n in s.notes.iter().filter(|n| !n.starts_with("At sea level")) { ui.colored_label(WARN, n); }
