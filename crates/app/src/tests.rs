@@ -239,6 +239,7 @@ fn every_family_works() {
         assert_eq!(h.lab.now, f.example(), "looking at it changed it");
         h.until("the first answer", |h| h.lab.fresh_answer());
         assert!(h.lab.error.is_none() && h.lab.got.as_ref().unwrap().found.len() > 4);
+        assert!(h.lab.panels[1] < 372., "the results do not fit their column: {}", h.lab.panels[1]);
         for tab in ["Along the engine", "Vary one input", "Shape"] { h.click(tab); h.frame(vec![]); }
         let frame = h.lab.frame().unwrap().clone();
         let fig = figure::flow(&Paper::default().space(0.5), &frame, &h.lab.key(), None, 1.);

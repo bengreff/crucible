@@ -113,7 +113,7 @@ pub fn tools(ui: &mut egui::Ui, lab: &mut Lab) {
             for k in 0..60 { let c = view::color(k as f32 / 59.); ui.painter().rect_filled(egui::Rect::from_min_size(r.min + egui::vec2(k as f32 * 2., 0.), egui::vec2(2.5, 12.)), 0., Color32::from_rgb((c[0] * 255.) as u8, (c[1] * 255.) as u8, (c[2] * 255.) as u8)); }
             ui.label(hi);
         }
-        if room > 90. { ui.checkbox(&mut lab.tracers, "tracers"); }
+        if room > 90. && lab.frame().is_some_and(|f| !f.velocity.is_empty()) { ui.checkbox(&mut lab.tracers, "tracers"); }
         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| if paper_menu(ui, &mut lab.paper) { picture(lab); });
     });
 }
@@ -129,7 +129,7 @@ pub fn status(ui: &mut egui::Ui, lab: &mut Lab) {
         match (lab.progress, lab.fine_now()) {
             (Some(p), _) if lab.resolves() => { ui.label("Resolving the flow"); ui.add(egui::ProgressBar::new(p).desired_width(80.).desired_height(8.)); }
             (_, Some(f)) => { ui.colored_label(DIM, format!("Picture: resolved flow, {} cells across{}", f.nr, if f.settled { "" } else { ", NOT settled" })).on_hover_text(&lab.chip_name); }
-            _ => if let Some(g) = &lab.got { ui.colored_label(DIM, format!("Picture: steady flow, {} cells across", g.frame.nr())); },
+            _ => if let Some(g) = &lab.got { ui.colored_label(DIM, if g.case.family() == crucible::case::Family::Beam { "Picture: tracks of single particles in the field".into() } else { format!("Picture: steady flow, {} cells across", g.frame.nr()) }); },
         }
         let running = lab.desk.shelf.read(|v| v.iter().find(|r| r.state == State::Running).map(|r| (r.id.clone(), r.run.name.clone())));
         if let Some((id, n)) = running { ui.separator(); ui.label(figure::cut(&format!("Run: {n}"), 13., 220.)); if let Some(p) = lab.desk.shelf.progress(&id) { ui.add(egui::ProgressBar::new(p.share as f32).desired_width(80.).desired_height(8.)); } }

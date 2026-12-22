@@ -59,6 +59,19 @@ pub fn library() -> &'static Library {
     })
 }
 
+/// Substances by the names people use. A gas without one here is a fragment of a molecule, which nobody can store or feed.
+const NAMES: &[(&str, &str)] = &[
+    ("O2(L)", "Liquid oxygen"), ("H2(L)", "Liquid hydrogen"), ("CH4(L)", "Liquid methane"), ("RP-1", "Kerosene (RP-1)"), ("RP-1/alt", "Kerosene (RP-1, second set of data)"), ("Jet-A(L)", "Jet fuel (Jet-A)"), ("JP-10(L)", "Jet fuel (JP-10)"),
+    ("N2O4(L)", "Nitrogen tetroxide"), ("CH6N2(L)", "MMH"), ("C2H8N2(L),UDMH", "UDMH"), ("N2H4(L)", "Hydrazine"), ("H2O2(L)", "Hydrogen peroxide"), ("HNO3(L)", "Nitric acid"), ("C6H5NH2(L)", "Aniline"), ("CH3NO2(L)", "Nitromethane"),
+    ("C2H5OH(L)", "Ethanol"), ("CH3OH(L)", "Methanol"), ("NH3(L)", "Liquid ammonia"), ("C2H6(L)", "Liquid ethane"), ("C2H4(L)", "Liquid ethylene"), ("C3H8(L)", "Propane"), ("C3H6(L),propyle", "Propylene"),
+    ("C2H2(L),acetyle", "Liquid acetylene"), ("C4H10(L),n-buta", "Butane"), ("C6H14(L),n-hexa", "Hexane"), ("C7H16(L),n-hept", "Heptane"),
+    ("O2", "Oxygen gas"), ("O3", "Ozone"), ("H2", "Hydrogen gas"), ("CH4", "Methane gas"), ("C2H2,acetylene", "Acetylene gas"), ("C2H4", "Ethylene gas"), ("C2H6", "Ethane gas"), ("CO", "Carbon monoxide"), ("CO2", "Carbon dioxide"),
+    ("H2O", "Steam"), ("N2", "Nitrogen"), ("N2O", "Nitrous oxide"), ("NO", "Nitric oxide"), ("NO2", "Nitrogen dioxide"), ("NH3", "Ammonia gas"), ("He", "Helium"), ("Ar", "Argon"),
+    ("HCHO,formaldehy", "Formaldehyde"), ("HCOOH", "Formic acid"), ("HCN", "Hydrogen cyanide"), ("H2O2", "Hydrogen peroxide vapor"),
+];
+/// What people call a substance of the library; its key where there is nothing better.
+pub fn plain_name(key: &str) -> &str { NAMES.iter().find(|n| n.0 == key).map_or(key, |n| n.1) }
+
 /// Below this temperature the fits are not valid; heat capacity is held constant there.
 pub const T_FLOOR: f64 = 200.0;
 

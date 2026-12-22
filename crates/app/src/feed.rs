@@ -1,25 +1,20 @@
 //! Propellants: every one the data know, by the names people use, and a sensible mixture ratio to start from.
 use bevy_egui::egui;
-use crucible::{case::plain, spec::{Feed, Spec}, thermo::{library, Species}};
+use crate::case::plain;
+use crucible::{spec::{Feed, Spec}, thermo::{library, plain_name, Species}};
 use std::collections::BTreeMap;
 
-const NAMES: [(&str, &str); 36] = [
-    ("O2(L)", "Liquid oxygen"), ("H2(L)", "Liquid hydrogen"), ("CH4(L)", "Liquid methane"), ("RP-1", "Kerosene (RP-1)"), ("RP-1/alt", "Kerosene (RP-1, second set of data)"), ("Jet-A(L)", "Jet fuel (Jet-A)"),
-    ("N2O4(L)", "Nitrogen tetroxide"), ("CH6N2(L)", "MMH"), ("C2H8N2(L),UDMH", "UDMH"), ("N2H4(L)", "Hydrazine"), ("H2O2(L)", "Hydrogen peroxide"), ("C2H5OH(L)", "Ethanol"),
-    ("C3H8(L)", "Propane"), ("HNO3(L)", "Nitric acid"), ("C6H5NH2(L)", "Aniline"),
-    ("O2", "Oxygen gas"), ("O3", "Ozone"), ("H2", "Hydrogen gas"), ("CH4", "Methane gas"), ("C2H2,acetylene", "Acetylene"), ("C2H4", "Ethylene"), ("C2H6", "Ethane"), ("CO", "Carbon monoxide"),
-    ("CO2", "Carbon dioxide"), ("H2O", "Steam"), ("N2", "Nitrogen"), ("N2O", "Nitrous oxide"), ("NO", "Nitric oxide"), ("NO2", "Nitrogen dioxide"), ("NH3", "Ammonia gas"), ("He", "Helium"), ("Ar", "Argon"),
-    ("HCHO,formaldehy", "Formaldehyde"), ("HCOOH", "Formic acid"), ("HCN", "Hydrogen cyanide"), ("H2O2", "Hydrogen peroxide vapor"),
-];
-pub fn name(key: &str) -> String { NAMES.iter().find(|n| n.0 == key).map_or(key.trim_end_matches("(L)").into(), |n| n.1.into()) }
-/// Everything that can be fed to an engine: stable substances only, no fragments of molecules.
-pub fn all() -> impl Iterator<Item = &'static Species> { let l = library(); l.reactants.iter().chain(&l.gas).filter(|s| NAMES.iter().any(|n| n.0 == s.name)) }
+pub fn name(key: &str) -> String { plain_name(key).trim_end_matches("(L)").into() }
+/// Gases that can be stored: those with a name, not fragments of molecules.
+fn stored() -> impl Iterator<Item = &'static Species> { library().gas.iter().filter(|s| plain_name(&s.name) != s.name) }
+/// Everything that can be fed to an engine.
+pub fn all() -> impl Iterator<Item = &'static Species> { library().reactants.iter().chain(stored()) }
 /// Oxygen a kilogram can still take up (positive) or give away (negative), burning to water and carbon dioxide [mol O].
 fn hunger(s: &Species) -> f64 { let n = |e: &str| s.elements.get(e).copied().unwrap_or(0.); (2. * n("C") + 0.5 * n("H") - n("O")) / (s.mw * 1e-3) }
 pub fn oxidizers() -> impl Iterator<Item = &'static Species> { all().filter(|s| hunger(s) < -1.) }
 pub fn fuels() -> impl Iterator<Item = &'static Species> { all().filter(|s| hunger(s) > 1.) }
 /// Gases that can be heated by a reactor: whatever does not burn by itself.
-pub fn gases() -> impl Iterator<Item = &'static Species> { library().gas.iter().filter(|s| NAMES.iter().any(|n| n.0 == s.name) && hunger(s) > -1.) }
+pub fn gases() -> impl Iterator<Item = &'static Species> { stored().filter(|s| hunger(s) > -1.) }
 /// Mixture ratio at which everything could burn out.
 pub fn complete(oxidizer: &str, fuel: &BTreeMap<String, f64>) -> Option<f64> {
     let of = |n: &str| all().find(|s| s.name == n).map(hunger);

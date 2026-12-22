@@ -3,20 +3,24 @@ pub use crucible::case::*;
 use crate::figure::{Bar, Hue};
 use crucible::{assess::Assessment, ledger::{Ledger, Stage}, runs::Record, spec::*};
 
+/// A number for people: 1e-6, not 1.000e-6.
+pub fn plain(v: f64) -> String { let t = crucible::case::plain(v); match t.split_once('e') { Some((m, e)) if m.contains('.') => format!("{}e{e}", m.trim_end_matches('0').trim_end_matches('.')), _ => t } }
 /// Units as people read them.
 pub fn people(unit: &'static str) -> (f64, &'static str) { match unit { "Pa" => (1e-5, "bar"), "W/m2" => (1e-6, "MW/m2"), "degrees" => (1., "deg"), u if u.starts_with("share") => (100., "%"), u => (1., u) } }
 /// One number of an answer, in the unit it is shown in.
 #[derive(Clone, Debug)]
-pub struct Found { pub key: &'static str, pub name: &'static str, pub unit: &'static str, pub meaning: &'static str, pub value: f64, pub band: Option<(f64, f64)> }
+pub struct Found { pub key: &'static str, pub name: &'static str, pub unit: &'static str, pub meaning: &'static str, pub value: f64, pub band: Option<(f64, f64)>, /** From the core's unit to this one. */ pub factor: f64 }
 /// Every number there is, in the order of the core's own list, then what only cooled walls and cut spikes have.
 pub fn found(o: &Answer, a: Option<&Assessment>) -> Vec<Found> {
     let mut v: Vec<Found> = QUANTITIES.iter().filter_map(|q| {
-        let (f, unit) = q.shown;
+        let (mut f, mut unit) = q.shown;
         let band = a.and_then(|a| a.bands.get(q.key));
-        let value = f * band.map(|b| b.central).or_else(|| a.and_then(|a| a.get(q.key))).or_else(|| o.numbers.get(q.key).copied())?;
-        Some(Found { key: q.key, name: q.name, unit, meaning: q.meaning, value, band: band.map(|b| (f * b.lo(), f * b.hi())) })
+        let value = band.map(|b| b.central).or_else(|| a.and_then(|a| a.get(q.key))).or_else(|| o.numbers.get(q.key).copied())?;
+        // Small engines in small units.
+        for (big, small) in [("kN", "N"), ("MW", "kW")] { if unit == big && (f * value).abs() < 0.5 { (f, unit) = (1e3 * f, small); } }
+        Some(Found { factor: f, key: q.key, name: q.name, unit, meaning: q.meaning, value: f * value, band: band.map(|b| (f * b.lo(), f * b.hi())) })
     }).collect();
-    let mut more = |key, name, unit, value, band| v.push(Found { key, name, unit, meaning: "", value, band });
+    let mut more = |key, name, unit, value, band| v.push(Found { key, name, unit, meaning: "", value, band, factor: 1. });
     if let Some(o) = o.gas() {
         if let Some(w) = &o.walls {
             more("peak_wall_k", "Hottest wall", "K", w.sites.iter().map(|s| s.t_peak).fold(0., f64::max), w.bands.get("peak_wall_k").map(|b| (b.lo(), b.hi())));
@@ -31,7 +35,10 @@ pub fn energy(l: &Ledger) -> Vec<Bar> {
     let kept = l.kept();
     let mut out: Vec<Bar> = vec![];
     let mut stage: Option<Stage> = None;
-    for q in l.lines() {
+    // A credit is counted with the losses of its stage.
+    let mut lines = l.lines();
+    lines.sort_by_key(|q| match (q.key, q.stage) { ("jet", _) => 0, (_, Some(s)) => 1 + s as usize, _ => 9 });
+    for q in lines {
         if q.key == "residual" && q.watts.abs() < 1e-4 * l.available { continue }
         if let (Some(s), true) = (q.stage, q.stage != stage) { out.push(Bar { name: format!("{}: {:.1}% goes on", s.name(), 100. * kept[s as usize]), from: 0., to: 0., hue: Hue::Quiet, text: String::new() }); stage = q.stage; }
         let share = 100. * q.watts / l.available;

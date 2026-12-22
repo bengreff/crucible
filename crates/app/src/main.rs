@@ -266,7 +266,7 @@ fn shoot(mut shot: ResMut<Shot>, mut lab: ResMut<Lab>, time: Res<Time>, mut comm
     // Commands from the command line wait for the first answer.
     if lab.fresh_answer() { for d in std::mem::take(&mut shot.act) { bar::act(&mut lab, d); } }
     let Some(p) = shot.path.clone() else { return };
-    let ready = lab.done() || shot.early && lab.fresh_answer() || lab.desk.on && lab.desk.settled();
+    let ready = lab.done() && lab.progress.is_none() || lab.error.is_some() && lab.got.is_none() || shot.early && lab.fresh_answer() || lab.desk.on && lab.desk.settled();
     if shot.drag.is_some() || !ready || shot.frames > 0 { return }
     if let Some(f) = shot.against.take() { lab.pin(); lab.open(&f); return }
     // Counted in seconds: off screen, frames go by as fast as they can be drawn.

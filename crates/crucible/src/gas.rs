@@ -1,5 +1,5 @@
 //! Hot-gas engines, chemical and nuclear thermal, as a family of `case.rs`: what can be varied, assumed and doubted in them.
-use crate::{boundary::Options, case::*, cooling::Cooling, engine::{run, Dead, Engine, Outcome, Settings, CLOSED_WAKE}, equilibrium::Mixture, input, ledger::{Element, Ledger, Loss}, mesh::Side, rocket1d, spec::*, table::Isentrope, thermo::{library, T_FLOOR}, G0};
+use crate::{boundary::Options, case::*, cooling::Cooling, engine::{run, Dead, Engine, Outcome, Settings, CLOSED_WAKE}, equilibrium::Mixture, input, ledger::{Element, Ledger, Loss}, mesh::Side, rocket1d, spec::*, table::Isentrope, thermo::{library, plain_name, T_FLOOR}, G0};
 use std::f64::consts::PI;
 
 pub fn example() -> Spec { serde_json::from_str(include_str!("../../../engines/hydrogen-oxygen.json")).expect("the example engine is in order") }
@@ -61,8 +61,8 @@ pub fn check(s: &Spec) -> Result<(), String> {
     let known = |n: &str| lib.reactants.iter().chain(&lib.gas).any(|x| x.name == n);
     let unknown = |n: &str| -> String {
         let bare = |x: &str| x.trim_end_matches("(L)").to_ascii_lowercase();
-        let meant = match bare(n).as_str() { "lox" | "oxygen" => "O2(L)", "lh2" | "hydrogen" => "H2(L)", "methane" | "lch4" | "lng" => "CH4(L)", "kerosene" | "rp1" => "RP-1", "ammonia" => "NH3(L)", "mmh" => "CH6N2(L)", "nto" => "N2O4(L)", "ethanol" | "alcohol" => "C2H5OH(L)", "hydrazine" => "N2H4(L)", "peroxide" => "H2O2(L)", "udmh" => "C2H8N2(L),UDMH", "propane" => "C3H8(L)", "methanol" => "CH3OH(L)", "ethane" => "C2H6(L)", "ethylene" => "C2H4(L)", "propylene" => "C3H6(L),propyle", "nitromethane" => "CH3NO2(L)", "nitric acid" => "HNO3(L)", "aniline" => "C6H5NH2(L)", "nitrous" | "nitrous oxide" => "N2O", x => lib.reactants.iter().chain(&lib.gas).find(|r| bare(&r.name) == x).map_or("", |r| r.name.as_str()) };
-        format!("no propellant called \"{n}\"{}. Known: {}", if meant.is_empty() { String::new() } else { format!("; did you mean \"{meant}\"?") }, lib.reactants.iter().map(|r| r.name.as_str()).collect::<Vec<_>>().join(", "))
+        let meant = match bare(n).as_str() { "lox" | "oxygen" => "O2(L)", "lh2" | "hydrogen" => "H2(L)", "methane" | "lch4" | "lng" => "CH4(L)", "kerosene" | "rp1" => "RP-1", "ammonia" => "NH3(L)", "mmh" => "CH6N2(L)", "nto" => "N2O4(L)", "ethanol" | "alcohol" => "C2H5OH(L)", "hydrazine" => "N2H4(L)", "peroxide" => "H2O2(L)", "udmh" => "C2H8N2(L),UDMH", "propane" => "C3H8(L)", "methanol" => "CH3OH(L)", "ethane" => "C2H6(L)", "ethylene" => "C2H4(L)", "propylene" => "C3H6(L),propyle", "nitromethane" => "CH3NO2(L)", "nitric acid" => "HNO3(L)", "aniline" => "C6H5NH2(L)", "nitrous" | "nitrous oxide" => "N2O", x => lib.reactants.iter().chain(&lib.gas).find(|r| bare(&r.name) == x || plain_name(&r.name).to_ascii_lowercase().trim_start_matches("liquid ") == x).map_or("", |r| r.name.as_str()) };
+        format!("no propellant called \"{n}\"{}. Known: {}", if meant.is_empty() { String::new() } else { format!("; did you mean \"{meant}\" ({})?", plain_name(meant)) }, lib.reactants.iter().map(|r| r.name.as_str()).collect::<Vec<_>>().join(", "))
     };
     match &s.feed {
         Feed::Burned { oxidizer, fuel, .. } => {

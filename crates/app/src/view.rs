@@ -1,8 +1,8 @@
 //! Drawing the solved flow: flat, or spun around the axis and cut open.
 use bevy::{asset::{embedded_asset, RenderAssetUsages}, mesh::{Indices, PrimitiveTopology}, prelude::*, render::render_resource::{AsBindGroup, Extent3d, ShaderType, TextureDimension, TextureFormat}, shader::ShaderRef};
 use crate::figure::Raster;
-use crucible::case::{plain, Path, PathKind, View};
-use crate::{case::people, figure::Hue};
+use crucible::case::{Path, PathKind, View};
+use crate::{case::{people, plain}, figure::Hue};
 use std::{f32::consts::PI, sync::Arc};
 
 /// The grid a picture lives on: the corners of its cells as (z, r) in meters, `nr + 1` to a line across the flow, from the inner edge out.

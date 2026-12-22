@@ -2,7 +2,8 @@
 //! A builder gets the room it has and gives back marks in points; `paint` puts them on the screen, `export` writes SVG, PDF and PNG.
 use crate::view::{self, Frame};
 use bevy_egui::egui::{self, Align2, Color32, FontId, Pos2, Rect, Stroke};
-use crucible::case::{plain, PathKind};
+use crate::case::plain;
+use crucible::case::PathKind;
 use std::sync::Arc;
 
 /// What a mark is for; the screen and the paper each have their own color for it.
@@ -245,7 +246,7 @@ pub fn bars(s: &Space, rows: &[Bar], stairs: bool) -> Figure {
     let (mut lo, hi) = rows.iter().fold(if stairs { (f64::MAX, f64::MIN) } else { (0f64, 1e-9f64) }, |(a, b), r| (a.min(r.from).min(r.to), b.max(r.from).max(r.to)));
     // A staircase starts well above zero: its first bar is cut short to leave the steps room.
     if stairs { lo = rows.iter().skip(1).flat_map(|r| [r.from, r.to]).fold(rows[0].to, f64::min); lo -= 0.12 * (hi - lo).max(1e-6); }
-    let names = rows.iter().map(|r| width(&r.name, g)).fold(0., f32::max).min(0.56 * s.w) + 0.8 * g;
+    let names = rows.iter().map(|r| width(&r.name, g)).fold(0., f32::max).min(0.62 * s.w) + 0.8 * g;
     let tail = rows.iter().map(|r| width(&r.text, g)).fold(0., f32::max) + 0.8 * g;
     let (a, b) = (names, (s.w - tail).max(names + 20.));
     let x = |v: f64| a + (b - a) * ((v.max(lo) - lo) / (hi - lo).max(1e-30)) as f32;
