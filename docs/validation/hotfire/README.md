@@ -30,3 +30,12 @@ the models. So:
 The JPL nozzle gets 3.7 points worse, and the limit was 3. So the layer stays fully turbulent by default, and the calmed answer (Reynolds number divided by 1.5) only widens the error band. The central Isp of cases 1 and 2 is as far off as
 before. Reading 570's heat flux falls by only 5 to 7% between the throat and area ratio 500, against a
 miss of 45 to 68% in case 2, so calming does not explain it.
+
+## Cooling film: the rule for the fix, written before it was tried (21 December 2026, about 22:00)
+**Not blind:** case 7 is open. The numbers come from another engine and may not be moved to fit it.
+- **Source.** Rousar and Ewen, NASA CR-135052 (1976), Fig. 29: gas films in a firing hydrogen/oxygen chamber. The film takes up core gas at a fraction k of the core's mass flux per unit of wall area. For film as fast as the core, k falls from 0.0213
+  at core mixture ratio 2 to 0.0150 at 8; for 0.8 times as fast, 0.016 (at 4) to 0.012; for 1.25 times, 0.029 to 0.021 (read from the graph).
+- **Model.** Core gas taken up = k x wall area / flow area, summed from the injector to the throat (the report's design method uses the same k in the convergence, turning factor 1.0 to 1.05). It replaces the guess "as much core gas as film".
+  Film speed is not an input, so the line for equal speeds is the central value (guessed) and the other two lines are the band. Core mixture ratios outside 2 to 8 use the nearest end; case 7's cores (10 to 32) are all outside.
+- **Applies to** gaseous fuel films. Liquid films keep the old guess and its wide band.
+- **Accepted if** case 7's Isp RMS improves for both film shares (8.7% and 16.6% now). Otherwise it only sets the band.
