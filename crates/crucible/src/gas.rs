@@ -9,6 +9,9 @@ fn expansion(s: &mut Spec, v: f64) {
     if let NozzleSpec::Drawn { radii, .. } = &mut s.shape.nozzle { for q in radii { *q = 1. + (*q - 1.) * (v.sqrt() - 1.) / (s.shape.expansion.sqrt() - 1.); } }
     s.shape.expansion = v;
 }
+/// The dots of a drawn wall.
+fn dot(s: &Spec, k: usize) -> Option<f64> { match &s.shape.nozzle { NozzleSpec::Drawn { radii, .. } => Some(radii[k]), _ => None } }
+fn set_dot(s: &mut Spec, k: usize, v: f64) { if let NozzleSpec::Drawn { radii, .. } = &mut s.shape.nozzle { radii[k] = v } }
 pub const INPUTS: &[Input] = &[
     input!(Gas, "mixture_ratio", "Mixture ratio", "", (0.05, 100.), (0.7, 1.4), |s: &Spec| match s.feed { Feed::Burned { mixture_ratio, .. } => Some(mixture_ratio), _ => None }, |s: &mut Spec, v| if let Feed::Burned { mixture_ratio, .. } = &mut s.feed { *mixture_ratio = v }),
     input!(Gas, "temperature_k", "Gas temperature", "K", (100., HOTTEST), (0.8, 1.2), |s: &Spec| match s.feed { Feed::Heated { temperature_k, .. } => Some(temperature_k), _ => None }, |s: &mut Spec, v| if let Feed::Heated { temperature_k, .. } = &mut s.feed { *temperature_k = v }),
@@ -18,6 +21,10 @@ pub const INPUTS: &[Input] = &[
     input!(Gas, "bell_start", "Bell angle after the throat", "degrees", (5., 60.), (0.8, 1.2), |s: &Spec| match &s.shape.nozzle { NozzleSpec::Bell { start_deg, .. } | NozzleSpec::Drawn { start_deg, .. } => Some(*start_deg), _ => None }, |s: &mut Spec, v| if let NozzleSpec::Bell { start_deg, .. } | NozzleSpec::Drawn { start_deg, .. } = &mut s.shape.nozzle { *start_deg = v }),
     input!(Gas, "bell_end", "Bell angle at the exit", "degrees", (0., 30.), (0.5, 1.5), |s: &Spec| match &s.shape.nozzle { NozzleSpec::Bell { end_deg, .. } => Some(*end_deg), _ => None }, |s: &mut Spec, v| if let NozzleSpec::Bell { end_deg, .. } = &mut s.shape.nozzle { *end_deg = v }),
     input!(Gas, "nozzle_half_angle", "Cone half angle", "degrees", (4., 45.), (0.75, 1.25), |s: &Spec| match &s.shape.nozzle { NozzleSpec::Cone { half_deg } => Some(*half_deg), _ => None }, |s: &mut Spec, v| if let NozzleSpec::Cone { half_deg } = &mut s.shape.nozzle { *half_deg = v }),
+    input!(Gas, "wall_20", "Wall radius 20% of the way out", "throat radii", (0.97, 45.), (0.9, 1.1), |s: &Spec| dot(s, 0), |s: &mut Spec, v| set_dot(s, 0, v)),
+    input!(Gas, "wall_40", "Wall radius 40% of the way out", "throat radii", (0.97, 45.), (0.9, 1.1), |s: &Spec| dot(s, 1), |s: &mut Spec, v| set_dot(s, 1, v)),
+    input!(Gas, "wall_60", "Wall radius 60% of the way out", "throat radii", (0.97, 45.), (0.9, 1.1), |s: &Spec| dot(s, 2), |s: &mut Spec, v| set_dot(s, 2, v)),
+    input!(Gas, "wall_80", "Wall radius 80% of the way out", "throat radii", (0.97, 45.), (0.9, 1.1), |s: &Spec| dot(s, 3), |s: &mut Spec, v| set_dot(s, 3, v)),
     input!(Gas, "spike_length", "Spike length kept", "share of the full spike", (0.05, 1.), (0.5, 2.), |s: &Spec| match &s.shape.nozzle { NozzleSpec::Spike { length, .. } => Some(*length), _ => None }, |s: &mut Spec, v| if let NozzleSpec::Spike { length, .. } = &mut s.shape.nozzle { *length = v }),
     input!(Gas, "spike_tilt", "Tilt of the throat", "degrees", (0., 90.), (0.5, 2.), |s: &Spec| match &s.shape.nozzle { NozzleSpec::Spike { tilt_deg, .. } => *tilt_deg, _ => None }, |s: &mut Spec, v| if let NozzleSpec::Spike { tilt_deg, .. } = &mut s.shape.nozzle { *tilt_deg = Some(v) }),
     input!(Gas, "throat_radius_mm", "Throat radius", "mm", (0.3, 2000.), (0.5, 2.), |s: &Spec| Some(s.shape.throat_radius_mm), |s: &mut Spec, v| s.shape.throat_radius_mm = v),
