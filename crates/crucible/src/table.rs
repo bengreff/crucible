@@ -71,6 +71,9 @@ impl Table {
         let (k, w) = self.locate(rho, e);
         (self.mix(k, &w, 2), self.mix(k, &w, 3))
     }
+    /// Whether the table reaches this energy.
+    #[inline(always)]
+    pub fn holds(&self, e: f64) -> bool { e >= self.e0 && e <= self.e0 + self.de * (N_E - 1) as f64 }
     pub fn covers(&self, rho: f64, e: f64) -> bool {
         let x = (pseudo_log2(rho) - self.octave0 as f64) * NODES_PER_OCTAVE as f64;
         x >= 0. && x <= (self.nl - 1) as f64 && e >= self.e0 && e <= self.e0 + self.de * (N_E - 1) as f64
@@ -108,6 +111,8 @@ impl Isentrope {
         let th = crate::rocket1d::throat(gas, chamber);
         Self { p0: chamber.p, h0: chamber.h, s0: chamber.s, dl, nodes, flux: th.rho * (2. * (chamber.h - th.h)).sqrt(), p_throat: th.p }
     }
+    /// The lowest pressure covered.
+    pub fn lowest(&self) -> f64 { self.p0 * (-self.dl * (self.nodes.len() - 1) as f64).exp() }
     /// (rho, u, T, a) at pressure `p`. Kinetic energy, not speed, is interpolated: it is smooth at rest.
     pub fn at(&self, p: f64) -> (f64, f64, f64, f64) {
         let x = ((self.p0 / p).ln() / self.dl).clamp(0., (self.nodes.len() - 1) as f64);

@@ -20,6 +20,7 @@ pub mod plan;
 pub mod region;
 pub mod rocket1d;
 pub mod spec;
+pub mod spike;
 pub mod table;
 pub mod thermo;
 pub mod transport;

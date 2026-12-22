@@ -37,7 +37,7 @@ pub enum Nozzle {
 }
 
 /// Cubic spline through evenly spaced knots, with a given slope at the first and no curvature at the last.
-fn spline(h: f64, y: &[f64], slope: f64) -> impl Fn(f64) -> f64 + '_ {
+pub fn spline(h: f64, y: &[f64], slope: f64) -> impl Fn(f64) -> f64 + '_ {
     let n = y.len();
     let (mut c, mut m) = (vec![0.; n], vec![0.; n]);
     (c[0], m[0]) = (0.5, 3. / h * ((y[1] - y[0]) / h - slope));

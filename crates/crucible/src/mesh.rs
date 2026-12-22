@@ -23,8 +23,10 @@ pub enum Side {
     /// A solid wall on the inner side (a plug, spike or pintle) and on the outer side (chamber and nozzle).
     Body,
     Shell,
-    /// Open to the surroundings.
+    /// Open to the surroundings: gas may leave anywhere, outside gas may enter.
     Free,
+    /// The edge of a free jet: held at the outside pressure, and moved until no gas crosses it.
+    Jet,
 }
 
 #[derive(Clone, Copy, Debug)]

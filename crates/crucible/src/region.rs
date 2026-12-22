@@ -56,9 +56,14 @@ impl Region {
         }
         out
     }
-    /// Cut the region into cells. `eta` holds the grid lines' share of the way across; evenly spaced if left out.
-    pub fn mesh(&self, nj: usize, aspect: f64) -> Mesh {
-        let st = self.stations(nj, aspect);
+    /// Cut the region into cells, `nj` across.
+    pub fn mesh(&self, nj: usize, aspect: f64) -> Mesh { self.mesh_on(&self.stations(nj, aspect), nj) }
+    /// The same with the stations given, so that a slightly changed region gets cell for cell the same mesh.
+    pub fn mesh_like(&self, other: &Mesh) -> Mesh {
+        let last = (self.inner.len() - 1) as f64;
+        self.mesh_on(&other.t.iter().map(|t| t * last).collect::<Vec<_>>(), other.nj)
+    }
+    fn mesh_on(&self, st: &[f64], nj: usize) -> Mesh {
         let last = self.inner.len() - 1;
         let at = |r: &[[f64; 2]], x: f64| { let k = (x as usize).min(last - 1); let f = x - k as f64; [r[k][0] + f * (r[k + 1][0] - r[k][0]), r[k][1] + f * (r[k + 1][1] - r[k][1])] };
         let (a, b): (Vec<_>, Vec<_>) = st.iter().map(|x| (at(&self.inner, *x), at(&self.outer, *x))).unzip();
@@ -66,4 +71,38 @@ impl Region {
         let side = |w: usize, i: usize| self.sides[(0.5 * (st[i] + st[i + 1])) as usize][w];
         Mesh::between(&a, &b, &eta, st.iter().map(|x| x / last as f64).collect(), self.planar, &side)
     }
+    /// The region left to the flow when each solid edge carries a layer of displacement thickness `d(t)`, t being the station's
+    /// place from 0 at the inlet to 1 at the exit. Points move along the grid lines, so meshes on the two regions match.
+    pub fn displaced(&self, inner: &dyn Fn(f64) -> f64, outer: &dyn Fn(f64) -> f64) -> Region {
+        let n = self.inner.len();
+        let mut o = self.clone();
+        for k in 0..n {
+            let (a, b) = (k.saturating_sub(1), (k + 1).min(n - 1));
+            let t = k as f64 / (n - 1) as f64;
+            let line = [self.outer[k][0] - self.inner[k][0], self.outer[k][1] - self.inner[k][1]];
+            let len = (line[0] * line[0] + line[1] * line[1]).sqrt();
+            let along = [line[0] / len, line[1] / len];
+            let shift = |rail: &[[f64; 2]], out: &mut Vec<[f64; 2]>, d: f64, sign: f64| {
+                let e = [rail[b][0] - rail[a][0], rail[b][1] - rail[a][1]];
+                let l = (e[0] * e[0] + e[1] * e[1]).sqrt();
+                // How squarely the grid line meets the edge.
+                let square = ((e[0] * along[1] - e[1] * along[0]) / l).abs().max(0.3);
+                let m = sign * (d / square).min(0.3 * len);
+                out[k] = [rail[k][0] + m * along[0], rail[k][1] + m * along[1]];
+            };
+            let side = self.sides[k.min(n - 2)];
+            if side[0] != Side::Axis { shift(&self.inner, &mut o.inner, inner(t), 1.) }
+            shift(&self.outer, &mut o.outer, outer(t), -1.);
+        }
+        o
+    }
+    /// Area the engine closes off, seen along the axis: what the surroundings push on [m^2].
+    pub fn closing_area(&self) -> f64 {
+        let r = |k: usize, i: usize| self.sides[i][k];
+        let mut lip = self.outer.len() - 1;
+        while lip > 0 && matches!(r(1, lip - 1), Side::Free | Side::Jet) { lip -= 1 }
+        if self.planar { self.outer[lip][1] } else { std::f64::consts::PI * self.outer[lip][1].powi(2) }
+    }
+    /// Radius of the flat end of a cut-off body, zero for a full point or a bell.
+    pub fn base_radius(&self) -> f64 { if self.sides.last().unwrap()[0] == Side::Body { self.inner.last().unwrap()[1] } else { 0. } }
 }

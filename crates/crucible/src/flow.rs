@@ -25,6 +25,8 @@ pub trait Medium<const N: usize>: Sync {
     /// Extra terms of an axisymmetric ring, per area in the (z, r) plane: the pressure on its sides, for one.
     fn ring(&self, w: &[f64; N]) -> [f64; N];
     fn admissible(&self, w: &[f64; N]) -> bool;
+    /// How far number 3 (the internal energy) may fall before the medium's data end.
+    fn room(&self, _w: &[f64; N]) -> f64 { f64::MAX }
     /// A typical size for number `q`, for when it is zero.
     fn scale(&self, _q: usize) -> f64 { 1. }
 }
@@ -114,19 +116,24 @@ impl<'a, const N: usize, M: Medium<N>> Flow<'a, N, M> {
         let far = |k: u32, own: &[f64; N]| -> Option<[f64; N]> { match k { NONE => None, AXIS => Some(self.medium.mirror(own, [0., 1.])), k => Some(self.w[k as usize]) } };
         if self.first_order { return (*c, if f.r == NONE { *c } else { self.w[f.r as usize] }) }
         let build = |own: &[f64; N], back: Option<[f64; N]>, ahead: Option<&[f64; N]>, db: f64, da: f64, reach: f64| -> [f64; N] {
-            let mut o = *own;
+            let mut d = [0.; N];
             for q in 0..N {
-                let g = match (&back, ahead) {
+                d[q] = reach * match (&back, ahead) {
                     (Some(b), Some(a)) => limited((own[q] - b[q]) / db, (a[q] - own[q]) / da),
                     (Some(b), None) => (own[q] - b[q]) / db,
                     (None, Some(a)) => (a[q] - own[q]) / da,
                     _ => 0.,
                 };
-                o[q] += reach * g;
             }
-            // Past half or twice the cell's density, or outside the medium's range, fall back to the cell's own value.
-            if o[0] < 0.5 * own[0] || o[0] > 2. * own[0] || !self.medium.admissible(&o) { *own } else { o }
+            // Around a sharp lip the density falls many times over between cells: shorten the slope smoothly where it would
+            // reach past 40% of the cell's own value, or out of the medium's range.
+            let mut k = (0.4 * own[0] / d[0].abs().max(1e-300)).min(1.);
+            let room = self.medium.room(own);
+            if d[3] < 0. { k = k.min(-0.9 * room / d[3]) }
+            for q in 0..N { d[q] = own[q] + k * d[q] }
+            d
         };
+        if f.r == NONE && matches!(f.side, Side::Free | Side::Jet) { return (*c, *c) }
         if f.r == NONE {
             let l = build(c, far(f.ll, c), None, f.d[0], 1., f.d[1]);
             return (l, l);
@@ -214,7 +221,8 @@ impl<'a, const N: usize, M: Medium<N>> Flow<'a, N, M> {
         inv.par_iter_mut().enumerate().with_min_len(grain).for_each(|(c, inv)| {
             let w = &me.w[c];
             let (u, ring) = (me.medium.conserved(w), me.medium.ring(w));
-            let rate = 0.5 * m.of[c].iter().map(|k| me.lam[*k as usize]).sum::<f64>() / cfl;
+            // A cell still gaining or losing mass takes a shorter step: without this, what it carries per mass can run away.
+            let rate = 0.5 * m.of[c].iter().map(|k| me.lam[*k as usize]).sum::<f64>() / cfl + 2. * me.res[c][0].abs() / w[0];
             let mut d = zero;
             for q in 0..N {
                 let (o, h) = bump(w, q);
@@ -293,6 +301,8 @@ impl<'a, const N: usize, M: Medium<N>> Flow<'a, N, M> {
         }
         t
     }
+    /// Skip the first-order start next time: the field is already close.
+    pub fn keep_going(&mut self) { self.warm = true }
     /// March to rest: `watch` gives totals that must stop changing, each checked against its own size.
     pub fn settle(&mut self, tol: f64, max_steps: usize, par: bool, stop: Option<&AtomicBool>, watch: &dyn Fn(&Self) -> Vec<f64>) -> Settled {
         let mut last: Vec<f64> = vec![];
@@ -308,11 +318,16 @@ impl<'a, const N: usize, M: Medium<N>> Flow<'a, N, M> {
             if s % 10 == 0 {
                 if stop.is_some_and(|x| x.load(Relaxed)) { return Settled { steps: s, change, converged: false } }
                 let t = watch(self);
-                let mass: f64 = [Side::Inlet, Side::Exit, Side::Free].iter().map(|k| self.through(*k)[0]).sum();
+                let mass: f64 = [Side::Inlet, Side::Exit, Side::Free, Side::Jet].iter().map(|k| self.through(*k)[0]).sum();
                 let scale = self.through(Side::Inlet)[0].abs();
                 change = if last.is_empty() { f64::MAX } else { t.iter().zip(&last).map(|(a, b)| ((a - b) / a.abs().max(1e-300)).abs()).fold(0., f64::max) }.max((mass / scale).abs());
                 if std::env::var_os("CRUCIBLE_TRACE").is_some() && s % 10 == 0 { eprintln!("  {} cells, step {s}: rms {r:.1e}, change {change:.1e}, mass {:.1e}, cfl {:.0}", self.w.len(), mass / scale, ramp.min(top)) }
                 last = t;
+                if std::env::var_os("CRUCIBLE_WORST").is_some() && s % 100 == 0 {
+                    let mut v: Vec<(f64, usize)> = (0..self.w.len()).map(|c| { let g = 0.5 * self.mesh.of[c].iter().map(|k| self.lam[*k as usize]).sum::<f64>(); (self.res[c][0].abs() / (g * self.w[c][0]), c) }).collect();
+                    v.sort_by(|a, b| b.0.total_cmp(&a.0));
+                    for (r, c) in &v[..6] { eprintln!("    cell {} {} at {:.4?}: {r:.1e} {:.4?}", c / self.mesh.nj.max(1), c % self.mesh.nj.max(1), self.mesh.centers[*c], self.w[*c]) }
+                }
                 // A step too long for the limiter can circle the answer without reaching it: shorten it when progress stalls.
                 if s % 60 == 0 { if change > 0.7 * best && top > 2. { top *= 0.5 } best = best.min(change); }
                 calm = if change < tol && s > 30 { calm + 1 } else { 0 };
@@ -345,7 +360,9 @@ impl Medium<5> for HotGas<'_> {
     #[inline(always)]
     fn ring(&self, w: &W5) -> W5 { [0., 0., self.table.p_a(w[0], w[3]).0, 0., 0.] }
     #[inline(always)]
-    fn admissible(&self, w: &W5) -> bool { w[0] > 0. && w[3] >= self.table.e0 }
+    fn admissible(&self, w: &W5) -> bool { w[0] > 0. && self.table.holds(w[3]) }
+    #[inline(always)]
+    fn room(&self, w: &W5) -> f64 { (w[3] - self.table.e0).max(0.) }
     /// HLLC (Toro, Spruce and Speares 1994).
     #[inline(always)]
     fn flux(&self, l: &W5, r: &W5, n: [f64; 2]) -> W5 {
@@ -380,11 +397,47 @@ pub fn surroundings<'a>(gas: &'a HotGas<'a>, res: &'a Isentrope, outside: W5) ->
             let (rho, u, p) = arriving(gas, res, cell, f.n);
             [-rho * u, rho * u * u * f.n[0] + p * f.n[0], rho * u * u * f.n[1] + p * f.n[1], -rho * u * res.h0, 0.]
         }
-        _ => {
-            let un = w[1] * f.n[0] + w[2] * f.n[1];
-            if un >= gas.table.p_a(w[0], w[3]).1 { gas.physical(w, f.n) } else { gas.flux(w, &outside, f.n) }
-        }
+        Side::Jet => gas.physical(&released(gas, w, f.n, gas.table.p_a(outside[0], outside[3]).0), f.n),
+        _ => gas.flux(w, &outside, f.n),
     })
+}
+
+/// The state at a free edge held at pressure `p`: reached from the cell's own by a sound wave moving outward.
+pub fn released(gas: &HotGas, w: &W5, n: [f64; 2], p: f64) -> W5 {
+    let (q, a) = gas.table.p_a(w[0], w[3]);
+    // Along an isentrope d rho = dp / a^2 and d e = p d rho / rho^2, integrated with a constant exponent.
+    let g = a * a * w[0] / q;
+    let x = (p / q).clamp(0.05, 20.);
+    let rho = w[0] * x.powf(1. / g);
+    let e = w[3] + q / w[0] * (x.powf((g - 1.) / g) - 1.) / (g - 1.);
+    let du = 2. * a / (g - 1.) * (1. - x.powf((g - 1.) / (2. * g)));
+    [rho, w[1] + du * n[0], w[2] + du * n[1], e.max(gas.table.e0), w[4]]
+}
+
+/// Move the free edge of `region` (its outer rail after point `lip`) to where the gas beside it is heading. Returns the largest
+/// change of direction, in radians.
+pub fn follow_jet(f: &mut Flow<5, HotGas>, region: &mut crate::region::Region, lip: usize, p: f64, relax: f64) -> f64 {
+    let last = region.outer.len() - 1;
+    let heads: Vec<(f64, f64)> = f.mesh.faces.iter().filter(|q| q.side == Side::Jet).map(|q| {
+        let w = released(f.medium, &f.w[q.l as usize], q.n, p);
+        let i = q.l as usize / f.mesh.nj;
+        (0.5 * (f.mesh.t[i] + f.mesh.t[i + 1]) * last as f64, w[2].atan2(w[1]))
+    }).collect();
+    let mut worst = 0f64;
+    let old = region.outer.clone();
+    for k in lip..last {
+        let x = k as f64 + 0.5;
+        let j = heads.partition_point(|h| h.0 < x).clamp(1, heads.len() - 1);
+        let (a, b) = (heads[j - 1], heads[j]);
+        let want = a.1 + ((x - a.0) / (b.0 - a.0)).clamp(0., 1.) * (b.1 - a.1);
+        let d = [old[k + 1][0] - old[k][0], old[k + 1][1] - old[k][1]];
+        let (l, now) = ((d[0] * d[0] + d[1] * d[1]).sqrt(), d[1].atan2(d[0]));
+        worst = worst.max((want - now).abs());
+        let th = now + relax * (want - now);
+        region.outer[k + 1] = [region.outer[k][0] + l * th.cos(), region.outer[k][1] + l * th.sin()];
+    }
+    f.mesh = region.mesh_like(&f.mesh);
+    worst
 }
 
 /// Reservoir inflow: the state lies on the chamber isentrope and on the sound wave leaving the first cell, p_b - p = rho a (u_b - u).
