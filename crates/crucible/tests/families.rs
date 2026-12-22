@@ -98,7 +98,7 @@ fn shapes_carry_the_miss_found_in_tests() {
     assert!(miss(&a, &b, "mdot").is_none() && miss(&a, &a, "isp_vac").is_none() && miss(&a, &hot, "isp_vac").is_none());
 }
 
-/// An even cone of particles near the speed of light, against its closed form (check L6c of docs/LEDGER.md).
+/// An even cone of particles near the speed of light, against its closed form.
 #[test]
 fn a_fast_cone_has_its_closed_form() {
     let (alpha, beta, n) = (15f64.to_radians(), 0.81f64, 400);
