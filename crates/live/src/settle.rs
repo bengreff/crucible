@@ -1,5 +1,6 @@
 //! Run an engine until it has truly settled: coarse grids first, each handing its flow to the next, and no answer counts as
-//! settled unless as much gas leaves as enters.
+//! settled unless as much gas leaves as enters. The flow is looked at after fixed numbers of steps, so a busy machine takes longer but
+//! arrives at the same answer.
 use crate::{case::Setup, *};
 use crucible::spec::Spec;
 
@@ -61,7 +62,7 @@ pub fn run(build: &mut dyn FnMut(usize) -> Live, nr: usize, patience: u64, watch
         let mut seen: Vec<[f64; 4]> = vec![];
         let mut walls: Vec<Vec<(f64, f64)>> = vec![];
         loop {
-            let (_, took) = l.advance();
+            let (_, took) = l.advance_to(look);
             let part = (l.steps as f64 / (60 * nz) as f64).min(0.98);
             if !watch(((done + part * cost[k]) / total) as f32, took) { return Ok(None) }
             if l.steps < look { continue }

@@ -14,7 +14,7 @@ fn main() {
     let mut l = s.start(Gpu::open().unwrap(), c);
     l.slice = std::time::Duration::from_millis(1);
     for at in a[4].split(',').map(|v| v.parse::<f64>().unwrap()) {
-        while (l.steps as f64) < at * l.grid.nz as f64 { l.batch = l.batch.min(((at * l.grid.nz as f64) as u64 - l.steps).max(1) as u32); l.advance(); }
+        while (l.steps as f64) < at * l.grid.nz as f64 { l.advance_to((at * l.grid.nz as f64).ceil() as u64); }
         let q = l.read();
         println!("after {at} planes of steps: fed {:.2}, out {:.2}", l.fed(&q), l.sums(&q).1);
         for i in (0..q.nz).step_by((q.nz / 26).max(1)) {

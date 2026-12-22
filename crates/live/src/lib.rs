@@ -278,9 +278,12 @@ impl Live {
     }
 
     /// Send one batch of steps and wait for it; returns how many steps and how long. The batch adapts to `slice`.
-    pub fn advance(&mut self) -> (u32, Duration) {
+    pub fn advance(&mut self) -> (u32, Duration) { self.advance_to(u64::MAX) }
+    /// The same, but never past step `last`: what is read there does not depend on how fast the chip happens to be.
+    pub fn advance_to(&mut self, last: u64) -> (u32, Duration) {
         let t = Instant::now();
-        let n = self.batch;
+        let n = self.batch.min(last.saturating_sub(self.steps).min(u32::MAX as u64) as u32);
+        if n == 0 { return (0, Duration::ZERO) }
         let (nz, nr) = (self.par.nz, self.par.nr);
         let lines = (nz * nr).div_ceil(64);
         let mut enc = self.gpu.device.create_command_encoder(&Default::default());
@@ -305,7 +308,8 @@ impl Live {
         let took = t.elapsed();
         self.steps += n as u64;
         let want = n as f64 * self.slice.as_secs_f64() / took.as_secs_f64().max(1e-5);
-        self.batch = (want.min(2. * n as f64) as u32).clamp(1, 2000);
+        // A batch cut short says little about the next one unless it was already too slow.
+        if n == self.batch || want < self.batch as f64 { self.batch = (want.min(2. * n as f64) as u32).clamp(1, 2000); }
         (n, took)
     }
 
