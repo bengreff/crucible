@@ -4,6 +4,8 @@ pub mod assess;
 pub mod boundary;
 pub mod coils;
 pub mod contour;
+pub mod coolant;
+pub mod cooling;
 pub mod design;
 pub mod engine;
 pub mod equilibrium;

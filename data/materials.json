@@ -1,0 +1,755 @@
+{
+ "note": "Wall materials. Temperatures in K, conductivity in W/m/K, expansion in 1/K, strengths in MPa.",
+ "metals": [
+  {
+   "name": "ofhc_copper",
+   "source": "NASA CR-134806 (Esposito and Zabora 1975), figures read by eye",
+   "temperature": [
+    33,
+    80,
+    150,
+    255,
+    400,
+    533,
+    670,
+    811
+   ],
+   "conductivity": [
+    1150,
+    560,
+    420,
+    393,
+    380,
+    373,
+    368,
+    364
+   ],
+   "modulus_gpa": [
+    121,
+    119,
+    118,
+    116,
+    113,
+    112,
+    109,
+    106
+   ],
+   "expansion": [
+    6e-06,
+    1e-05,
+    1.4e-05,
+    1.62e-05,
+    1.72e-05,
+    1.78e-05,
+    1.84e-05,
+    1.9e-05
+   ],
+   "yield_mpa": [
+    66,
+    63,
+    60,
+    56,
+    52,
+    47,
+    40,
+    32
+   ],
+   "ultimate_mpa": [
+    430,
+    350,
+    300,
+    240,
+    185,
+    147,
+    108,
+    60
+   ],
+   "poisson": 0.33,
+   "density": 8900,
+   "melts_at": 1356,
+   "limit": 811,
+   "limit_reason": "annealed copper has lost most of its strength; the source's data end here"
+  },
+  {
+   "name": "amzirc",
+   "source": "NASA CR-134806 (Esposito and Zabora 1975), figures read by eye (half hard)",
+   "temperature": [
+    33,
+    80,
+    150,
+    255,
+    400,
+    533,
+    670,
+    811
+   ],
+   "conductivity": [
+    1150,
+    560,
+    420,
+    393,
+    380,
+    372,
+    366,
+    362
+   ],
+   "modulus_gpa": [
+    134,
+    131,
+    127,
+    121,
+    112,
+    105,
+    93,
+    81
+   ],
+   "expansion": [
+    6e-06,
+    1e-05,
+    1.4e-05,
+    1.62e-05,
+    1.72e-05,
+    1.78e-05,
+    1.84e-05,
+    1.9e-05
+   ],
+   "yield_mpa": [
+    344,
+    340,
+    332,
+    315,
+    287,
+    254,
+    218,
+    176
+   ],
+   "ultimate_mpa": [
+    465,
+    430,
+    395,
+    357,
+    305,
+    257,
+    215,
+    178
+   ],
+   "poisson": 0.33,
+   "density": 8900,
+   "melts_at": 1353,
+   "limit": 811,
+   "limit_reason": "the source's data end here"
+  },
+  {
+   "name": "narloy_z",
+   "source": "NASA CR-134806 (Esposito and Zabora 1975), figures read by eye",
+   "temperature": [
+    33,
+    80,
+    150,
+    255,
+    400,
+    533,
+    670,
+    811
+   ],
+   "conductivity": [
+    650,
+    370,
+    308,
+    300,
+    295,
+    310,
+    330,
+    340
+   ],
+   "modulus_gpa": [
+    143,
+    139,
+    135,
+    130,
+    122,
+    113,
+    102,
+    86
+   ],
+   "expansion": [
+    6e-06,
+    1e-05,
+    1.4e-05,
+    1.65e-05,
+    1.74e-05,
+    1.8e-05,
+    1.87e-05,
+    1.94e-05
+   ],
+   "yield_mpa": [
+    224,
+    217,
+    208,
+    197,
+    182,
+    167,
+    150,
+    121
+   ],
+   "ultimate_mpa": [
+    435,
+    402,
+    370,
+    333,
+    288,
+    262,
+    218,
+    152
+   ],
+   "poisson": 0.33,
+   "density": 9130,
+   "melts_at": 1300,
+   "limit": 811,
+   "limit_reason": "the source's data end here"
+  },
+  {
+   "name": "grcop_84",
+   "source": "NASA/TM-2005-213566 (Ellis 2005), figures 9, 10 and 12 read by eye (as-HIPed); modulus from memory",
+   "temperature": [
+    80,
+    190,
+    300,
+    500,
+    700,
+    900,
+    1080
+   ],
+   "conductivity": [
+    340,
+    290,
+    305,
+    318,
+    312,
+    303,
+    297
+   ],
+   "modulus_gpa": [
+    135,
+    130,
+    125,
+    113,
+    100,
+    86,
+    70
+   ],
+   "expansion": [
+    8e-06,
+    1.4e-05,
+    1.56e-05,
+    1.66e-05,
+    1.74e-05,
+    1.82e-05,
+    1.9e-05
+   ],
+   "yield_mpa": [
+    185,
+    172,
+    162,
+    148,
+    120,
+    75,
+    30
+   ],
+   "ultimate_mpa": [
+    480,
+    430,
+    390,
+    300,
+    205,
+    120,
+    50
+   ],
+   "poisson": 0.33,
+   "density": 8760,
+   "melts_at": 1350,
+   "limit": 973,
+   "limit_reason": "typical use limit in the source's hot-wall range"
+  },
+  {
+   "name": "cucrzr",
+   "source": "memory: typical datasheet values, not checked",
+   "temperature": [
+    80,
+    300,
+    473,
+    573,
+    673,
+    773
+   ],
+   "conductivity": [
+    300,
+    320,
+    335,
+    335,
+    332,
+    328
+   ],
+   "modulus_gpa": [
+    138,
+    128,
+    120,
+    114,
+    108,
+    100
+   ],
+   "expansion": [
+    1.4e-05,
+    1.66e-05,
+    1.72e-05,
+    1.76e-05,
+    1.8e-05,
+    1.84e-05
+   ],
+   "yield_mpa": [
+    420,
+    370,
+    330,
+    300,
+    250,
+    170
+   ],
+   "ultimate_mpa": [
+    520,
+    440,
+    380,
+    335,
+    275,
+    190
+   ],
+   "poisson": 0.33,
+   "density": 8900,
+   "melts_at": 1343,
+   "limit": 773,
+   "limit_reason": "over-ages above this"
+  },
+  {
+   "name": "nickel_200",
+   "source": "memory: typical datasheet values, not checked",
+   "temperature": [
+    80,
+    300,
+    500,
+    700,
+    900,
+    1100
+   ],
+   "conductivity": [
+    150,
+    71,
+    62,
+    58,
+    65,
+    71
+   ],
+   "modulus_gpa": [
+    220,
+    205,
+    195,
+    180,
+    165,
+    150
+   ],
+   "expansion": [
+    8e-06,
+    1.33e-05,
+    1.43e-05,
+    1.53e-05,
+    1.6e-05,
+    1.67e-05
+   ],
+   "yield_mpa": [
+    190,
+    148,
+    140,
+    110,
+    60,
+    35
+   ],
+   "ultimate_mpa": [
+    600,
+    460,
+    440,
+    310,
+    170,
+    90
+   ],
+   "poisson": 0.31,
+   "density": 8900,
+   "melts_at": 1710,
+   "limit": 1030,
+   "limit_reason": "soft above this"
+  },
+  {
+   "name": "inconel_718",
+   "source": "memory: typical datasheet values, not checked",
+   "temperature": [
+    80,
+    300,
+    473,
+    673,
+    811,
+    922,
+    1023
+   ],
+   "conductivity": [
+    7,
+    11.4,
+    14,
+    17.5,
+    20,
+    22,
+    24
+   ],
+   "modulus_gpa": [
+    212,
+    200,
+    191,
+    179,
+    171,
+    163,
+    150
+   ],
+   "expansion": [
+    9e-06,
+    1.3e-05,
+    1.36e-05,
+    1.42e-05,
+    1.46e-05,
+    1.51e-05,
+    1.6e-05
+   ],
+   "yield_mpa": [
+    1250,
+    1030,
+    980,
+    930,
+    890,
+    800,
+    600
+   ],
+   "ultimate_mpa": [
+    1600,
+    1280,
+    1200,
+    1130,
+    1080,
+    950,
+    700
+   ],
+   "poisson": 0.29,
+   "density": 8190,
+   "melts_at": 1533,
+   "limit": 980,
+   "limit_reason": "over-ages above this"
+  },
+  {
+   "name": "inconel_625",
+   "source": "memory: typical datasheet values, not checked",
+   "temperature": [
+    80,
+    300,
+    500,
+    700,
+    900,
+    1100,
+    1250
+   ],
+   "conductivity": [
+    7,
+    9.9,
+    12.9,
+    16,
+    19,
+    22,
+    25
+   ],
+   "modulus_gpa": [
+    215,
+    207,
+    197,
+    185,
+    172,
+    156,
+    140
+   ],
+   "expansion": [
+    9e-06,
+    1.28e-05,
+    1.31e-05,
+    1.37e-05,
+    1.48e-05,
+    1.58e-05,
+    1.64e-05
+   ],
+   "yield_mpa": [
+    720,
+    490,
+    440,
+    415,
+    405,
+    280,
+    110
+   ],
+   "ultimate_mpa": [
+    1190,
+    940,
+    890,
+    860,
+    800,
+    470,
+    190
+   ],
+   "poisson": 0.3,
+   "density": 8440,
+   "melts_at": 1563,
+   "limit": 1250,
+   "limit_reason": "soft above this"
+  },
+  {
+   "name": "stainless_347",
+   "source": "memory: typical datasheet values, not checked",
+   "temperature": [
+    80,
+    300,
+    500,
+    700,
+    900,
+    1100
+   ],
+   "conductivity": [
+    8,
+    15.5,
+    18.5,
+    21,
+    23.5,
+    26
+   ],
+   "modulus_gpa": [
+    210,
+    195,
+    180,
+    165,
+    148,
+    130
+   ],
+   "expansion": [
+    1e-05,
+    1.62e-05,
+    1.73e-05,
+    1.81e-05,
+    1.87e-05,
+    1.92e-05
+   ],
+   "yield_mpa": [
+    420,
+    240,
+    180,
+    160,
+    145,
+    110
+   ],
+   "ultimate_mpa": [
+    1300,
+    600,
+    480,
+    450,
+    380,
+    190
+   ],
+   "poisson": 0.29,
+   "density": 7960,
+   "melts_at": 1670,
+   "limit": 1150,
+   "limit_reason": "soft and oxidizing above this"
+  },
+  {
+   "name": "aluminum_6061",
+   "source": "memory: typical datasheet values, not checked",
+   "temperature": [
+    80,
+    300,
+    400,
+    450,
+    500,
+    600
+   ],
+   "conductivity": [
+    100,
+    167,
+    175,
+    178,
+    180,
+    182
+   ],
+   "modulus_gpa": [
+    77,
+    69,
+    65,
+    62,
+    58,
+    50
+   ],
+   "expansion": [
+    1.4e-05,
+    2.3e-05,
+    2.43e-05,
+    2.48e-05,
+    2.52e-05,
+    2.6e-05
+   ],
+   "yield_mpa": [
+    320,
+    276,
+    240,
+    170,
+    80,
+    25
+   ],
+   "ultimate_mpa": [
+    410,
+    310,
+    260,
+    190,
+    100,
+    35
+   ],
+   "poisson": 0.33,
+   "density": 2700,
+   "melts_at": 855,
+   "limit": 450,
+   "limit_reason": "loses its temper above this"
+  },
+  {
+   "name": "niobium_c103",
+   "source": "memory: typical datasheet values, not checked",
+   "temperature": [
+    300,
+    700,
+    1100,
+    1370,
+    1640,
+    1800
+   ],
+   "conductivity": [
+    35,
+    37,
+    40,
+    42,
+    44,
+    45
+   ],
+   "modulus_gpa": [
+    90,
+    84,
+    75,
+    68,
+    60,
+    52
+   ],
+   "expansion": [
+    7e-06,
+    7.4e-06,
+    7.8e-06,
+    8.1e-06,
+    8.4e-06,
+    8.6e-06
+   ],
+   "yield_mpa": [
+    296,
+    190,
+    160,
+    138,
+    72,
+    35
+   ],
+   "ultimate_mpa": [
+    420,
+    330,
+    230,
+    186,
+    90,
+    45
+   ],
+   "poisson": 0.38,
+   "density": 8850,
+   "melts_at": 2623,
+   "limit": 1640,
+   "limit_reason": "the usual silicide coating's long-life limit"
+  },
+  {
+   "name": "l605",
+   "source": "memory: typical datasheet values, not checked",
+   "temperature": [
+    300,
+    700,
+    900,
+    1100,
+    1250
+   ],
+   "conductivity": [
+    9.5,
+    16,
+    19.5,
+    23,
+    26
+   ],
+   "modulus_gpa": [
+    225,
+    200,
+    185,
+    165,
+    150
+   ],
+   "expansion": [
+    1.23e-05,
+    1.4e-05,
+    1.48e-05,
+    1.56e-05,
+    1.62e-05
+   ],
+   "yield_mpa": [
+    460,
+    270,
+    260,
+    240,
+    140
+   ],
+   "ultimate_mpa": [
+    1000,
+    750,
+    600,
+    390,
+    230
+   ],
+   "poisson": 0.29,
+   "density": 9130,
+   "melts_at": 1600,
+   "limit": 1250,
+   "limit_reason": "oxidizes and creeps above this"
+  }
+ ],
+ "ablatives": [
+  {
+   "name": "silica_phenolic",
+   "source": "NASA SP-125, 2nd edition (Huzel and Huang 1971), equation 4-36 and its worked example (Refrasil phenolic)",
+   "correction": 1.05,
+   "resin_fraction": 0.3,
+   "pyrolyzed_fraction": 0.41,
+   "gas_heat_capacity": 1590.9840000000002,
+   "density": 1688.4739,
+   "char_conductivity": 0.7327233445299857,
+   "pyrolysis_heat": 1595636.0,
+   "decomposes_at": 811.1111111111111,
+   "nozzle_b_m": 0.0008509,
+   "nozzle_decay": 0.0247,
+   "surface_temperature": 1950.0,
+   "surface_source": "memory: molten silica surface, 1,750 to 2,150 K"
+  }
+ ]
+}
