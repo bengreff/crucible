@@ -1,6 +1,6 @@
 //! The engine as a document: opening, saving, undoing, the files used last, and what the window remembers from one day to the next.
 use crate::{case::{self, Opened}, export::Paper, lab::*, runs};
-use crucible::case::{Assumptions, Case};
+use crucible::{assess::Assessment, case::{Assumptions, Case}};
 use serde::{Deserialize, Serialize};
 use std::{path::{Path, PathBuf}, sync::{mpsc, Mutex}, time::Instant};
 
@@ -32,7 +32,7 @@ impl Doc {
 /// What is kept between one start and the next.
 #[derive(Serialize, Deserialize, Default)]
 #[serde(default)]
-struct Session { engine: Option<Case>, assume: Assumptions, file: Option<PathBuf>, saved: Option<Case>, recent: Vec<PathBuf>, km: f64, vacuum: bool, compute: Option<Compute>, paper: Paper, shown: Option<String>, tracers: bool }
+struct Session { engine: Option<Case>, assume: Assumptions, file: Option<PathBuf>, saved: Option<Case>, recent: Vec<PathBuf>, km: f64, vacuum: bool, compute: Option<Compute>, paper: Paper, shown: Option<String>, tracers: bool, /** The last finished answer and the version that worked it out. */ done: Option<Box<Assessment>>, by: String, welcome: bool }
 pub fn session_file() -> Option<PathBuf> {
     let home = PathBuf::from(std::env::var_os("HOME")?);
     Some(if cfg!(target_os = "macos") { home.join("Library/Application Support/CRUCIBLE/session.json") } else { home.join(".config/crucible/session.json") })
@@ -56,13 +56,19 @@ impl Lab {
             (self.assume, self.doc.file, self.doc.saved, self.doc.recent, self.km, self.vacuum, self.paper, self.tracers) = (s.assume, s.file, s.saved, s.recent, s.km, s.vacuum, s.paper, s.tracers);
             if let Some(c) = s.compute { self.compute = c; }
             if let Some(k) = s.shown { self.shown = k; }
+            self.welcome = s.welcome;
+            self.kept = s.done.map(|a| (*a, s.by == crate::export::version()));
+        } else {
+            let a = crate::guide::first();
+            (self.now, self.assume, self.welcome, self.vacuum) = (a.engine.clone(), a.assume.clone(), true, true);
+            self.kept = Some((a, false));
         }
         self.session = Some(file);
     }
     /// Write down where the window stands, if anything has changed.
     pub fn remember(&mut self) {
         let Some(f) = &self.session else { return };
-        let s = Session { engine: Some(self.now.clone()), assume: self.assume.clone(), file: self.doc.file.clone(), saved: self.doc.saved.clone(), recent: self.doc.recent.clone(), km: self.km, vacuum: self.vacuum, compute: Some(self.compute), paper: self.paper, shown: Some(self.shown.clone()), tracers: self.tracers };
+        let s = Session { engine: Some(self.now.clone()), assume: self.assume.clone(), file: self.doc.file.clone(), saved: self.doc.saved.clone(), recent: self.doc.recent.clone(), km: self.km, vacuum: self.vacuum, compute: Some(self.compute), paper: self.paper, shown: Some(self.shown.clone()), tracers: self.tracers, done: self.got.as_ref().filter(|g| self.current(g) && !g.old).and_then(|g| g.full.clone()).map(Box::new), by: crate::export::version(), welcome: self.welcome };
         let t = serde_json::to_string_pretty(&s).unwrap_or_default();
         if t != self.remembered { let _ = put(f, &t); self.remembered = t; }
     }
@@ -87,6 +93,7 @@ impl Lab {
                 self.doc.lately(f);
                 self.say(format!("Opened {what}"));
             }
+            Ok(Opened::Result(a)) => { self.put_on(a.engine.clone(), a.assume.clone()); self.kept = Some((*a, false)); self.doc.lately(f); self.say(format!("Opened {what}")); }
             Ok(Opened::Runs(v)) => { let id = v[0].id.clone(); for r in v { self.desk.shelf.add(r); } self.desk.on = true; self.desk.choose(&id); self.doc.lately(f); self.say(format!("{what} is now on the list of runs")); }
             Err(e) => { self.doc.recent.retain(|r| r != f || f.exists()); self.complain(format!("{what} was not opened: {e}.")); }
         }

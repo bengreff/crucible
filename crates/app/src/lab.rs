@@ -29,7 +29,10 @@ pub fn air(km: f64) -> f64 {
     p
 }
 
-pub struct Solved { pub case: Case, pub assume: Assumptions, pub out: Answer, pub frame: Frame, pub found: Vec<Found>, pub full: Option<Assessment>, pub burn: Option<Burning>, /** Outside pressure the picture is for: 0 unless the inside feels it. */ pub felt: f64 }
+/// Cells across for the quick look, and for the rougher one of engines that take long.
+const LOOK: usize = 12;
+const ROUGH: usize = 8;
+pub struct Solved { /** Whether a better quick look is still to come. */ pub rough: bool, pub case: Case, pub assume: Assumptions, pub out: Answer, pub frame: Frame, pub found: Vec<Found>, pub full: Option<Assessment>, /** Whether that came from a file or another version of the program. */ pub old: bool, pub burn: Option<Burning>, /** Outside pressure the picture is for: 0 unless the inside feels it. */ pub felt: f64 }
 /// An engine set aside to compare with.
 #[derive(Clone)]
 pub struct Pinned { pub case: Case, pub assume: Assumptions, pub found: Vec<Found>, pub full: Option<Assessment> }
@@ -55,7 +58,7 @@ pub struct Compute {
 pub struct Lab {
     pub now: Case, pub assume: Assumptions, pub compute: Compute, pub flat: bool, /** What the picture shows, by its key. */ pub shown: String, pub tracers: bool, pub km: f64, pub vacuum: bool,
     pub doc: Doc, pub session: Option<PathBuf>, pub remembered: String, pub asked: Option<Asked>, /** Files to answer dialogs with, last first: for tests. */ pub answers: Vec<PathBuf>, pub said: Option<Said>, pub shown_file: Option<PathBuf>, pub paper: Paper,
-    sent: Option<(Case, Assumptions, f64)>, pub job: Wait<Result<Solved, String>>, pub band: Wait<(Case, Assumptions, Result<(Assessment, Option<Answer>), String>)>, stop: &'static AtomicBool, pub band_error: Option<String>, band_for: Option<(Case, Assumptions, Compute)>, moved: Instant, pub plan: Option<Plan>, pilot: Option<f64>,
+    sent: Option<(Case, Assumptions, f64)>, /** Cells across of the quick look under way, how long the last one took, and the way to call it off. */ looking: usize, slow: f64, halt: &'static AtomicBool, pub job: Wait<Result<Solved, String>>, pub band: Wait<(Case, Assumptions, Result<(Assessment, Option<Answer>), String>)>, stop: &'static AtomicBool, pub band_error: Option<String>, band_for: Option<(Case, Assumptions, Compute)>, moved: Instant, pub plan: Option<Plan>, pilot: Option<f64>,
     pub got: Option<Solved>, pub pinned: Option<Pinned>, pub versus: Option<Comparison>, pub error: Option<String>,
     /// The resolved flow: the chip's worker, what it was asked for, and its newest answer for the engine on show.
     chip: Mutex<Chip>, asked_chip: Vec<Task>, pub fine: Option<Resolved>, fine_for: Option<Case>, pub progress: Option<f32>, pub trouble: Option<String>, pub chip_name: String, next_id: u64, pace: f64,
@@ -70,7 +73,9 @@ pub struct Lab {
     pub seen: Option<[f64; 4]>, pub refit: bool, /** The mouse is busy with the interface, not the picture. */ pub taken: bool,
     /// A picture of the cut-open engine wanted for a figure.
     pub snap: Option<Paper>,
-    pub memory: crate::shape::Memory, families: Vec<(Case, Assumptions)>, pub help: bool,
+    pub memory: crate::shape::Memory, families: Vec<(Case, Assumptions)>, pub help: bool, pub guide: bool, /** Whether to greet someone new. */ pub welcome: bool,
+    /// A finished answer from a file or the last window, and whether this very version worked it out.
+    pub kept: Option<(Assessment, bool)>,
     /// The list of runs, and what of it is on show.
     pub desk: Desk,
 }
@@ -83,13 +88,13 @@ impl Lab {
             now: start(), assume: Assumptions::default(), compute: Compute { auto: true, budget: Budget { seconds: 20., cores }, manual: Plan { nr: 24, band_nr: 12, cores, seconds: 0. }, fine_nr: 64, gpu_share: 0.7, away: false },
             flat: true, shown: "temperature".into(), tracers: true, km: 0., vacuum: false,
             doc: Doc::default(), session: None, remembered: String::new(), asked: None, answers: vec![], said: None, shown_file: None, paper: Paper::default(),
-            sent: None, job: None, band: None, stop: Box::leak(Box::new(AtomicBool::new(false))), band_error: None, band_for: None, moved: Instant::now(), plan: None, pilot: None, got: None, pinned: None, versus: None, error: None,
+            sent: None, looking: LOOK, slow: 0., halt: Box::leak(Box::new(AtomicBool::new(false))), job: None, band: None, stop: Box::leak(Box::new(AtomicBool::new(false))), band_error: None, band_for: None, moved: Instant::now(), plan: None, pilot: None, got: None, pinned: None, versus: None, error: None,
             chip: Mutex::new(Chip::start()), asked_chip: vec![], fine: None, fine_for: None, progress: None, trouble: None, chip_name: String::new(), next_id: 1, pace: 5e7,
-            dock: Dock::Shape, curve: None, vary: None, vary_band: false, varied: None, probe: None, dirty: false, panels: [0.; 4], range: (0., 1.), seen: None, refit: false, taken: false, snap: None, memory: Default::default(), families: vec![], help: false, desk,
+            dock: Dock::Shape, curve: None, vary: None, vary_band: false, varied: None, probe: None, dirty: false, panels: [0.; 4], range: (0., 1.), seen: None, refit: false, taken: false, snap: None, memory: Default::default(), families: vec![], guide: false, welcome: false, kept: None, help: false, desk,
         }
     }
     pub fn p_air(&self) -> f64 { if self.vacuum { 0. } else { air(self.km) } }
-    fn current(&self, s: &Solved) -> bool { s.case == self.now && s.assume == self.assume }
+    pub fn current(&self, s: &Solved) -> bool { s.case == self.now && s.assume == self.assume }
     /// The picture on show: the resolved flow once it is there, the quick one until then.
     pub fn frame(&self) -> Option<&Frame> {
         if let (true, Some(o)) = (self.desk.on, &self.desk.opened) { return Some(&o.frame) }
@@ -175,22 +180,39 @@ impl Lab {
             self.job = None;
             match r {
                 Ok(mut s) => {
-                    self.pilot = Some(s.out.seconds / work(12));
+                    self.pilot = Some(s.out.seconds / work(self.looking));
+                    self.slow = s.out.seconds * work(LOOK) / work(self.looking);
+                    s.rough = self.looking < LOOK;
                     // Only the altitude changed: the numbers in vacuum and at sea level, and their bands, still stand.
-                    if let Some(old) = self.got.take().filter(|o| o.case == s.case && o.assume == s.assume && o.full.is_some()) { (s.found, s.full) = (old.found, old.full); }
+                    if let Some(old) = self.got.take().filter(|o| o.case == s.case && o.assume == s.assume && o.full.is_some()) { (s.found, s.full, s.old) = (old.found, old.full, old.old); }
+                    // A finished answer from before stands until there is a new one, or for good if this version worked it out.
+                    if let Some((a, same)) = self.kept.take_if(|k| k.0.engine == s.case && k.0.assume == s.assume) {
+                        s.found = case::found(&s.out, Some(&a));
+                        (s.full, s.old) = (Some(a), !same);
+                        if same { self.band_for = Some((s.case.clone(), s.assume.clone(), self.compute)); }
+                    }
                     (self.got, self.error, self.dirty) = (Some(s), None, true);
                     self.weigh();
                 }
+                Err(e) if e == "stopped" => {}
                 Err(e) => self.error = Some(e),
             }
         }
         let felt = self.felt();
-        if self.job.is_none() && !self.sent.as_ref().is_some_and(|s| s.0 == self.now && s.1 == self.assume && s.2 == felt) {
+        let asked = self.sent.as_ref().is_some_and(|s| s.0 == self.now && s.1 == self.assume && s.2 == felt);
+        // An engine that takes long gets a rougher look while it is being changed, and the usual one as soon as it is left alone. That one
+        // is called off when the changes go on, since there is an answer already.
+        let again = asked && self.got.as_ref().is_some_and(|g| g.rough && self.current(g));
+        if self.job.is_some() && !asked && self.looking == LOOK && self.got.as_ref().is_some_and(|g| g.rough) { self.halt.store(true, Ordering::Relaxed); }
+        if self.job.is_none() && (!asked || again) {
+            self.looking = if self.slow > 0.7 && !again { ROUGH } else { LOOK };
+            self.halt = Box::leak(Box::new(AtomicBool::new(false)));
+            let (nr, halt) = (self.looking, self.halt);
             let (tx, rx) = mpsc::channel();
             let (c, assume) = (self.now.clone(), self.assume.clone());
             self.sent = Some((c.clone(), assume.clone(), felt));
             std::thread::spawn(move || {
-                let _ = tx.send(case::quick(&c, &assume, air_for(felt)).map(|o| Solved { found: case::found(&o, None), frame: Frame::of(&o, felt), out: o, full: None, burn: c.gas().and_then(|s| s.burn()), felt, case: c, assume }));
+                let _ = tx.send(case::quick(&c, &assume, air_for(felt), nr, Some(halt)).map(|o| Solved { rough: false, found: case::found(&o, None), frame: Frame::of(&o, felt), out: o, full: None, old: false, burn: c.gas().and_then(|s| s.burn()), felt, case: c, assume }));
             });
             (self.job, self.moved) = (Some(Mutex::new(rx)), Instant::now());
         }
@@ -203,7 +225,7 @@ impl Lab {
                     // A plug nozzle's picture stays the quick one unless this run knows the altitude on show.
                     if let Some(o) = o.filter(|o| o.gas().is_none_or(|o| !o.feels_air() || o.outside.iter().any(|q| (q.0 - s.felt).abs() < 1.))) { (s.frame, s.out) = (Frame::of(&o, s.felt), o); }
                     s.found = case::found(&s.out, Some(&a));
-                    (s.full, self.band_error, self.dirty) = (Some(a), None, true);
+                    (s.full, s.old, self.band_error, self.dirty) = (Some(a), false, None, true);
                     self.weigh();
                 }
                 (_, Err(e)) if i == self.now && e != "stopped" => self.band_error = Some(e),
@@ -241,6 +263,8 @@ impl Lab {
     /// The outside pressure the engine's inside feels: a plug nozzle's jet is shaped by it, a full bell's is not.
     pub fn felt(&self) -> f64 { if self.now.gas().is_some_and(|s| matches!(s.shape.nozzle, NozzleSpec::Spike { .. })) { self.p_air() } else { 0. } }
     pub fn touch(&mut self) { self.moved = Instant::now(); }
+    /// Whether nothing is being refined any more.
+    pub fn quiet(&self) -> bool { self.job.is_none() && self.band.is_none() && self.band_for.is_some() }
     /// Whether every answer for the engine on the controls is in.
     pub fn done(&self) -> bool { self.got.as_ref().is_some_and(|s| s.full.is_some() && self.current(s)) && (self.fine_now().is_some() || !self.resolves()) }
     /// Whether at least the quick answer is for the engine on the controls.

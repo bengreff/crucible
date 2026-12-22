@@ -291,8 +291,21 @@ fn every_propellant_works() {
         if let Feed::Burned { mixture_ratio, .. } = &mut s.feed { *mixture_ratio = r; }
         crate::controls::follow_fuel(&mut s);
         let t = Instant::now();
-        match case::quick(&Case::Gas(s.clone()), &Default::default(), [101_325., 0., 0., 0.]) { Ok(o) => println!("{:60} ratio {r:6.2}  Isp {:6.1} s  chamber {:5.0} K  cooled {}  {:.1} s", feed::title(&s), o.get("isp_vac"), o.get("chamber_k"), s.wall.cooling.is_some(), t.elapsed().as_secs_f64()), Err(e) => { println!("{:60} ratio {r:6.2}  {e}", feed::title(&s)); bad.push(feed::title(&s)); } }
+        match case::quick(&Case::Gas(s.clone()), &Default::default(), [101_325., 0., 0., 0.], 12, None) { Ok(o) => println!("{:60} ratio {r:6.2}  Isp {:6.1} s  chamber {:5.0} K  cooled {}  {:.1} s", feed::title(&s), o.get("isp_vac"), o.get("chamber_k"), s.wall.cooling.is_some(), t.elapsed().as_secs_f64()), Err(e) => { println!("{:60} ratio {r:6.2}  {e}", feed::title(&s)); bad.push(feed::title(&s)); } }
     }
     println!("{} of {} give no answer: {bad:?}", bad.len(), all.len());
     assert!(bad.is_empty());
+}
+
+/// How long the quick look takes, by family, grid and use of the cores: the best of three. Run it alone: cargo test ... quick_looks -- --ignored --nocapture
+#[test]
+#[ignore]
+fn quick_looks() {
+    for (name, text) in crate::guide::EXAMPLES {
+        let c = Case::read(text).unwrap();
+        for (nr, parallel) in [(12, false), (12, true), (8, false), (8, true)] {
+            let took = (0..3).map(|_| { let t = Instant::now(); let o = crucible::assess::solve(&c, &Default::default(), &crucible::case::Solve { nr, parallel, ..Default::default() }).unwrap(); (t.elapsed().as_secs_f64(), o) }).min_by(|a, b| a.0.total_cmp(&b.0)).unwrap();
+            println!("{name:34} {nr:2} cells {} {:6.0} ms, Isp {:.2} s, {} steps", if parallel { "all cores" } else { "one core " }, 1e3 * took.0, took.1.numbers["isp_vac"], took.1.steps);
+        }
+    }
 }

@@ -1,6 +1,7 @@
 //! Between the core's `Case` and what a person reads: files, units, slider ends, and an engine in one line. Nothing here solves anything.
 pub use crucible::case::*;
 use crate::figure::{Bar, Hue};
+use std::sync::atomic::{AtomicBool, Ordering};
 use crucible::{assess::Assessment, ledger::{Ledger, Stage}, runs::Record, spec::*};
 
 /// Thousands apart.
@@ -68,23 +69,23 @@ pub fn span(i: &Input, c: &Case) -> (f64, f64, bool) {
 }
 
 /// What a file dropped on the window or opened holds.
-pub enum Opened { Engine(Box<Case>, Assumptions), Runs(Vec<Record>) }
+pub enum Opened { Engine(Box<Case>, Assumptions), Result(Box<Assessment>), Runs(Vec<Record>) }
 pub fn read(bytes: &[u8]) -> Result<Opened, String> {
     // A figure this window made carries its engine.
     let text = crate::export::engine_in(bytes).unwrap_or_else(|| String::from_utf8_lossy(bytes).into_owned());
     let v: serde_json::Value = serde_json::from_str(&text).map_err(|e| if text.trim_start().starts_with(['{', '[']) { format!("it is not written correctly: {e}") } else { "it holds no engine; engine files, saved runs and figures made here do".into() })?;
     let has = |k: &str| v.get(k).is_some();
     if has("run") && has("id") { return serde_json::from_str::<Record>(&text).map(|r| Opened::Runs(vec![r])).map_err(|e| format!("it is not a run this version can read: {e}")) }
-    if has("moves") || has("bands") { let a: Assessment = serde_json::from_str(&text).map_err(|e| format!("it is not a result this version can read: {e}"))?; return Ok(Opened::Engine(Box::new(a.engine), a.assume)) }
+    if has("moves") || has("bands") { return serde_json::from_str(&text).map(|a| Opened::Result(Box::new(a))).map_err(|e| format!("it is not a result this version can read: {e}")) }
     if v.is_array() { return Err("it is a list of runs for the command line (crucible queue)".into()) }
     Case::read(&text).map(|s| Opened::Engine(Box::new(s), Assumptions::default())).map_err(|e| format!("it is not an engine: {e}"))
 }
 pub fn write(c: &Case) -> String { serde_json::to_string_pretty(c).unwrap_or_default() + "\n" }
 
-/// The quick steady answer.
-pub fn quick(c: &Case, a: &Assumptions, outside: [f64; 4]) -> Result<Answer, String> {
+/// The quick steady answer, on `nr` cells across.
+pub fn quick(c: &Case, a: &Assumptions, outside: [f64; 4], nr: usize, stop: Option<&'static AtomicBool>) -> Result<Answer, String> {
     c.check()?;
-    match crucible::assess::solve(c, a, &Solve { nr: 12, outside, ..Default::default() }) { Ok(o) if o.converged => Ok(o), Ok(_) => Err("the flow did not settle for this shape".into()), Err(e) => Err(e) }
+    match crucible::assess::solve(c, a, &Solve { nr, outside, stop, ..Default::default() }) { Ok(o) if o.converged => Ok(o), _ if stop.is_some_and(|s| s.load(Ordering::Relaxed)) => Err("stopped".into()), Ok(_) => Err("the flow did not settle for this shape".into()), Err(e) => Err(e) }
 }
 /// An engine in one line.
 pub fn line(c: &Case) -> String {

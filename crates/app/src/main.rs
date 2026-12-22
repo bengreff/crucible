@@ -12,6 +12,7 @@ mod doc;
 mod export;
 mod feed;
 mod figure;
+mod guide;
 mod lab;
 mod panels;
 mod remote;
@@ -25,7 +26,7 @@ mod view;
 use bevy::{camera::{visibility::RenderLayers, CameraOutputMode, ImageRenderTarget, RenderTarget, ScalingMode, Viewport}, input::{mouse::{AccumulatedMouseMotion, AccumulatedMouseScroll, MouseButtonInput}, ButtonState}, prelude::*, render::{render_resource::{BlendState, TextureFormat}, view::screenshot::{save_to_disk, Screenshot, ScreenshotCaptured}}, window::{PrimaryWindow, WindowEvent}, winit::WinitSettings};
 use bevy_egui::{EguiGlobalSettings, EguiPlugin, EguiPrimaryContextPass, PrimaryEguiContext};
 use lab::Lab;
-use std::{sync::Arc, time::Duration};
+use std::{sync::Arc, time::{Duration, Instant}};
 use view::{FlowMaterial, Look, Net, Tracers, SHOCKS};
 
 #[derive(Resource)]
@@ -44,6 +45,7 @@ struct Orbit { yaw: f32, pitch: f32, far: f32, pan: Vec2, zoom: f32 }
 struct Drawn { net: Option<Arc<Net>>, flat: bool, shown: Option<String>, image: Handle<Image>, material: Handle<FlowMaterial>, pub range: (f32, f32), gain: f32 }
 
 fn main() {
+    let start = Instant::now();
     let args: Vec<String> = std::env::args().collect();
     let after = |f: &str| args.iter().position(|a| a == f).and_then(|i| args.get(i + 1)).cloned();
     let has = |f: &str| args.iter().any(|a| a == f);
@@ -73,6 +75,8 @@ fn main() {
         if let Some(k) = after("--point") { let r = lab.desk.picked().unwrap(); let k = r.run.steps()[k.parse::<usize>().unwrap()].key.clone(); lab.desk.point = Some(k.clone()); if has("--flow") { lab.desk.look_inside(&r, &k); } }
         if has("--go") { lab.desk.shelf.held.store(false, std::sync::atomic::Ordering::Relaxed); }
     }
+    // As on the first start of all.
+    if has("--first") { let a = guide::first(); (lab.now, lab.assume, lab.welcome, lab.vacuum, lab.kept) = (a.engine.clone(), a.assume.clone(), true, true, Some((a, false))); }
     if has("--slice") { lab.flat = false; }
     if has("--still") { lab.tracers = false; }
     let mut app = App::new();
@@ -87,7 +91,8 @@ fn main() {
         .add_systems(Startup, setup)
         .add_systems(Last, (breathe, leave).chain())
         .add_systems(PreUpdate, dropped)
-        .add_systems(Update, (mouse, |mut l: ResMut<Lab>| l.tick(), draw, orbit, tracers, snap, title, shoot).chain())
+        .insert_resource(Watch { on: has("--time"), start, from: start, band: false, took: vec![], key: String::new() })
+        .add_systems(Update, (timing.before(shoot), mouse, |mut l: ResMut<Lab>| l.tick(), draw, orbit, tracers, snap, title, shoot).chain())
         .add_systems(EguiPrimaryContextPass, panels::panels);
     if path.is_none() {
         // Out of sight, the window only looks in twice a second.
@@ -262,7 +267,35 @@ fn mouse(mut shot: ResMut<Shot>, lab: Res<Lab>, window: Single<Entity, With<Prim
     if k == 75 { shape("after"); shot.drag = None; }
     if k == 60 { all.write(press(ButtonState::Released)); }
 }
-fn shoot(mut shot: ResMut<Shot>, mut lab: ResMut<Lab>, time: Res<Time>, mut commands: Commands) {
+/// `--time`: how long after the start the window is there, the first answer and its band are in, and how long a changed input takes to give
+/// its new number. Off screen, with `--shot`, which waits for it.
+#[derive(Resource)]
+struct Watch { on: bool, start: Instant, from: Instant, band: bool, took: Vec<f64>, key: String }
+fn timing(mut w: ResMut<Watch>, mut lab: ResMut<Lab>, mut frames: Local<u32>) {
+    if !w.on { return }
+    *frames += 1;
+    let since = w.start.elapsed().as_secs_f64();
+    if *frames == 2 { println!("window after {since:.2} s"); }
+    if !lab.fresh_answer() || *frames < 2 { return }
+    if w.key.is_empty() { println!("first number after {since:.2} s{}", if lab.got.as_ref().unwrap().full.is_some() { ", with a band" } else { "" }); w.key = lab.vary_now().input; }
+    // The band and the finer picture come once the engine is left alone.
+    if !w.band { if lab.done() && lab.quiet() { println!("band after {since:.2} s"); w.band = true; w.took = vec![f64::NAN]; } else { return } } else { let t = w.from.elapsed().as_secs_f64(); w.took.push(t); }
+    if w.took.len() > 12 {
+        let mut t: Vec<f64> = w.took.iter().copied().filter(|t| t.is_finite()).collect();
+        t.sort_by(f64::total_cmp);
+        println!("a new number {:.0} ms after {} changes (median of {}; slowest {:.0} ms)", 1e3 * t[t.len() / 2], w.key, t.len(), 1e3 * t[t.len() - 1]);
+        w.on = false;
+        return
+    }
+    let up = if w.took.len() % 2 == 0 { 1.013 } else { 0.99 };
+    let mut c = lab.now.clone();
+    if let Some((i, v)) = c.input(&w.key).and_then(|i| Some((i, i.get(&c)?))) { i.set(&mut c, v * up); }
+    lab.now = c;
+    lab.touch();
+    w.from = Instant::now();
+}
+fn shoot(mut shot: ResMut<Shot>, mut lab: ResMut<Lab>, time: Res<Time>, watch: Res<Watch>, mut commands: Commands) {
+    if watch.on { return }
     // Commands from the command line wait for the first answer.
     if lab.fresh_answer() { for d in std::mem::take(&mut shot.act) { bar::act(&mut lab, d); } }
     let Some(p) = shot.path.clone() else { return };
