@@ -1,0 +1,16 @@
+[package]
+name = "crucible-live"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+bytemuck = { version = "1.25", features = ["derive"] }
+crucible.workspace = true
+pollster = "0.4"
+rayon.workspace = true
+serde.workspace = true
+wgpu = "29"
+
+[dev-dependencies]
+serde_json.workspace = true

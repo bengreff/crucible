@@ -1,4 +1,5 @@
 [
- {"name":"RP-1/alt","elements":{"C":1,"H":1.9423},"mw":13.968798,"hf":-22719.12,"T":298.15,
-  "note":"RocketCEA's RP1 card: C1 H1.9423, -5430 cal/mol. NASA thermo.inp has C1 H1.95, -24717.7 J/mol. Real RP-1 varies by lot; the pair is used as an input bracket."}
+ {"name": "RP-1/alt", "elements": {"C": 1, "H": 1.9423}, "mw": 13.968798, "hf": -22719.12, "T": 298.15, "note": "RocketCEA's RP1 card: C1 H1.9423, -5430 cal/mol. NASA thermo.inp has C1 H1.95, -24717.7 J/mol. Real RP-1 varies by lot; the pair is used as an input bracket."},
+ {"name": "HNO3(L)", "elements": {"H": 1, "N": 1, "O": 3}, "mw": 63.0128, "hf": -174100.0, "T": 298.15, "note": "Liquid nitric acid, standard enthalpy recalled from the CRC handbook (status: memory). Used for the 1950 JPL separation tests."},
+ {"name": "C6H5NH2(L)", "elements": {"C": 6, "H": 7, "N": 1}, "mw": 93.1265, "hf": 31600.0, "T": 298.15, "note": "Liquid aniline, standard enthalpy recalled from the CRC handbook (status: memory)."}
 ]
