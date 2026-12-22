@@ -27,3 +27,21 @@ cannot become the default. Its blind predictions are still made and scored.
 the local one over 4000 wall units (1200 when the local one is the larger), the outer length is 0.085 of the thickness with its low-Reynolds-number form, and the turbulent Prandtl number varies. Constants
 as printed. Same tests, same limits. If both candidates qualified, the one with the lower blind error would win. Note: STAN5's constants came from Stanford's own accelerated-wall
 experiments, so test 4 is blind to me but not independent of the model; test 3 is both.
+
+## Result, blind (22 December, predictions committed in e8f4fdf)
+| Model | Two nozzles, 198 heat readings, RMS | Accelerated wall, RMS |
+|---|---|---|
+| today's (local) | 108% | see `score.py` |
+| carried (Jones and Launder) | 50% | |
+| lagged (STAN5) | 114% | |
+
+Both nozzles go quiet at throat Reynolds numbers below about 1.3 million (30 degrees) to 2 million (60 degrees), and today's model does not see it: 2 to 3 times too much heat there. Where the
+layer stays turbulent it is within 20 to 35%. The carried model sees the calming but reads 30% low in turbulent runs. Neither candidate qualifies; today's model stays the default for now.
+
+## Third candidate, calibrated: rule written before it is built
+**Form:** today's model times a share of surviving turbulence S that is carried along the wall. S moves toward a target set by the acceleration parameter K = (viscosity / density / speed squared) x (change of
+speed per length): 1 below K1, 0 above K2, straight line between. It gets there over a length of so many layer thicknesses, one number for fading and one for recovery. Four numbers in all.
+
+**Calibration:** those four, on the two nozzles above only (now open).
+**Judged on data that had no part in it:** JPL nozzle heat flux (RMS at most 15.4%), and the accelerated wall (RMS below today's model's). If it passes both it becomes the default, and the hot-fire cases 1 and 2
+are rerun and reported whatever they show. The limits of K in the literature (fading starts near 2 to 3.5 millionths) are a check on the fitted numbers, not an input.
