@@ -1,15 +1,16 @@
 //! What the user has set up, and the solver runs it leads to.
-use crate::{resolve::*, view::{Frame, Shown}};
+use crate::{resolve::*, runs::Desk, view::{Frame, Shown}};
 use bevy::prelude::Resource;
 use crucible::{assess::*, contour::Nozzle, cooling::{Cooling, Film, Place, Region, Regenerative, Size}, engine::*, injector::{Burning, Element, GasSide, Injector}, ledger::Ledger, plan::*, spec::*};
+use serde::{Deserialize, Serialize};
 use std::{collections::BTreeMap, path::PathBuf, sync::{atomic::{AtomicBool, Ordering}, mpsc, Mutex}, time::Instant};
 
-#[derive(Clone, Copy, PartialEq)]
+#[derive(Clone, Copy, PartialEq, Serialize, Deserialize)]
 pub struct Inputs { pub kind: usize, pub ratio: f64, pub t_core: f64, pub p_mpa: f64, pub rt_mm: f64, pub contraction: f64, pub expansion: f64, pub chamber: f64, pub bell: bool, pub length: f64, pub start: f64, pub end: f64, pub half: f64, pub chart: bool, pub drawn: Option<[f64; 4]>, pub wall_t: f64, pub regen: bool, pub inj: Option<InjectorIn>, pub cool: CoolIn }
-#[derive(Clone, Copy, PartialEq)]
+#[derive(Clone, Copy, PartialEq, Serialize, Deserialize)]
 pub struct InjectorIn { pub element: Element, pub elements: Option<usize>, pub drop_ox: f64, pub drop_fuel: f64, pub gas: GasSide, pub recessed: bool }
 /// How the wall is cooled: 0 held at a temperature, 1 channels, 2 channels then a glowing skirt, 3 glowing, 4 ablative.
-#[derive(Clone, Copy, PartialEq)]
+#[derive(Clone, Copy, PartialEq, Serialize, Deserialize)]
 pub struct CoolIn { pub kind: usize, pub metal: usize, pub channels: Option<f64>, pub width: Option<f64>, pub height: Option<f64>, pub wall: Option<f64>, pub inlet_mpa: Option<f64>, pub film: f64, pub skirt: f64, pub burn_s: f64 }
 impl CoolIn {
     pub const NAMES: [&'static str; 5] = ["Held at a temperature", "Channels", "Channels, then a glowing skirt", "Glowing metal", "Ablative"];
@@ -86,7 +87,7 @@ impl Card {
     }
 }
 pub struct Solved { pub inputs: Inputs, pub out: Outcome, pub frame: Frame, pub seconds: f64, pub card: Card, pub full: Option<Assessment>, pub notes: Vec<String>, pub burn: Option<Burning> }
-type Wait<T> = Option<Mutex<mpsc::Receiver<T>>>;
+pub type Wait<T> = Option<Mutex<mpsc::Receiver<T>>>;
 
 /// The compute the user allows, and what is done with it.
 #[derive(Clone, Copy, PartialEq)]
@@ -129,6 +130,8 @@ pub struct Lab {
     pub dirty: bool, pub panels: [f32; 3],
     /// Color range of the picture on show, worked out when it is drawn.
     pub range: (f32, f32),
+    /// The list of runs, and what of it is on show.
+    pub desk: Desk,
 }
 impl Default for Lab {
     fn default() -> Self {
@@ -139,7 +142,7 @@ impl Default for Lab {
             flat: true, shown: Shown::Temperature, tracers: true, km: 0., vacuum: false,
             sent: None, job: None, band: None, stop: Box::leak(Box::new(AtomicBool::new(false))), band_error: None, band_for: None, moved: Instant::now(), plan: None, pilot: None, got: None, pinned: None, error: None, saved: None,
             chip: Mutex::new(Chip::start()), asked: vec![], fine: None, fine_for: None, progress: None, trouble: None, chip_name: String::new(), next_id: 1, pace: 5e7,
-            knob: Knob::Ratio, sweep: None, sweeping: None, probe: None, dirty: false, panels: [0.; 3], range: (0., 1.),
+            knob: Knob::Ratio, sweep: None, sweeping: None, probe: None, dirty: false, panels: [0.; 3], range: (0., 1.), desk: Desk::default(),
         }
     }
 }
@@ -147,6 +150,7 @@ impl Lab {
     pub fn p_air(&self) -> f64 { if self.vacuum { 0. } else { air(self.km) } }
     /// The picture on show: the resolved flow once it is there, the quick one until then.
     pub fn frame(&self) -> Option<&Frame> {
+        if let (true, Some(o)) = (self.desk.on, &self.desk.opened) { return Some(&o.frame) }
         match (&self.fine, self.fine_for == Some(self.now)) { (Some(f), true) => Some(&f.frame), _ => self.got.as_ref().map(|g| &g.frame) }
     }
     /// Cells across for the resolved flow that the budget allows on this chip.
@@ -197,6 +201,7 @@ impl Lab {
 
     /// Collect finished work and start what is missing.
     pub fn tick(&mut self) {
+        if self.desk.tick() { self.dirty = true; }
         // The resolved flow and the sweep.
         let shared = self.chip.lock().unwrap().shared.clone();
         {

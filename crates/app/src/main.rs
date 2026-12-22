@@ -1,10 +1,12 @@
 //! The CRUCIBLE window: set an engine's shape and supplies, watch it run, and see where its energy goes.
-//! `crucible-app --shot FILE.png [--slice] [--still] [--early] [--tall PIXELS] [--show N] [--injector] [--sweep] [--engine N] [--film SHARE] [--expansion E] [--wait SECONDS] [--drag x0,y0,x1,y1]` runs the starting engine, pulls the mouse from
+//! `crucible-app --shot FILE.png [--slice] [--still] [--early] [--tall PIXELS] [--show N] [--injector] [--sweep] [--engine N] [--film SHARE] [--expansion E] [--wait SECONDS] [--drag x0,y0,x1,y1]
+//! [--runs FOLDER [--pick NAME] [--beside NAME] [--point N [--flow]] [--quantity N] [--new] [--ask-delete] [--go]]` runs the starting engine, pulls the mouse from
 //! one point to the other with real input events if asked, saves one picture and quits.
 mod lab;
 mod panels;
 mod remote;
 mod resolve;
+mod runs;
 mod view;
 use bevy::{camera::{visibility::RenderLayers, CameraOutputMode, ImageRenderTarget, RenderTarget, ScalingMode, Viewport}, input::{mouse::{AccumulatedMouseMotion, AccumulatedMouseScroll, MouseButtonInput}, ButtonState}, prelude::*, render::{render_resource::{BlendState, TextureFormat}, view::screenshot::{save_to_disk, Screenshot, ScreenshotCaptured}}, window::{PrimaryWindow, WindowEvent}, winit::WinitSettings};
 use bevy_egui::{EguiGlobalSettings, EguiPlugin, EguiPrimaryContextPass, PrimaryEguiContext};
@@ -41,6 +43,20 @@ fn main() {
     if has("--injector") { lab.now.inj = Some(lab::InjectorIn { element: crucible::injector::Element::ShearCoax, elements: Some(120), drop_ox: 0.2, drop_fuel: 0.2, gas: crucible::injector::GasSide::Fuel, recessed: false }); }
     if has("--away") { lab.compute.away = true; }
     if has("--sweep") { lab.run_sweep(); }
+    // The list of runs: which folder, which run, which second run, which point of a sweep, and the flow inside it.
+    if let Some(f) = after("--runs") {
+        lab.desk = runs::Desk::at(f.into());
+        lab.desk.on = true;
+        let find = |n: String| lab.desk.shelf.read(|v| v.iter().find(|r| r.run.name == n).map(|r| r.id.clone())).unwrap_or_else(|| panic!("no run called {n}"));
+        let (pick, other) = (after("--pick").map(find), after("--beside").map(find));
+        if let Some(id) = pick { lab.desk.choose(&id); }
+        lab.desk.other = other;
+        if let Some(q) = after("--quantity") { lab.desk.quantity = q.parse().unwrap(); }
+        if has("--ask-delete") { lab.desk.asking = lab.desk.pick.clone(); }
+        if has("--new") { runs::add(&mut lab); }
+        if let Some(k) = after("--point") { let r = lab.desk.picked().unwrap(); let k = r.run.steps()[k.parse::<usize>().unwrap()].key.clone(); lab.desk.point = Some(k.clone()); if has("--flow") { lab.desk.look_inside(&r, &k); } }
+        if has("--go") { lab.desk.shelf.held.store(false, std::sync::atomic::Ordering::Relaxed); }
+    }
     if has("--slice") { lab.flat = false; }
     if has("--still") { lab.tracers = false; }
     let mut app = App::new();
@@ -171,7 +187,7 @@ fn mouse(mut shot: ResMut<Shot>, lab: Res<Lab>, window: Single<Entity, With<Prim
 }
 fn shoot(mut shot: ResMut<Shot>, lab: Res<Lab>, time: Res<Time>, mut commands: Commands) {
     let Some(p) = shot.path.clone() else { return };
-    let ready = lab.got.as_ref().is_some_and(|s| s.full.is_some() && s.inputs == lab.now) && lab.fine_now().is_some() || shot.early && lab.got.is_some();
+    let ready = lab.got.as_ref().is_some_and(|s| s.full.is_some() && s.inputs == lab.now) && lab.fine_now().is_some() || shot.early && lab.got.is_some() || lab.desk.on && lab.desk.settled();
     if shot.drag.is_some() || !ready || shot.frames > 0 { return }
     // Counted in seconds: off screen, frames go by as fast as they can be drawn.
     shot.wait -= time.delta_secs();

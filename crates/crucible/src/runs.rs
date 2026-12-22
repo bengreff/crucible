@@ -369,7 +369,7 @@ fn write(file: &Path, r: &Record) -> io::Result<()> {
     fs::rename(part, file)
 }
 
-struct Inner { records: Vec<Record>, live: BTreeMap<String, Live>, read: BTreeMap<String, SystemTime>, problems: Vec<String> }
+struct Inner { records: Vec<Record>, live: BTreeMap<String, Live>, read: BTreeMap<String, SystemTime>, problems: Vec<String>, turn: u64 }
 /// The list of runs in one folder, shared between the window or command line and the threads that do the work.
 #[derive(Clone)]
 pub struct Shelf { folder: PathBuf, inner: Arc<Mutex<Inner>>, pub held: Arc<AtomicBool> }
@@ -385,7 +385,7 @@ impl Shelf {
     /// starts out held, so that opening the window never sets the machine to work by itself.
     pub fn open(folder: &Path) -> io::Result<Self> {
         fs::create_dir_all(folder)?;
-        let s = Self { folder: folder.into(), inner: Arc::new(Mutex::new(Inner { records: vec![], live: BTreeMap::new(), read: BTreeMap::new(), problems: vec![] })), held: Arc::new(AtomicBool::new(false)) };
+        let s = Self { folder: folder.into(), inner: Arc::new(Mutex::new(Inner { records: vec![], live: BTreeMap::new(), read: BTreeMap::new(), problems: vec![], turn: 0 })), held: Arc::new(AtomicBool::new(false)) };
         s.refresh();
         let mut left = false;
         let mut i = s.inner.lock().unwrap();
@@ -400,6 +400,7 @@ impl Shelf {
     pub fn folder(&self) -> &Path { &self.folder }
     fn file(&self, id: &str) -> PathBuf { self.folder.join(format!("{id}.json")) }
     fn save(&self, i: &mut Inner, id: &str) {
+        i.turn += 1;
         let Some(r) = i.records.iter().find(|r| r.id == id) else { return };
         let f = self.file(id);
         match write(&f, r) {
@@ -418,7 +419,7 @@ impl Shelf {
             if i.live.contains_key(&id) || i.read.get(&id) == Some(&t) { continue }
             i.read.insert(id.clone(), t);
             match fs::read_to_string(&f).map_err(|e| e.to_string()).and_then(|x| serde_json::from_str::<Record>(&x).map_err(|e| e.to_string())) {
-                Ok(r) if r.id == id => { i.records.retain(|o| o.id != id); i.records.push(r); }
+                Ok(r) if r.id == id => { i.turn += 1; i.records.retain(|o| o.id != id); i.records.push(r); }
                 Ok(_) => i.problems.push(format!("{} does not carry its own name and was left out", f.display())),
                 Err(e) => i.problems.push(format!("{} could not be read: {e}", f.display())),
             }
@@ -430,6 +431,8 @@ impl Shelf {
     }
     /// Look at the records, in order.
     pub fn read<T>(&self, f: impl FnOnce(&[Record]) -> T) -> T { f(&self.inner.lock().unwrap().records) }
+    /// Goes up whenever any record changes, so that a copy need only be made then.
+    pub fn turn(&self) -> u64 { self.inner.lock().unwrap().turn }
     pub fn take_problems(&self) -> Vec<String> { std::mem::take(&mut self.inner.lock().unwrap().problems) }
     pub fn progress(&self, id: &str) -> Option<Progress> {
         self.inner.lock().unwrap().live.get(id).map(|l| Progress { left: l.progress.left.map(|x| (x - l.seen.elapsed().as_secs_f64()).max(1.)), ..l.progress })
