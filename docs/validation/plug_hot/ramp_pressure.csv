@@ -1,0 +1,16 @@
+# Vol. 1 figs. 56 to 58: wall pressure on the ramp of bed 1 [psia], read within 7% from a logarithmic plot. The first tap is corrected for ripples as the report does; the middle group is the mean of 5 slices.
+chamber_psia,x_over_gap,p_psia
+653,10.5,12.9
+653,28,36
+653,47,23
+653,68,14
+653,88,14
+880,10.5,11.8
+880,28,24.2
+880,47,30.2
+880,68,14.8
+880,88,14.5
+1220,10.5,19.5
+1220,28,8.8
+1220,47,27
+1220,88,16

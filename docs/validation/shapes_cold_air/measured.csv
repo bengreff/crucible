@@ -1,0 +1,19 @@
+# NASA TN D-293 fig. 9: thrust in vacuum over (flow coefficient x stagnation pressure x throat area), which is vacuum Isp x g / ideal c*. Each point is the mean of about
+# 10 to 25 runs scattering by 0.5%; the report puts the means within 0.5%. Read within 0.0005. theory: the report's own method of characteristics with a wall layer.
+nozzle,area_ratio,momentum_coefficient,theory
+cone,10,1.6155,
+cone,15,1.6432,
+cone,20,1.6580,
+cone,25,1.6713,
+5.02,10,1.6073,1.6201
+5.02,15,1.6474,1.6601
+5.02,20,1.6741,1.6819
+5.02,25,1.6900,1.6957
+5.82,10,1.5965,1.6003
+5.82,15,1.6355,1.6404
+5.82,20,1.6652,1.6672
+5.82,25,1.6851,1.6848
+6.85,10,1.5777,1.5800
+6.85,15,1.6216,1.6225
+6.85,20,1.6461,1.6466
+6.85,25,1.6672,1.6650

@@ -1,0 +1,10 @@
+# NASA TP-2862 Table III, short chamber. c* efficiency: text p. 10 (both injectors). Throat heat flux: fig. 8, the line through the points at 4.3 MPa (within 3 MW/m2), one point at 8.87 (within 5).
+run,face_pressure_mpa,mixture_ratio,injector,cstar_efficiency,throat_flux_mw_m2
+28,4.29,2.626,1,99.5,31.0
+29a,4.34,2.795,1,99.5,33.3
+29b,4.33,3.006,1,99.5,36.1
+31a,4.34,2.86,1,99.5,34.1
+31b,4.31,2.99,1,99.5,35.9
+32a,4.35,2.386,1,99.5,27.8
+32b,4.32,2.664,1,99.5,31.5
+33,8.87,3.324,2,99.5,80

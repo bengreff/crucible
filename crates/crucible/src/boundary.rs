@@ -114,8 +114,8 @@ pub struct Options {
     /// False switches off the acceleration term in the wall damping (no relaminarization).
     pub acceleration: bool,
     /// Lets acceleration through the throat calm the whole layer, as `surviving` says, with the throat Reynolds number multiplied by
-    /// this. Off by default: it made the JPL nozzle worse than the rule set beforehand allowed (docs/validation/hotfire/README.md),
-    /// so it only widens the error band.
+    /// this. Off by default: it took the JPL nozzle's heat flux from 12.4% RMS off to 16.1% (docs/validation/heat_flux_jpl), while
+    /// two small hydrogen nozzles got better, so it only widens the error band.
     pub calmed: Option<f64>,
     /// How turbulence is worked out.
     pub model: Turbulence,

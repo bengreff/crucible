@@ -1,0 +1,8 @@
+# XE-Prime test EP-5C, 11 June 1969 (Aerojet NTO-R-0171, SPEAR memo 26, PDF p. 321-323). Chamber pressure and temperature with their stated errors; nozzle flow as the report gives it: the mean of a choked-flow formula on the same pressure and temperature and of the pump flowmeter less the off-takes.
+range_time_s,temperature_r,temperature_error_r,pressure_psia,pressure_error_psia,flow_lb_s,flow_error_lb_s
+38630,2387.6,15.9,191.6,2.22,32.5,0.63
+38690,3127.6,20.08,260.8,2.22,38.3,0.71
+38830,3643.8,22.24,336.8,2.22,45.8,0.82
+38858,3800.2,22.73,419.6,2.25,55.7,0.98
+38935,4100.0,24.0,552.5,3.22,70.5,1.24
+39200,1956.5,14.03,150.9,2.22,28.8,0.53

@@ -1,0 +1,18 @@
+# NASA TN D-3566. Thrust coefficients: figs. 15 to 17, the report's own line through all firings (30, 24 and 14 of them, nearly all within 0.5%); at mixture 2.0 and 1.6 printed in the text, elsewhere read within 0.003.
+# Isp: injector C, 3.9 degree conical chamber, fig. 12a and 13 (text at 1.6 and 2.0, else read within 1 s). The transtage nozzle was fired only with injectors A and B.
+nozzle,mixture_ratio,thrust_coefficient,isp_vac_s
+cone,1.4,1.834,
+cone,1.6,1.848,318.3
+cone,1.8,1.861,320.5
+cone,2.0,1.872,319.5
+cone,2.2,1.883,317
+sps,1.4,1.815,
+sps,1.6,1.834,316.0
+sps,1.8,1.852,319.0
+sps,2.0,1.865,318.0
+sps,2.2,1.875,315
+transtage,1.4,1.805,
+transtage,1.6,1.814,
+transtage,1.8,1.825,
+transtage,2.0,1.832,
+transtage,2.2,1.838,
