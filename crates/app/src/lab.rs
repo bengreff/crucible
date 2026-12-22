@@ -195,7 +195,8 @@ impl Lab {
                     self.weigh();
                 }
                 Err(e) if e == "stopped" => {}
-                Err(e) => self.error = Some(e),
+                // Not asked again: the rougher look stands, with what went wrong beside it.
+                Err(e) => { self.error = Some(e); if let Some(g) = &mut self.got { g.rough = false; } }
             }
         }
         let felt = self.felt();
