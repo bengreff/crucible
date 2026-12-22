@@ -3,7 +3,7 @@
 **Approved by Ben, 21 December 2026** (nuclear thermal added; mirrors and field-reversed configurations as the only confined-fusion machines; start).
 Corrections after approval are dated here.
 
-- 21 December: the blind database has 31 engines but only 27 have the inputs a prediction needs (`validation/engine_db/predictions/b1_tier0/RULES.md`).
+- 21 December: the engine database has 31 engines but only 27 have the inputs a prediction needs (`validation/engine_db/predictions/b1_tier0/RULES.md`).
   The band test is therefore scored on 27. At least 22 must land inside, the same standard as 25 of 31.
 
 - 21 December, 23:20 (Ben's answers before the night's work):
@@ -12,6 +12,9 @@ Corrections after approval are dated here.
   - Exact values and design comparisons both matter. Large and small engines count equally. Liquids and gases only: no solid or hybrid motors.
   - Tonight: chemical, "and the foundation for everything else". Chemical until 31 December, then antimatter.
   - The window must let Ben "control what runs to do and all that".
+
+- 22 December (Ben): the sealed-results and predict-before-reading rules are dropped everywhere. Results are compared with measurements openly.
+  Order: every family goes through one shared format first, then the magnetic nozzle and beamed-core antimatter.
 
 **Goal:** find new, defensible results about next-generation engines, using one simulator you can trust.
 Numbers are marked (measured), (derived) or (guess).
@@ -53,7 +56,7 @@ Numbers are marked (measured), (derived) or (guess).
 - **Exact problems first:** every solver must match cases with known answers before it is used.
 - **Three grids on every result,** so grid error is always known.
 - **A second method for every family:** NASA CEA and the old C++ engine for gas, Geant4 for particles, published codes for plasma.
-- **Blind tests:** predictions are committed before I read the measurements.
+- **Published measurements:** every family is compared with the best tests available, and the misses are shown.
 - **The bands are tested too:** at least 25 of the 31 engines must land inside their 90% band, with a typical band no wider than plus or minus 2%.
 - Expected error: chemical 1 to 2%, nuclear thermal 2 to 4%, magnetic nozzle 10 to 20%, pulsed 20 to 50%, antimatter nozzle 5 to 10% (all guesses).
 - Confined fusion performance is conditional: "if confinement reaches X, the engine does Y."
@@ -77,7 +80,7 @@ Numbers are marked (measured), (derived) or (guess).
 
 ## 9. Order of work
 Aims are my guesses. "Latest" is when we cut scope instead of slipping. Each stage ends with something you can open and try.
-1. **Gas core:** chemical, nuclear thermal, ledger, bands, blind test, first app window. Aim Dec 24, latest Jan 4.
+1. **Gas core:** chemical, nuclear thermal, ledger, bands, comparison with real engines, first app window. Aim Dec 24, latest Jan 4.
 2. **Coils, particles, antimatter,** including hydrogen. Aim Dec 28, latest Jan 8.
 3. **Magnetic nozzle.** Aim Jan 2, latest Jan 14. Go or no-go: if it fails its tests, plasma results ship with wide bands and a warning.
 4. **Confined fusion.** Aim Jan 6, latest Jan 20.
@@ -96,4 +99,3 @@ Aims are my guesses. "Latest" is when we cut scope instead of slipping. Each sta
 ## 11. Biggest risks
 - Plasma detachment and leakage are unsolved physics. Wide bands may leave some families unranked, and the tool will say so.
 - Two old mismatches are still unexplained: 0.34% on a chemical nozzle, and an antimatter prediction of 0.769 against a published 0.855. Stages 1 and 2 must explain both.
-- I have already seen some published magnetic-nozzle thruster results, so those can't count as blind tests.

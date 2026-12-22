@@ -3,7 +3,7 @@
 **State, 22 December 2026, about 02:00.** Chemical engines work end to end on one general flow solver, aerospikes included, and the same solver now runs magnetized plasma. Plan: `docs/SCOPE.md`.
 Older states of this file are in git (last long one: 80c3aef).
 
-**Not pushed:** everything after 3801165. The remote is public; Ben's yes on 21 December covered the commits up to there. Ask again.
+**Pushing:** always allowed (Ben, 22 December), public remote included. The sealed-results rules are gone; `docs/validation/` is being reworked into open comparisons.
 
 ## What Ben wants now (21 December, 23:20)
 - Chemical until 31 December, "really good", plus "the foundation for everything else". Then antimatter. No solid or hybrid motors. No plume, pumps or engine cycle.
@@ -54,8 +54,7 @@ One perfectly conducting fluid: no resistance, no separate electrons, no conduct
 plasma is filled at 1% of its density. Needs 20 sweeps per step and Powell's terms; without them it blows up.
 
 ## Rules that matter
-- Blind tests: rules, then predictions, committed before the sealed file is opened. Helpers never report outcomes. `docs/validation/rl10a33a/` must not change.
-- A model change needs a written acceptance rule first. Nothing is tuned to the engine being predicted.
+- Compare with measurements openly and report the misses. Nothing is tuned to the engine being compared.
 - On 22 December a run of mine grew to 52 GB and nearly took the Mac down (a collapsing jet asked for endless grid cells; now refused). Run long jobs under a memory watcher.
 
 ## Earlier decisions of Ben (21 December) still in force
