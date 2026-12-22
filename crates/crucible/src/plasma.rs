@@ -2,7 +2,7 @@
 //!
 //! The field is split into the coils' own, which is known and does not change, and what the plasma's currents add to it (Tanaka 1994).
 //! Only the added part is solved for, so a thin plasma in a strong field loses no accuracy. The added field is kept free of sources
-//! by a cleaning wave (Dedner and others 2002). Fluxes: all seven waves kept apart (Roe's method with the eigenvectors of Stone and others
+//! by a cleaning wave (Dedner and others 2002), and what sources remain are kept from pushing plasma along the field (Powell's terms, 1994). Fluxes: all seven waves kept apart (Roe's method with the eigenvectors of Stone and others
 //! 2008). The cheaper HLLD smears sound running along a strong field at the speed of the magnetic waves, which in a thin plasma ruins the
 //! very expansion a magnetic nozzle lives on: Mach 3.53 instead of 4.03 in the test.
 //!
@@ -31,6 +31,19 @@ impl Plasma {
         let size = m.nodes.iter().map(|n| n[1]).fold(0., f64::max);
         Self { gamma, at_face: m.faces.iter().map(|f| field(f.mid[0], f.mid[1])).collect(), at_cell: m.centers.iter().map(|c| field(c[0], c[1])).collect(), cleaning, fading: 0.2 * size }
     }
+    /// The same with the coils' flux function (flux through the circle over 2 pi) as well: each face then carries exactly the flux between its
+    /// ends, so the coils' field has no false sources on the grid either.
+    pub fn with_flux(m: &Mesh, gamma: f64, cleaning: f64, field: &dyn Fn(f64, f64) -> [f64; 2], flux: &dyn Fn(f64, f64) -> f64) -> Self {
+        let mut p = Self::new(m, gamma, cleaning, field);
+        for (f, b) in m.faces.iter().zip(&mut p.at_face) {
+            if f.s <= 0. || m.planar { continue }
+            let half = 0.5 * f.s / f.mid[1];
+            let at = |k: f64| flux(f.mid[0] - k * half * f.n[1], (f.mid[1] + k * half * f.n[0]).max(0.));
+            let more = (at(1.) - at(-1.)) / f.s - (b[0] * f.n[0] + b[1] * f.n[1]);
+            *b = [b[0] + more * f.n[0], b[1] + more * f.n[1]];
+        }
+        p
+    }
     pub fn pressure(&self, w: &W9) -> f64 { (self.gamma - 1.) * w[0] * w[3] }
     /// Speed of the fast wave along `n`, in the whole field `b`.
     fn fast(&self, w: &W9, b: [f64; 3], n: [f64; 2]) -> f64 {
@@ -50,7 +63,9 @@ impl Plasma {
         if size > 0. {
             let e = [out * b[0] / size, out * b[1] / size];
             let along = w[1] * e[0] + w[2] * e[1];
-            let more = ((self.gamma * self.pressure(w) / w[0]).sqrt() - along).max(0.);
+            // A side that runs along the field lets nothing through, whichever way rounding tips it.
+            let across = ((b[0] * f.n[0] + b[1] * f.n[1]).abs() / size * 10.).min(1.);
+            let more = across * ((self.gamma * self.pressure(w) / w[0]).sqrt() - along).max(0.);
             (o[1], o[2]) = (w[1] + more * e[0], w[2] + more * e[1]);
         }
         self.flux(w, &o, f.n, f.number as usize)
@@ -115,6 +130,15 @@ impl Medium<9> for Plasma {
         o
     }
     fn source(&self, w: &W9, _: usize) -> W9 { let mut o = [0.; 9]; o[8] = -w[8] * self.cleaning / self.fading; o }
+    /// The cleaning flux through a face is the plasma's field through it times the cleaning speed squared, so a cell's sum of them is its
+    /// false source of field. Powell's terms take back the force, work and field that such a source would cause.
+    fn tied(&self, w: &W9, cell: usize) -> W9 {
+        let b0 = self.at_cell[cell];
+        let k = -1. / (self.cleaning * self.cleaning);
+        let m = k / MU0;
+        [0., m * (w[5] + b0[0]), m * (w[6] + b0[1]), m * (w[1] * w[5] + w[2] * w[6] + w[4] * w[7]), m * w[7], k * w[1], k * w[2], k * w[4], 0.]
+    }
+    const TIED: Option<usize> = Some(8);
     fn admissible(&self, w: &W9) -> bool { w[0] > 0. && w[3] > 0. }
     fn room(&self, w: &W9) -> f64 { w[3] }
     /// Measured against the speed of sound, which in a strong field is far below that of the magnetic waves.

@@ -16,6 +16,7 @@ pub mod flow;
 pub mod injector;
 pub mod kinetics;
 pub mod ledger;
+pub mod magnetic;
 pub mod mesh;
 pub mod particles;
 pub mod plan;

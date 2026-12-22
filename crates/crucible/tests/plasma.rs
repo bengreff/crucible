@@ -176,3 +176,20 @@ fn seven_waves() {
         }
     }
 }
+
+/// Free plasma in a coil's field: what the exhaust gains is what the coil feels, and the difference shrinks with the cells.
+#[test]
+fn thrust_is_the_push_on_the_coils() {
+    use crucible::{coils::*, magnetic::*};
+    let coil = Coil { radius: 0.1, z: 0., width: 0.01, length: 0.01, amp_turns: 2e5 };
+    let b = CoilSet::new(&[coil]).field(0., 0.)[1];
+    let pressure = 0.1 * b * b / (2. * MU0);
+    let off: Vec<f64> = [16, 32].iter().map(|n| {
+        let o = MagneticNozzle { coils: vec![coil], from: 0., to: 0.15, radius: 0.02, density: 5. / 3. * pressure / 1e10, pressure, mach: 1.05, gamma: 5. / 3. }.run(*n);
+        let gained = o.leaves - o.enters;
+        println!("{n} cells: exhaust gains {gained:.2} N, coils {:.2}, own field {:.2}; efficiency {:.3}, settled {}", o.on_coils, o.own_field, o.efficiency, o.converged);
+        assert!(o.converged);
+        (o.on_coils + o.own_field - gained) / o.leaves
+    }).collect();
+    assert!(off[1].abs() < 0.02 && off[1].abs() < 0.6 * off[0].abs(), "{off:?}");
+}

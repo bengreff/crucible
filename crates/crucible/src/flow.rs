@@ -28,6 +28,9 @@ pub trait Medium<const N: usize>: Sync {
     fn ring(&self, w: &[f64; N], cell: usize) -> [f64; N];
     /// Sources per volume.
     fn source(&self, _w: &[f64; N], _cell: usize) -> [f64; N] { [0.; N] }
+    /// What a cell gains per unit of quantity `TIED` flowing out of it, beyond the fluxes themselves; nothing for a plain gas.
+    fn tied(&self, _w: &[f64; N], _cell: usize) -> [f64; N] { [0.; N] }
+    const TIED: Option<usize> = None;
     fn admissible(&self, w: &[f64; N]) -> bool;
     /// How far number 3 (the internal energy) may fall before the medium's data end.
     fn room(&self, _w: &[f64; N]) -> f64 { f64::MAX }
@@ -193,6 +196,11 @@ impl<'a, const N: usize, M: Medium<N>> Flow<'a, N, M> {
                 let s = if f.l as usize == c { -f.s } else { f.s };
                 for q in 0..N { o[q] += s * fx[k as usize][q] }
             }
+            if let Some(row) = M::TIED {
+                let t = me.medium.tied(&me.w[c], c);
+                let gone = made[row] - o[row];
+                for q in 0..N { o[q] += t[q] * gone }
+            }
         });
         (self.fx, self.res, self.lam) = (fx, res, lam);
     }
@@ -244,6 +252,7 @@ impl<'a, const N: usize, M: Medium<N>> Flow<'a, N, M> {
             let (u, made) = (me.medium.conserved(w), me.made(c, w));
             // A cell still gaining or losing mass takes a shorter step: without this, what it carries per mass can run away.
             let rate = 0.5 * m.of[c].iter().map(|k| me.lam[*k as usize]).sum::<f64>() / cfl + 2. * me.res[c][0].abs() / w[0];
+            let tie = M::TIED.map(|_| me.medium.tied(w, c));
             let mut d = zero;
             for q in 0..N {
                 let (o, h) = bump(w, q, c);
@@ -257,6 +266,7 @@ impl<'a, const N: usize, M: Medium<N>> Flow<'a, N, M> {
                 let j = if mine { &left[k as usize] } else { &right[k as usize] };
                 let sg = if mine { 1. } else { -1. };
                 for p in 0..N { for q in 0..N { d[p][q] += sg * j[p][q] } }
+                if let (Some(t), Some(row)) = (&tie, M::TIED) { for p in 0..N { for q in 0..N { d[p][q] -= sg * t[p] * j[row][q] } } }
             }
             *inv = inverse(d);
         });
@@ -282,6 +292,7 @@ impl<'a, const N: usize, M: Medium<N>> Flow<'a, N, M> {
                 let to = from + dw.len();
                 let mut one = |c: usize| {
                     let mut rhs = self.res[c];
+                    let tie = M::TIED.map(|_| self.medium.tied(&self.w[c], c));
                     for k in m.of[c] {
                         let f = &m.faces[k as usize];
                         if f.r == NONE || f.s == 0. { continue }
@@ -290,6 +301,7 @@ impl<'a, const N: usize, M: Medium<N>> Flow<'a, N, M> {
                         let d = if o < from || o >= to { &old[o] } else { &dw[o - from] };
                         let (j, sg) = if mine { (&self.jr[k as usize], 1.) } else { (&self.jl[k as usize], -1.) };
                         for p in 0..N { for q in 0..N { rhs[p] -= sg * j[p][q] * d[q] } }
+                        if let (Some(t), Some(row)) = (&tie, M::TIED) { let x: f64 = (0..N).map(|q| j[row][q] * d[q]).sum(); for p in 0..N { rhs[p] += sg * t[p] * x } }
                     }
                     let i = &self.inv[c];
                     dw[c - from] = std::array::from_fn(|p| (0..N).map(|q| i[p][q] * rhs[q]).sum());
