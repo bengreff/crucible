@@ -44,6 +44,8 @@ pub struct Face {
     pub mid: [f64; 2],
     /// Distances: ll to l, l to the face, the face to r, r to rr.
     pub d: [f64; 4],
+    /// Its place in the mesh's list.
+    pub number: u32,
 }
 
 #[derive(Clone, Debug)]
@@ -115,7 +117,7 @@ impl Mesh {
                 seen.insert(key, faces.len());
                 of[k][e] = faces.len() as u32;
                 at.push([e as u8, 0]);
-                faces.push(Face { l: k as u32, r: NONE, ll: NONE, rr: NONE, n: [0.; 2], s: 0., side: edge(a, b), mid: [0.; 2], d: [0.; 4] });
+                faces.push(Face { l: k as u32, r: NONE, ll: NONE, rr: NONE, n: [0.; 2], s: 0., side: edge(a, b), mid: [0.; 2], d: [0.; 4], number: faces.len() as u32 });
             }
         }
         // The cell beyond `k`, going straight away from its edge `e`.

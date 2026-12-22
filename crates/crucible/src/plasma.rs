@@ -2,7 +2,9 @@
 //!
 //! The field is split into the coils' own, which is known and does not change, and what the plasma's currents add to it (Tanaka 1994).
 //! Only the added part is solved for, so a thin plasma in a strong field loses no accuracy. The added field is kept free of sources
-//! by a cleaning wave (Dedner and others 2002). Fluxes: HLLD (Miyoshi and Kusano 2005).
+//! by a cleaning wave (Dedner and others 2002). Fluxes: all seven waves kept apart (Roe's method with the eigenvectors of Stone and others
+//! 2008). The cheaper HLLD smears sound running along a strong field at the speed of the magnetic waves, which in a thin plasma ruins the
+//! very expansion a magnetic nozzle lives on: Mach 3.53 instead of 4.03 in the test.
 //!
 //! **Left out so far:** resistance, separate ion and electron temperatures, the Hall effect, conduction along the field, and anything
 //! that lets a real plasma let go of the field lines other than its own inertia.
@@ -37,11 +39,26 @@ impl Plasma {
         let (b2, bn) = ((b[0] * b[0] + b[1] * b[1] + b[2] * b[2]) * k, (b[0] * n[0] + b[1] * n[1]).powi(2) * k);
         (0.5 * (a2 + b2 + ((a2 + b2).powi(2) - 4. * a2 * bn).max(0.).sqrt())).sqrt()
     }
-    /// The flux at a perfectly conducting wall or the axis, or into a reservoir, is found with `flux` against a mirrored or a given state.
-    ///
-    /// Force of the plasma on the coils per volume is minus what the field does to the plasma; this is the field's stress on a face:
-    /// momentum flux of one state on its own.
-    pub fn physical(&self, w: &W9, n: [f64; 2], face: usize) -> W9 { self.one(w, self.at_face[face], n) }
+    /// The flux through an open end into empty space, where the plasma carries no field of its own. The magnetic waves outrun the plasma
+    /// there, so the outside always has a say. Plasma leaves along the coils' field, never slower than sound, and none comes back.
+    pub fn open(&self, w: &W9, f: &Face) -> W9 {
+        let mut o = *w;
+        for q in 5..9 { o[q] = 0. }
+        let b = self.at_face[f.number as usize];
+        let size = (b[0] * b[0] + b[1] * b[1]).sqrt();
+        let out = if b[0] * f.n[0] + b[1] * f.n[1] < 0. { -1. } else { 1. };
+        if size > 0. {
+            let e = [out * b[0] / size, out * b[1] / size];
+            let along = w[1] * e[0] + w[2] * e[1];
+            let more = ((self.gamma * self.pressure(w) / w[0]).sqrt() - along).max(0.);
+            (o[1], o[2]) = (w[1] + more * e[0], w[2] + more * e[1]);
+        }
+        self.flux(w, &o, f.n, f.number as usize)
+    }
+    /// The flux of one state on its own through a boundary face.
+    pub fn physical_at(&self, w: &W9, f: &Face) -> W9 { self.one(w, self.at_face[f.number as usize], f.n) }
+    /// The flux at a perfectly conducting wall or on the axis.
+    pub fn physical_wall(&self, w: &W9, f: &Face) -> W9 { self.flux(w, &if f.side == Side::Axis { self.across_axis(w) } else { self.mirror(w, f.n) }, f.n, f.number as usize) }
     fn one(&self, w: &W9, b0: [f64; 2], n: [f64; 2]) -> W9 {
         let (b, p) = ([w[5], w[6], w[7]], self.pressure(w));
         let v = [w[1], w[2], w[4]];
@@ -100,6 +117,12 @@ impl Medium<9> for Plasma {
     fn source(&self, w: &W9, _: usize) -> W9 { let mut o = [0.; 9]; o[8] = -w[8] * self.cleaning / self.fading; o }
     fn admissible(&self, w: &W9) -> bool { w[0] > 0. && w[3] > 0. }
     fn room(&self, w: &W9) -> f64 { w[3] }
+    /// Measured against the speed of sound, which in a strong field is far below that of the magnetic waves.
+    fn allowed(&self, w: &W9, d: &W9, _: usize) -> f64 {
+        let a = (self.gamma * self.pressure(w) / w[0]).sqrt();
+        let v = (d[1] * d[1] + d[2] * d[2] + d[4] * d[4]).sqrt();
+        (0.3 * w[0] / d[0].abs().max(1e-300)).min(0.3 * w[3] / d[3].abs().max(1e-300)).min(0.5 * a / v.max(1e-300)).min(1.)
+    }
     fn scale(&self, q: usize) -> f64 { match q { 4 => 1e3, 5..=7 => 1e-3, 8 => 1e-3 * self.cleaning, _ => 1. } }
 
     fn flux(&self, l: &W9, r: &W9, n: [f64; 2], face: usize) -> W9 {
@@ -117,60 +140,33 @@ impl Medium<9> for Plasma {
         let turn = |w: &W9| -> [f64; 7] { [w[0], w[1] * n[0] + w[2] * n[1], w[2] * n[0] - w[1] * n[1], w[4], w[6] * n[0] - w[5] * n[1] + b0t, w[7], self.pressure(w)] };
         let (a, b) = (turn(l), turn(r));
         let b2 = |s: &[f64; 7]| (bn * bn + s[4] * s[4] + s[5] * s[5]) * k;
-        let fast = |s: &[f64; 7]| { let (a2, x) = (g * s[6] / s[0], b2(s) / s[0]); (0.5 * (a2 + x + ((a2 + x).powi(2) - 4. * a2 * bn * bn * k / s[0]).max(0.).sqrt())).sqrt() };
-        let cons = |s: &[f64; 7]| -> [f64; 7] { [s[0], s[0] * s[1], s[0] * s[2], s[0] * s[3], s[4], s[5], s[6] / (g - 1.) + 0.5 * s[0] * (s[1] * s[1] + s[2] * s[2] + s[3] * s[3]) + 0.5 * b2(s)] };
-        let phys = |s: &[f64; 7], u: &[f64; 7]| -> [f64; 7] {
+        let phys = |s: &[f64; 7]| -> [f64; 7] {
             let pt = s[6] + 0.5 * b2(s);
             let vb = s[1] * bn + s[2] * s[4] + s[3] * s[5];
-            [u[1], u[1] * s[1] + pt - bn * bn * k, u[1] * s[2] - bn * s[4] * k, u[1] * s[3] - bn * s[5] * k, s[4] * s[1] - bn * s[2], s[5] * s[1] - bn * s[3], (u[6] + pt) * s[1] - bn * vb * k]
+            let e = s[6] / (g - 1.) + 0.5 * s[0] * (s[1] * s[1] + s[2] * s[2] + s[3] * s[3]) + 0.5 * b2(s);
+            let m = s[0] * s[1];
+            [m, m * s[1] + pt - bn * bn * k, m * s[2] - bn * s[4] * k, m * s[3] - bn * s[5] * k, s[4] * s[1] - bn * s[2], s[5] * s[1] - bn * s[3], (e + pt) * s[1] - bn * vb * k]
         };
-        let (ul, ur) = (cons(&a), cons(&b));
-        let cf = fast(&a).max(fast(&b));
-        let (sl, sr) = (a[1].min(b[1]) - cf, a[1].max(b[1]) + cf);
-        let f = if sl >= 0. { phys(&a, &ul) } else if sr <= 0. { phys(&b, &ur) } else {
-            let (pl, pr) = (a[6] + 0.5 * b2(&a), b[6] + 0.5 * b2(&b));
-            let (dl, dr) = (a[0] * (sl - a[1]), b[0] * (sr - b[1]));
-            let sm = (dr * b[1] - dl * a[1] - pr + pl) / (dr - dl);
-            let pt = (dr * pl - dl * pr + dl * dr * (b[1] - a[1])) / (dr - dl);
-            // State behind each outer wave.
-            let star = |s: &[f64; 7], u: &[f64; 7], sk: f64, p: f64| -> ([f64; 7], [f64; 7]) {
-                let rho = s[0] * (sk - s[1]) / (sk - sm);
-                let q = s[0] * (sk - s[1]) * (sk - sm) - bn * bn * k;
-                let (mut vt, mut vq, mut bt, mut bq) = (s[2], s[3], s[4], s[5]);
-                if q.abs() > 1e-8 * (s[0] * (sk - s[1]).powi(2)).abs() {
-                    let c1 = bn * (sm - s[1]) / q * k;
-                    let c2 = (s[0] * (sk - s[1]).powi(2) - bn * bn * k) / q;
-                    (vt, vq, bt, bq) = (s[2] - s[4] * c1, s[3] - s[5] * c1, s[4] * c2, s[5] * c2);
-                }
-                let (vb, wb) = (s[1] * bn + s[2] * s[4] + s[3] * s[5], sm * bn + vt * bt + vq * bq);
-                let e = ((sk - s[1]) * u[6] - p * s[1] + pt * sm + bn * (vb - wb) * k) / (sk - sm);
-                ([rho, sm, vt, vq, bt, bq, 0.], [rho, rho * sm, rho * vt, rho * vq, bt, bq, e])
-            };
-            let ((wl, xl), (wr, xr)) = (star(&a, &ul, sl, pl), star(&b, &ur, sr, pr));
-            let (ql, qr) = (wl[0].sqrt(), wr[0].sqrt());
-            let (al, ar) = (sm - bn.abs() / (MU0.sqrt() * ql), sm + bn.abs() / (MU0.sqrt() * qr));
-            let plus = |f: [f64; 7], s: f64, x: &[f64; 7], y: &[f64; 7]| -> [f64; 7] { std::array::from_fn(|q| f[q] + s * (x[q] - y[q])) };
-            // Between the two rotating waves.
-            let inner = |left: bool| -> [f64; 7] {
-                let sg = bn.signum();
-                let d = ql + qr;
-                let mean = |i: usize| (ql * wl[i] + qr * wr[i] + (wr[i + 2] - wl[i + 2]) * sg / MU0.sqrt()) / d;
-                let field = |i: usize| (ql * wr[i] + qr * wl[i] + ql * qr * (wr[i - 2] - wl[i - 2]) * sg * MU0.sqrt()) / d;
-                let (vt, vq, bt, bq) = (mean(2), mean(3), field(4), field(5));
-                let (w, x, q) = if left { (&wl, &xl, ql) } else { (&wr, &xr, qr) };
-                let was = w[1] * bn + w[2] * w[4] + w[3] * w[5];
-                let now = sm * bn + vt * bt + vq * bq;
-                let e = x[6] + if left { -1. } else { 1. } * q / MU0.sqrt() * (was - now) * sg;
-                [w[0], w[0] * sm, w[0] * vt, w[0] * vq, bt, bq, e]
-            };
-            if sm >= 0. {
-                let f1 = plus(phys(&a, &ul), sl, &xl, &ul);
-                if al >= 0. { f1 } else { plus(f1, al, &inner(true), &xl) }
-            } else {
-                let f1 = plus(phys(&b, &ur), sr, &xr, &ur);
-                if ar <= 0. { f1 } else { plus(f1, ar, &inner(false), &xr) }
-            }
-        };
+        let (fl, fr) = (phys(&a), phys(&b));
+        let mid: [f64; 7] = std::array::from_fn(|q| 0.5 * (a[q] + b[q]));
+        let jump: [f64; 7] = std::array::from_fn(|q| b[q] - a[q]);
+        let (speeds, right, left) = waves(&mid, bn, g);
+        let (sl, sr) = (waves(&a, bn, g).0, waves(&b, bn, g).0);
+        // What each wave carries, in the plain variables, times its speed.
+        let mut d = [0.; 7];
+        for i in 0..7 {
+            let strength: f64 = (0..7).map(|q| left[i][q] * jump[q]).sum();
+            // Where a wave fans out through standing still, it must still spread (Harten and Hyman 1983).
+            let (s, open) = (speeds[i].abs(), (speeds[i] - sl[i]).max(sr[i] - speeds[i]).max(0.));
+            let s = if i != 1 && i != 3 && i != 5 && s < open { 0.5 * (s * s / open + open) } else { s };
+            for q in 0..7 { d[q] += s * strength * right[i][q] }
+        }
+        // The same in conserved amounts: mass, momenta, field, energy.
+        let v = [mid[1], mid[2], mid[3]];
+        let dm: [f64; 3] = std::array::from_fn(|q| d[0] * v[q] + mid[0] * d[q + 1]);
+        let de = d[6] / (g - 1.) + 0.5 * d[0] * (v[0] * v[0] + v[1] * v[1] + v[2] * v[2]) + mid[0] * (v[0] * d[1] + v[1] * d[2] + v[2] * d[3]) + (mid[4] * d[4] + mid[5] * d[5]) * k;
+        let spread = [d[0], dm[0], dm[1], dm[2], d[4], d[5], de];
+        let f: [f64; 7] = std::array::from_fn(|q| 0.5 * (fl[q] + fr[q] - spread[q]));
         // Back to the added field: take out the stress of the coils' own, which pushes on nothing.
         let s0 = 0.5 * (b0n * b0n + b0t * b0t) * k;
         let (fm, ft) = (f[1] - s0 + b0n * b0n * k, f[2] + b0n * b0t * k);
@@ -181,4 +177,49 @@ impl Medium<9> for Plasma {
         o[6] = f[4] * n[0] + psi * n[1];
         o
     }
+}
+
+/// The seven waves of a magnetized gas crossing a face: speeds, and the right and left eigenvectors of the plain variables density, speed
+/// across, along and around, field along and around, pressure. Order: fast, Alfven, slow, resting, slow, Alfven, fast.
+pub fn waves(s: &[f64; 7], bn: f64, g: f64) -> ([f64; 7], [[f64; 7]; 7], [[f64; 7]; 7]) {
+    let [rho, vn, _, _, bt, bq, p] = *s;
+    let q = (MU0 * rho).sqrt();
+    let (x, t2, a2) = (bn / q, (bt * bt + bq * bq) / (q * q), g * p / rho);
+    let (sum, a) = (a2 + x * x + t2, a2.sqrt());
+    // Difference of the two squared speeds, written so that it cannot lose digits.
+    let diff = ((a2 - x * x - t2).powi(2) + 4. * a2 * t2).sqrt();
+    let f2 = 0.5 * (sum + diff);
+    let s2 = a2 * x * x / f2;
+    let (cf, cs) = (f2.sqrt(), s2.sqrt());
+    let (af, as_) = if diff <= 1e-14 * sum { (1., 0.) } else { (((a2 - s2) / diff).clamp(0., 1.).sqrt(), ((f2 - a2) / diff).clamp(0., 1.).sqrt()) };
+    let t = (bt * bt + bq * bq).sqrt();
+    let (y, z) = if t > 1e-12 * bn.abs() && t > 0. { (bt / t, bq / t) } else { (std::f64::consts::FRAC_1_SQRT_2, std::f64::consts::FRAC_1_SQRT_2) };
+    let sg = if bn < 0. { -1. } else { 1. };
+    let h = rho.sqrt();
+    let (cff, css, qf, qs) = (cf * af, cs * as_, cf * af * sg, cs * as_ * sg);
+    // Fields are measured in tesla here and in units of sqrt(mu0) in the paper.
+    let m = MU0.sqrt();
+    let (bf, bs) = (a * af * h * m, a * as_ * h * m);
+    let r = [
+        [rho * af, -cff, qs * y, qs * z, bs * y, bs * z, rho * a2 * af],
+        [0., 0., -z, y, -z * sg * h * m, y * sg * h * m, 0.],
+        [rho * as_, -css, -qf * y, -qf * z, -bf * y, -bf * z, rho * a2 * as_],
+        [1., 0., 0., 0., 0., 0., 0.],
+        [rho * as_, css, qf * y, qf * z, -bf * y, -bf * z, rho * a2 * as_],
+        [0., 0., z, -y, -z * sg * h * m, y * sg * h * m, 0.],
+        [rho * af, cff, -qs * y, -qs * z, bs * y, bs * z, rho * a2 * af],
+    ];
+    let n = 0.5 / a2;
+    let (ef, es) = (n * a * af / (h * m), n * a * as_ / (h * m));
+    let hb = 0.5 * sg / (h * m);
+    let l = [
+        [0., -n * cff, n * qs * y, n * qs * z, es * y, es * z, n * af / rho],
+        [0., 0., -0.5 * z, 0.5 * y, -z * hb, y * hb, 0.],
+        [0., -n * css, -n * qf * y, -n * qf * z, -ef * y, -ef * z, n * as_ / rho],
+        [1., 0., 0., 0., 0., 0., -1. / a2],
+        [0., n * css, n * qf * y, n * qf * z, -ef * y, -ef * z, n * as_ / rho],
+        [0., 0., 0.5 * z, -0.5 * y, -z * hb, y * hb, 0.],
+        [0., n * cff, -n * qs * y, -n * qs * z, es * y, es * z, n * af / rho],
+    ];
+    ([vn - cf, vn - x.abs(), vn - cs, vn, vn + cs, vn + x.abs(), vn + cf], r, l)
 }

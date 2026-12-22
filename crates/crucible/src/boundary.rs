@@ -189,8 +189,7 @@ fn eddy(k: f64, e: f64, nu: f64) -> f64 {
 
 /// March the layer from the first edge station to the last. `wall[k]` is the wall condition at `edge[k]`.
 pub fn march(gas: &dyn LayerGas, edge: &[Edge], wall: &[Wall], opt: Options) -> Vec<Station> {
-    let env = |n: &str, d: f64| std::env::var(n).ok().and_then(|x| x.parse().ok()).unwrap_or(d);
-    let (d0, ratio, n) = (env("D0", 2e-4), env("RATIO", 1.04), env("NY", 290.) as usize);
+    let (d0, ratio, n) = (2e-4, 1.04, 290. as usize);
     let mut eta = vec![0.; n];
     for j in 1..n {
         eta[j] = eta[j - 1] + d0 * f64::powi(ratio, j as i32 - 1);
@@ -420,7 +419,7 @@ pub fn march(gas: &dyn LayerGas, edge: &[Edge], wall: &[Wall], opt: Options) -> 
                 let loss = |x: f64, v: f64| (-x).max(0.) / v.max(1e-30);
                 let nk = solve(&dk, &|j| gain(xk[j]) + unit * make[j] + two * f_[j] * back * k0[j], &|j| loss(xk[j], tk[j]) + unit * (fade[j] + near[j]) + two * f_[j] * back, Ok(0.), kt);
                 let ne = solve(&de, &|j| gain(xe[j]) + unit * (1.44 * fade[j] * make[j] + 2. * nu[j] * nu[j] * ev[j] * bend[j] * bend[j]) + two * f_[j] * back * e0[j], &|j| loss(xe[j], te[j]) + unit * 1.92 * (1. - 0.3 * (-rt[j] * rt[j]).exp()) * fade[j] + two * f_[j] * back, Ok(0.), et);
-                let mix = env("MIX", 0.3);
+                let mix = 0.3;
                 carried = Some((tk.iter().zip(&nk).map(|(a, b)| a + mix * (b.max(0.) - a)).collect(), te.iter().zip(&ne).map(|(a, b)| a + mix * (b.max(0.) - a)).collect()));
             }
             let nf = solve(&vis, &|j| beta * re / pr[j][0] - two * f_[j] * hist(0, j), &|j| beta * f_[j] + two * f_[j] * w0, Ok(0.), 1.);

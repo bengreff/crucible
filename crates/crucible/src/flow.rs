@@ -33,6 +33,11 @@ pub trait Medium<const N: usize>: Sync {
     fn room(&self, _w: &[f64; N]) -> f64 { f64::MAX }
     /// A typical size for number `q`, for when it is zero.
     fn scale(&self, _q: usize) -> f64 { 1. }
+    /// Share of the change `d` that one step may make in a cell's state `w`.
+    fn allowed(&self, w: &[f64; N], d: &[f64; N], cell: usize) -> f64 {
+        let a = self.wave(w, cell);
+        (0.3 * w[0] / d[0].abs().max(1e-300)).min(0.5 * a / (d[1] * d[1] + d[2] * d[2]).sqrt().max(1e-300)).min(1.)
+    }
 }
 
 /// The flux through a face on the edge of the mesh, given the state extrapolated to the face and the cell's own state.
@@ -46,6 +51,9 @@ pub struct Flow<'a, const N: usize, M: Medium<N>> {
     pub first_order: bool,
     /// Largest step, in units of the time a signal takes to cross a cell.
     pub cfl: f64,
+    /// Passes over the grid for each step's equations. Two do for a gas; a plasma in a strong field, whose magnetic waves are far faster
+    /// than its sound, needs about 20 to settle at all.
+    pub sweeps: usize,
     warm: bool,
     fx: Vec<[f64; N]>,
     lam: Vec<f64>,
@@ -93,7 +101,7 @@ impl<'a, const N: usize, M: Medium<N>> Flow<'a, N, M> {
     pub fn new(mesh: Mesh, medium: &'a M, edge: Boundary<'a, N>, w: Vec<[f64; N]>) -> Self {
         let (nf, nc) = (mesh.faces.len(), mesh.cells.len());
         assert_eq!(w.len(), nc);
-        Self { mesh, medium, edge, w, first_order: false, cfl: 1000., warm: false, jl: vec![], jr: vec![], inv: vec![], fx: vec![[0.; N]; nf], lam: vec![0.; nf], res: vec![[0.; N]; nc] }
+        Self { mesh, medium, edge, w, first_order: false, cfl: 1000., sweeps: 2, warm: false, jl: vec![], jr: vec![], inv: vec![], fx: vec![[0.; N]; nf], lam: vec![0.; nf], res: vec![[0.; N]; nc] }
     }
     /// Take over another solution of (nearly) the same engine, by interpolation between cell centers along and across the flow.
     pub fn restart_from<const K: usize, O: Medium<K>>(&mut self, other: &Flow<K, O>) {
@@ -295,8 +303,7 @@ impl<'a, const N: usize, M: Medium<N>> Flow<'a, N, M> {
             let flow = 0.5 * m.of[c].iter().map(|k| self.lam[*k as usize]).sum::<f64>();
             sum += (self.res[c][0] / (flow * w[0])).powi(2);
             let d = &dw[c];
-            let a = self.medium.wave(&w, c);
-            let mut k = (0.3 * w[0] / d[0].abs().max(1e-300)).min(0.5 * a / (d[1] * d[1] + d[2] * d[2]).sqrt().max(1e-300)).min(1.);
+            let mut k = self.medium.allowed(&w, d, c);
             for _ in 0..12 {
                 let n: [f64; N] = std::array::from_fn(|q| w[q] + k * d[q]);
                 if n.iter().all(|x| x.is_finite()) && self.medium.admissible(&n) { self.w[c] = n; break }
@@ -336,8 +343,7 @@ impl<'a, const N: usize, M: Medium<N>> Flow<'a, N, M> {
     /// March to rest: `watch` gives totals that must stop changing, each checked against its own size.
     pub fn settle(&mut self, tol: f64, max_steps: usize, par: bool, stop: Option<&AtomicBool>, watch: &dyn Fn(&Self) -> Vec<f64>) -> Settled {
         let mut last: Vec<f64> = vec![];
-        let env = |n: &str, d: usize| std::env::var(n).ok().and_then(|x| x.parse().ok()).unwrap_or(d);
-        let (every, sweeps) = (env("EVERY", 3), env("SWEEPS", 2));
+        let (every, sweeps) = (3, self.sweeps);
         let (mut calm, mut change, mut top) = (0, f64::MAX, self.cfl);
         let mut best = f64::MAX;
         for s in 1..=max_steps {
