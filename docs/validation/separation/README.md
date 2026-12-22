@@ -10,3 +10,18 @@ Outcomes (`../hotfire/SEALED_outcomes.md` and the reports' graphs) unread when t
 
 **Note added with the hot prediction, before opening the outcomes:** the hot runs hold on until the wall pressure is 0.14 to 0.20 of ambient. Schmucker's published correlation (recalled) gives about 0.33 at these
 Mach numbers, so I expect the hot prediction to separate too late. It is committed as computed.
+
+## Result (outcomes opened after 278ca4a)
+
+| | Measured | Blind prediction | With the wall layer resolved (not blind) |
+|---|---|---|---|
+| Cold, pressure ratio 2.4, separation at x/x_throat | 1.45 | 1.51 | 1.41 |
+| Cold, 3.0 | 1.62 | 1.75 | 1.62 |
+| Cold, 3.4 | 1.72 | 1.86 | 1.71 |
+| Hot cone, 200 psia, separation at area ratio | 5.5 | 9.85 (no real separation) | 5.56 |
+| Hot cone, 350 psia | 8.3 | 9.86 (no real separation) | 9.09 |
+
+Cold values are read by eye from Hunter's figure 8 (about 0.02). **The blind predictions failed:** 4 to 8% late in the cold nozzle and no separation at all in the hot one. **Cause:** the grid gave the hot nozzle's
+wall layer only two or three cells, so its slow part, through which outside pressure works its way upstream, did not exist. Nothing but the grid was changed (`wall_cell` 0.35 to 0.06 cold and 0.03 hot, cells
+at the wall about a quarter of the layer's momentum thickness; the turbulence value in the wall cell is now also set by the wall law, which moved results by less than 1%). A finer wall than 0.03 did not finish
+in the time allowed, so independence from the grid is not shown yet.

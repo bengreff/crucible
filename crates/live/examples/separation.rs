@@ -35,7 +35,7 @@ fn go(gpu: &std::sync::Arc<Gpu>, r: &Run) -> (Live, Vec<(f64, f64)>, f64, f64) {
     let (z0, zt, rt) = (r.contour.inlet().0, r.contour.throat().0, r.contour.throat().1);
     let at = if r.planar { 2. * rt } else { PI * rt * rt };
     let case = Case {
-        contour: r.contour.clone(), planar: r.planar, nr: r.nr, aspect: 1.5, wall_cell: 0.35, mdot: isen.flux * at * 0.99, p_design: r.p0, dp_inj: 0.3 * r.p0,
+        contour: r.contour.clone(), planar: r.planar, nr: r.nr, aspect: 1.5, wall_cell: std::env::var("WALLCELL").map_or(0.35, |v| v.parse().unwrap()), mdot: isen.flux * at * 0.99, p_design: r.p0, dp_inj: 0.3 * r.p0,
         rings: vec![Ring { share: 1., z: 0.5, h: r.sup.h0 }], release: smooth(z0, z0 + 0.35 * (zt - z0)), ramp: 0., p_air: r.p_air, t_air: 294.,
         wall_t: vec![(0., r.wall)], friction: true, turbulence: r.turbulence, local_time: true, cfl: 0.8, start: Start::Ignition,
     };

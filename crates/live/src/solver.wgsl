@@ -353,6 +353,12 @@ fn advance(@builtin(global_invocation_id) id: vec3u) {
   let ke = 0.5 * dot(na.yz, na.yz) / max(na.x, 1e-20);
   if (!(na.x > 1e-7) || !(na.w - ke > -1e30)) { na = old_a; nb = old_b; }
   nb = vec4f(clamp(nb.x, 0.0, na.x), clamp(nb.y, 0.0, na.x), max(nb.z, 0.0), 0.0);
+  if ((P.flags & 3u) == 3u && id.y == P.nr - 1u) {
+    // The cell at the wall sits in the logarithmic layer, where the working viscosity is kappa u_tau y.
+    let y = 0.5 * vol / length(o.zw);
+    let w = wall_layer(i, Cell(W[3u * c], W[3u * c + 1u]), W[3u * c + 2u], y);
+    nb.z = na.x * 0.41 * w.z * y;
+  }
   U[2u * c] = na; U[2u * c + 1u] = nb;
 }
 // Spalart-Allmaras production, destruction and the gradient-squared term [kg/(m s^2)].
