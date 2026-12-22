@@ -1,66 +1,19 @@
 //! What the user has set up, and the solver runs it leads to.
-use crate::{resolve::*, runs::Desk, view::{Frame, Shown}};
+use crate::{case::{self, Found}, doc::*, export::Paper, resolve::*, runs::Desk, view::{Frame, SHOCKS}};
 use bevy::prelude::Resource;
-use crucible::{assess::*, contour::Nozzle, cooling::{Cooling, Film, Place, Region, Regenerative, Size}, engine::*, injector::{Burning, Element, GasSide, Injector}, ledger::Ledger, plan::*, spec::*, spike::Profile};
+use crucible::{assess::*, case::{Answer, Assumptions, Case, Family, Note, Weight}, compare::{compare, Comparison}, injector::Burning, plan::*, runs::{Effort, Kind, Machine, Record, Run, Vary}, spec::*};
 use serde::{Deserialize, Serialize};
-use std::{collections::BTreeMap, path::PathBuf, sync::{atomic::{AtomicBool, Ordering}, mpsc, Mutex}, time::Instant};
+use std::{path::PathBuf, sync::{atomic::{AtomicBool, Ordering}, mpsc, Mutex}, time::Instant};
 
-#[derive(Clone, Copy, PartialEq, Serialize, Deserialize)]
-pub struct Inputs { pub kind: usize, pub ratio: f64, pub t_core: f64, pub p_mpa: f64, pub rt_mm: f64, pub contraction: f64, pub expansion: f64, pub chamber: f64, pub bell: bool, pub length: f64, pub start: f64, pub end: f64, pub half: f64, pub chart: bool, pub drawn: Option<[f64; 4]>, pub wall_t: f64, pub regen: bool, pub inj: Option<InjectorIn>, pub cool: CoolIn, #[serde(default)] pub spike: Option<SpikeIn> }
-/// A plug nozzle: share of the full spike kept, tilt of the throat [deg] if set by hand, and its profile if not the ideal one.
-#[derive(Clone, Copy, PartialEq, Serialize, Deserialize)]
-pub struct SpikeIn { pub length: f64, pub tilt: Option<f64>, pub profile: Profile }
-#[derive(Clone, Copy, PartialEq, Serialize, Deserialize)]
-pub struct InjectorIn { pub element: Element, pub elements: Option<usize>, pub drop_ox: f64, pub drop_fuel: f64, pub gas: GasSide, pub recessed: bool }
-/// How the wall is cooled: 0 held at a temperature, 1 channels, 2 channels then a glowing skirt, 3 glowing, 4 ablative.
-#[derive(Clone, Copy, PartialEq, Serialize, Deserialize)]
-pub struct CoolIn { pub kind: usize, pub metal: usize, pub channels: Option<f64>, pub width: Option<f64>, pub height: Option<f64>, pub wall: Option<f64>, pub inlet_mpa: Option<f64>, pub film: f64, pub skirt: f64, pub burn_s: f64 }
-impl CoolIn {
-    pub const NAMES: [&'static str; 5] = ["Held at a temperature", "Channels", "Channels, then a glowing skirt", "Glowing metal", "Ablative"];
-    fn build(&self, fuel: &str) -> Option<Cooling> {
-        let metal = crucible::cooling::metals().nth(self.metal).map(|m| m.name.clone());
-        let one = |v: Option<f64>| v.map(Size::One);
-        let regen = || Cooling::Regenerative(Regenerative { channels: one(self.channels), width_mm: one(self.width), height_mm: one(self.height), wall_mm: one(self.wall), inlet_pressure_mpa: self.inlet_mpa, material: metal.clone(), ..Regenerative::with(fuel) });
-        let glow = |m: Option<String>| Cooling::Radiative { material: m.unwrap_or("niobium_c103".into()), emissivity: 0.8, thickness_mm: 0.8 };
-        let base = match self.kind {
-            1 => regen(),
-            2 => Cooling::Regions(vec![Region { until: Some(Place::Nozzle(self.skirt)), cooling: regen() }, Region { until: None, cooling: glow(None) }]),
-            3 => glow(metal.clone()),
-            4 => Cooling::Ablative { material: crucible::cooling::ablators()[0].clone(), burn_time_s: self.burn_s },
-            _ => return None,
-        };
-        Some(if self.film > 0. { Cooling::Film(Film { coolant: fuel.into(), fraction: self.film, inlet_temperature_k: None, slot: Place::Injector, velocity_ratio: 1., wall: Box::new(base) }) } else { base })
-    }
-}
-/// Name, oxidizer, fuel, usual mixture ratio.
-pub const KINDS: [(&str, &str, &str, f64); 6] = [
-    ("Hydrogen and oxygen", "O2(L)", "H2(L)", 5.5),
-    ("Methane and oxygen", "O2(L)", "CH4(L)", 3.4),
-    ("Kerosene and oxygen", "O2(L)", "RP-1", 2.5),
-    ("N2O4 and MMH", "N2O4(L)", "CH6N2(L)", 1.9),
-    ("Alcohol and oxygen", "O2(L)", "C2H5OH(L)", 1.6),
-    ("Nuclear thermal (hot hydrogen)", "", "", 0.),
-];
-impl Default for Inputs {
-    fn default() -> Self { Self { kind: 0, ratio: 5.5, t_core: 2700., p_mpa: 7., rt_mm: 60., contraction: 3.5, expansion: 20., chamber: 4., bell: true, length: 0.8, start: 28.8, end: 9., half: 15., chart: true, drawn: None, wall_t: 700., regen: true, inj: None, cool: CoolIn { kind: 1, metal: usize::MAX, channels: None, width: None, height: None, wall: None, inlet_mpa: None, film: 0., skirt: 10., burn_s: 100. }, spike: None } }
-}
-impl Inputs {
-    pub fn nuclear(&self) -> bool { self.kind == KINDS.len() - 1 }
-    pub fn spec(&self) -> Spec {
-        let k = KINDS[self.kind];
-        let feed = if self.nuclear() { Feed::Heated { gas: "H2".into(), temperature_k: self.t_core } } else { Feed::Burned { oxidizer: k.1.into(), fuel: BTreeMap::from([(k.2.into(), 1.)]), mixture_ratio: self.ratio } };
-        let nozzle = if let Some(k) = self.spike { NozzleSpec::Spike { length: k.length, tilt_deg: k.tilt, profile: k.profile } } else if let Some(radii) = self.drawn { NozzleSpec::Drawn { start_deg: self.start, length: self.length, radii } } else if !self.bell { NozzleSpec::Cone { half_deg: self.half } } else if self.chart { NozzleSpec::RaoBell { length: self.length } } else { NozzleSpec::Bell { start_deg: self.start, end_deg: self.end, length: self.length } };
-        Spec {
-            name: k.0.into(), feed, pressure_mpa: self.p_mpa, burning: None, uncertain: BTreeMap::new(),
-            shape: Shape { throat_radius_mm: self.rt_mm, contraction: self.contraction, expansion: self.expansion, cylinder: self.chamber, converge_deg: 30., upstream_radius: 1.5, downstream_radius: 0.382, nozzle },
-            wall: WallSpec { temperature_k: self.wall_t, regenerative: self.regen && (self.cool.kind == 0 || self.spike.is_some()), cooling: self.cool.build(if self.nuclear() { "H2(L)" } else { k.2 }).filter(|_| self.spike.is_none()) },
-            injector: self.inj.filter(|_| !self.nuclear()).map(|j| Injector { elements: j.elements, drop_oxidizer: j.drop_ox, drop_fuel: j.drop_fuel, recessed: j.recessed, film: self.cool.film, ..Injector::new(j.element, j.gas) }),
-        }
-    }
-    /// Keep the present wall, but as one that can be pulled about.
-    pub fn draw_by_hand(&mut self) {
-        if let Nozzle::Drawn { start_deg, length, radii } = self.spec().chamber().drawn() { (self.start, self.length, self.drawn) = (start_deg, length, Some(radii)); }
-    }
+/// The engine a new window starts with.
+pub fn start() -> Case {
+    let mut s = Spec {
+        name: String::new(), feed: Feed::Burned { oxidizer: "O2(L)".into(), fuel: [("H2(L)".to_string(), 1.)].into(), mixture_ratio: 5.5 }, pressure_mpa: 7., burning: None, uncertain: Default::default(), injector: None,
+        shape: Shape { throat_radius_mm: 60., contraction: 3.5, expansion: 20., cylinder: 4., converge_deg: 30., upstream_radius: 1.5, downstream_radius: 0.382, nozzle: NozzleSpec::RaoBell { length: 0.8 } },
+        wall: WallSpec { temperature_k: 700., regenerative: true, cooling: Some(crucible::cooling::Cooling::Regenerative(crucible::cooling::Regenerative::with("H2(L)"))) },
+    };
+    s.name = crate::feed::title(&s);
+    Case::Gas(s)
 }
 /// Pressure of the standard atmosphere [Pa] at a height [km], by its seven layers (US Standard Atmosphere 1976).
 pub fn air(km: f64) -> f64 {
@@ -76,24 +29,17 @@ pub fn air(km: f64) -> f64 {
     p
 }
 
-/// The numbers on show, for the current engine and the pinned one alike.
+pub struct Solved { pub case: Case, pub assume: Assumptions, pub out: Answer, pub frame: Frame, pub found: Vec<Found>, pub full: Option<Assessment>, pub burn: Option<Burning>, /** Outside pressure the picture is for: 0 unless the inside feels it. */ pub felt: f64 }
+/// An engine set aside to compare with.
 #[derive(Clone)]
-pub struct Card { pub values: [f64; 7], pub bands: Option<[(f64, f64); 7]>, pub t: f64, pub heat: f64, pub ideal: f64, pub ledger: Ledger }
-impl Card {
-    pub fn quick(spec: &Spec, o: &Outcome) -> Self {
-        let b = spec.burning_range()[0];
-        Card { values: numbers(o, b), bands: None, t: o.chamber.t, heat: o.heat, ideal: o.ideal_isp, ledger: ledger(o, b) }
-    }
-    pub fn assessed(a: &Assessment) -> Self {
-        let b = QUANTITIES.map(|q| a.bands.get(q.0));
-        Card { values: b.map(|b| b.map_or(f64::NAN, |b| b.central)), bands: Some(b.map(|b| b.map_or((f64::NAN, f64::NAN), |b| (b.lo(), b.hi())))), t: a.chamber_temperature, heat: a.wall_heat_w, ideal: a.ideal_isp, ledger: a.ledger }
-    }
-}
-pub struct Solved { pub inputs: Inputs, pub out: Outcome, pub frame: Frame, pub seconds: f64, pub card: Card, pub full: Option<Assessment>, pub notes: Vec<String>, pub burn: Option<Burning>, /** Outside pressure the picture is for: 0 unless the inside feels it. */ pub felt: f64 }
+pub struct Pinned { pub case: Case, pub assume: Assumptions, pub found: Vec<Found>, pub full: Option<Assessment> }
 pub type Wait<T> = Option<Mutex<mpsc::Receiver<T>>>;
+pub struct Said { pub text: String, pub bad: bool, pub at: Instant }
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Dock { Shape, Wall, Vary }
 
 /// The compute the user allows, and what is done with it.
-#[derive(Clone, Copy, PartialEq)]
+#[derive(Clone, Copy, PartialEq, Serialize, Deserialize)]
 pub struct Compute {
     pub auto: bool,
     pub budget: Budget,
@@ -104,118 +50,125 @@ pub struct Compute {
     /// Where the numbers and their error band are worked out: here or on backhouse. The pictures are always made here.
     pub away: bool,
 }
-/// Something to vary, and what came of it.
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub enum Knob { Ratio, Pressure, Expansion, Contraction, Chamber, Throat, Length }
-impl Knob {
-    pub const ALL: [Knob; 7] = [Knob::Ratio, Knob::Pressure, Knob::Expansion, Knob::Contraction, Knob::Chamber, Knob::Throat, Knob::Length];
-    pub fn name(self) -> &'static str { match self { Knob::Ratio => "Mixture ratio", Knob::Pressure => "Chamber pressure (MPa)", Knob::Expansion => "Expansion ratio", Knob::Contraction => "Contraction ratio", Knob::Chamber => "Chamber length (throat radii)", Knob::Throat => "Throat radius (mm)", Knob::Length => "Nozzle length (% of a cone, or of the full spike)" } }
-    fn get(self, i: &Inputs) -> f64 { match self { Knob::Ratio => i.ratio, Knob::Pressure => i.p_mpa, Knob::Expansion => i.expansion, Knob::Contraction => i.contraction, Knob::Chamber => i.chamber, Knob::Throat => i.rt_mm, Knob::Length => i.spike.map_or(i.length, |k| k.length) * 100. } }
-    fn set(self, i: &mut Inputs, v: f64) { match self { Knob::Ratio => i.ratio = v, Knob::Pressure => i.p_mpa = v, Knob::Expansion => { i.expansion = v; if i.bell && i.chart && i.drawn.is_none() { if let Nozzle::Bell { start_deg, end_deg, .. } = crucible::design::rao_bell(v, 0.8) { (i.start, i.end) = (start_deg, end_deg); } } } Knob::Contraction => i.contraction = v, Knob::Chamber => i.chamber = v, Knob::Throat => i.rt_mm = v, Knob::Length => if let Some(k) = &mut i.spike { k.length = v / 100. } else { i.length = v / 100.; i.chart = false; } } }
-    fn range(self, i: &Inputs) -> (f64, f64) { let v = self.get(i); match self { Knob::Ratio => (0.6 * v, 1.5 * v), Knob::Length => if i.spike.is_some() { (10., 100.) } else { (55., 110.) }, Knob::Contraction => (1.8, 8.), Knob::Chamber => (1., 10.), Knob::Expansion => ((0.3 * v).max(4.), (3. * v).min(200.)), _ => (0.35 * v, (2.5 * v).min(if self == Knob::Pressure { 25. } else { 500. })) } }
-}
-/// One point of a sweep: the setting, vacuum Isp, Isp at the chosen altitude (none if the flow would separate), thrust, peak heat flux.
-pub type Point = (f64, f64, Option<f64>, f64, f64);
-#[derive(Clone)]
-pub struct Sweep { pub base: Inputs, pub points: Vec<Point> }
 
 #[derive(Resource)]
 pub struct Lab {
-    pub now: Inputs, pub compute: Compute, pub flat: bool, pub shown: Shown, pub tracers: bool, pub km: f64, pub vacuum: bool,
-    sent: Option<(Inputs, f64)>, pub job: Wait<Result<Solved, String>>, pub band: Wait<(Inputs, Result<(Assessment, Option<Outcome>), String>)>, stop: &'static AtomicBool, pub band_error: Option<String>, band_for: Option<(Inputs, Compute)>, moved: Instant, pub plan: Option<Plan>, pilot: Option<f64>,
-    pub got: Option<Solved>, pub pinned: Option<Card>, pub error: Option<String>, pub saved: Option<PathBuf>,
+    pub now: Case, pub assume: Assumptions, pub compute: Compute, pub flat: bool, /** What the picture shows, by its key. */ pub shown: String, pub tracers: bool, pub km: f64, pub vacuum: bool,
+    pub doc: Doc, pub session: Option<PathBuf>, pub remembered: String, pub asked: Option<Asked>, /** Files to answer dialogs with, last first: for tests. */ pub answers: Vec<PathBuf>, pub said: Option<Said>, pub shown_file: Option<PathBuf>, pub paper: Paper,
+    sent: Option<(Case, Assumptions, f64)>, pub job: Wait<Result<Solved, String>>, pub band: Wait<(Case, Assumptions, Result<(Assessment, Option<Answer>), String>)>, stop: &'static AtomicBool, pub band_error: Option<String>, band_for: Option<(Case, Assumptions, Compute)>, moved: Instant, pub plan: Option<Plan>, pilot: Option<f64>,
+    pub got: Option<Solved>, pub pinned: Option<Pinned>, pub versus: Option<Comparison>, pub error: Option<String>,
     /// The resolved flow: the chip's worker, what it was asked for, and its newest answer for the engine on show.
-    chip: Mutex<Chip>, asked: Vec<Task>, pub fine: Option<Resolved>, fine_for: Option<Inputs>, pub progress: Option<f32>, pub trouble: Option<String>, pub chip_name: String, next_id: u64, pace: f64,
-    pub knob: Knob, pub sweep: Option<Sweep>, pub sweeping: Wait<Sweep>,
+    chip: Mutex<Chip>, asked_chip: Vec<Task>, pub fine: Option<Resolved>, fine_for: Option<Case>, pub progress: Option<f32>, pub trouble: Option<String>, pub chip_name: String, next_id: u64, pace: f64,
+    pub dock: Dock, /** The curve along the wall on show, or all of them. */ pub curve: Option<&'static str>, /** One input to vary around the engine on the controls, and the run that did it last. */ pub vary: Option<Vary>, pub vary_band: bool, pub varied: Option<String>,
     /// Where the cursor points in the engine: z and r in meters.
     pub probe: Option<(f64, f64)>,
     /// Set when the picture must be redrawn.
-    pub dirty: bool, pub panels: [f32; 3],
+    pub dirty: bool, pub panels: [f32; 4],
     /// Color range of the picture on show, worked out when it is drawn.
     pub range: (f32, f32),
+    /// The part of the flat picture on show when zoomed in, and a wish to see all of it again.
+    pub seen: Option<[f64; 4]>, pub refit: bool, /** The mouse is busy with the interface, not the picture. */ pub taken: bool,
+    /// A picture of the cut-open engine wanted for a figure.
+    pub snap: Option<Paper>,
+    pub memory: crate::shape::Memory, families: Vec<(Case, Assumptions)>, pub help: bool,
     /// The list of runs, and what of it is on show.
     pub desk: Desk,
 }
-impl Default for Lab {
-    fn default() -> Self {
+impl Default for Lab { fn default() -> Self { Self::with(Desk::default()) } }
+impl Lab {
+    pub fn with(desk: Desk) -> Self {
         let cores = std::thread::available_parallelism().map_or(4, |n| n.get());
         let cores = cores.saturating_sub(2).max(1);
         Self {
-            now: Inputs::default(), compute: Compute { auto: true, budget: Budget { seconds: 20., cores }, manual: Plan { nr: 24, band_nr: 12, cores, seconds: 0. }, fine_nr: 64, gpu_share: 0.7, away: false },
-            flat: true, shown: Shown::Temperature, tracers: true, km: 0., vacuum: false,
-            sent: None, job: None, band: None, stop: Box::leak(Box::new(AtomicBool::new(false))), band_error: None, band_for: None, moved: Instant::now(), plan: None, pilot: None, got: None, pinned: None, error: None, saved: None,
-            chip: Mutex::new(Chip::start()), asked: vec![], fine: None, fine_for: None, progress: None, trouble: None, chip_name: String::new(), next_id: 1, pace: 5e7,
-            knob: Knob::Ratio, sweep: None, sweeping: None, probe: None, dirty: false, panels: [0.; 3], range: (0., 1.), desk: Desk::default(),
+            now: start(), assume: Assumptions::default(), compute: Compute { auto: true, budget: Budget { seconds: 20., cores }, manual: Plan { nr: 24, band_nr: 12, cores, seconds: 0. }, fine_nr: 64, gpu_share: 0.7, away: false },
+            flat: true, shown: "temperature".into(), tracers: true, km: 0., vacuum: false,
+            doc: Doc::default(), session: None, remembered: String::new(), asked: None, answers: vec![], said: None, shown_file: None, paper: Paper::default(),
+            sent: None, job: None, band: None, stop: Box::leak(Box::new(AtomicBool::new(false))), band_error: None, band_for: None, moved: Instant::now(), plan: None, pilot: None, got: None, pinned: None, versus: None, error: None,
+            chip: Mutex::new(Chip::start()), asked_chip: vec![], fine: None, fine_for: None, progress: None, trouble: None, chip_name: String::new(), next_id: 1, pace: 5e7,
+            dock: Dock::Shape, curve: None, vary: None, vary_band: false, varied: None, probe: None, dirty: false, panels: [0.; 4], range: (0., 1.), seen: None, refit: false, taken: false, snap: None, memory: Default::default(), families: vec![], help: false, desk,
         }
     }
-}
-impl Lab {
     pub fn p_air(&self) -> f64 { if self.vacuum { 0. } else { air(self.km) } }
+    fn current(&self, s: &Solved) -> bool { s.case == self.now && s.assume == self.assume }
     /// The picture on show: the resolved flow once it is there, the quick one until then.
     pub fn frame(&self) -> Option<&Frame> {
         if let (true, Some(o)) = (self.desk.on, &self.desk.opened) { return Some(&o.frame) }
-        match (&self.fine, self.fine_for == Some(self.now)) { (Some(f), true) => Some(&f.frame), _ => self.got.as_ref().map(|g| &g.frame) }
+        match (&self.fine, self.fine_for.as_ref() == Some(&self.now) && self.resolves()) { (Some(f), true) => Some(&f.frame), _ => self.got.as_ref().map(|g| &g.frame) }
     }
+    /// What the picture shows, where the engine on show has it.
+    pub fn key(&self) -> String { match self.frame() { Some(f) if self.shown != SHOCKS && f.layer(&self.shown).is_none() => f.layers.first().map_or(SHOCKS.into(), |l| l.key.to_string()), _ => self.shown.clone() } }
+    /// Whether the resolved flow can take this engine on: one wall around an axis, and the full physics.
+    pub fn resolves(&self) -> bool { self.now.gas().is_some_and(|s| !matches!(s.shape.nozzle, NozzleSpec::Spike { .. })) && self.assume.is_best() }
     /// Cells across for the resolved flow that the budget allows on this chip.
     pub fn fine_nr(&self) -> usize {
         if !self.compute.auto { return self.compute.fine_nr }
-        let ring = self.got.as_ref().map_or(5., |g| g.out.field.nz as f64 / g.out.field.nr as f64 * 2. / 1.5);
+        let ring = self.got.as_ref().and_then(|g| g.out.gas()).map_or(5., |o| o.field.nz as f64 / o.field.nr as f64 * 2. / 1.5);
         (3..=24).map(|k| 16 * k).filter(|n| work_for(ring, *n) < self.pace * self.compute.gpu_share * self.compute.budget.seconds).max().unwrap_or(48)
     }
-    fn ask(&mut self, nr: usize) {
-        let Some(g) = &self.got else { return };
-        let o = &g.out;
+    fn ask_chip(&mut self, nr: usize) {
+        let (Some(o), Some(spec)) = (self.got.as_ref().and_then(|g| g.out.gas()), self.now.gas()) else { return };
         let theta = o.wall_p.iter().zip(&o.layer).map(|(w, l)| (w.0, l.theta)).collect();
         // What the time allows on this grid, within reason: a separated flow can use several times what an attached one needs.
         let nz = o.field.nz as f64 / o.field.nr as f64 * 2. / 1.5 * nr as f64;
         let time = if self.compute.auto { self.compute.budget.seconds } else { 600. };
         let patience = (self.pace * self.compute.gpu_share * time / (nz * nz * nr as f64)).clamp(120., 800.) as u64;
-        let returned = match &o.walls { Some(w) => w.circuits.iter().filter(|k| k.propellant).map(|k| k.dh * k.mdot).sum::<f64>() / o.mdot, None if self.now.regen && self.now.cool.kind == 0 => o.heat / o.mdot, None => 0. };
-        let t = Task { id: 0, spec: self.now.spec(), nr, p_air: self.p_air(), share: self.compute.gpu_share, theta, wall_t: o.walls.as_ref().map_or(vec![], |w| w.sites.iter().map(|s| (s.z, s.t_hot)).collect()), returned, patience };
-        if self.asked.iter().any(|a| a.nr == t.nr && a.spec == t.spec && a.p_air == t.p_air) { return }
+        let returned = match &o.walls { Some(w) => w.circuits.iter().filter(|k| k.propellant).map(|k| k.dh * k.mdot).sum::<f64>() / o.mdot, None if spec.wall.regenerative && spec.wall.cooling.is_none() => o.heat / o.mdot, None => 0. };
+        let t = Task { id: 0, spec: spec.clone(), nr, p_air: self.p_air(), share: self.compute.gpu_share, theta, wall_t: o.walls.as_ref().map_or(vec![], |w| w.sites.iter().map(|s| (s.z, s.t_hot)).collect()), returned, patience };
+        if self.asked_chip.iter().any(|a| a.nr == t.nr && a.spec == t.spec && a.p_air == t.p_air) { return }
         // A new engine or altitude forgets what was asked before.
-        self.asked.retain(|a| a.spec == t.spec && a.p_air == t.p_air);
-        self.asked.push(t.clone());
+        self.asked_chip.retain(|a| a.spec == t.spec && a.p_air == t.p_air);
+        self.asked_chip.push(t.clone());
         self.next_id += 1;
         let _ = self.chip.lock().unwrap().tx.send(Task { id: self.next_id, ..t });
     }
-    /// Solve a row of engines that differ in one thing.
-    pub fn run_sweep(&mut self) {
-        let (tx, rx) = mpsc::channel();
-        let (knob, base, p_air, cores) = (self.knob, self.now, self.p_air(), self.compute.budget.cores);
-        std::thread::spawn(move || {
-            use rayon::prelude::*;
-            let (a, b) = knob.range(&base);
-            let pool = rayon::ThreadPoolBuilder::new().num_threads(cores.max(1)).build().unwrap();
-            let points = pool.install(|| (0..15).into_par_iter().with_max_len(1).filter_map(|k| {
-                let v = a + (b - a) * k as f64 / 14.;
-                let mut i = base;
-                knob.set(&mut i, v);
-                let spec = i.spec();
-                let o = std::panic::catch_unwind(|| run(&spec.engine(), &Settings { nr: 12, outside: air_for(p_air), ..Default::default() })).ok().filter(|o| o.converged)?;
-                let n = numbers(&o, spec.burning_range()[0]);
-                let here = (o.feels_air() || o.wall_p.last()?.1 > 0.35 * p_air).then(|| o.thrust_at(p_air) / n[4] / 9.80665);
-                Some((v, n[0], here, n[2], o.peak_heat()))
-            }).collect());
-            let _ = tx.send(Sweep { base, points });
-        });
-        self.sweeping = Some(Mutex::new(rx));
+
+    /// The input to vary and its values, kept to what the engine on the controls has.
+    pub fn vary_now(&mut self) -> Vary {
+        let s = &self.now;
+        if self.vary.as_ref().and_then(|v| s.input(&v.input)).is_none() { self.vary = s.input("expansion").or_else(|| s.inputs().next()).and_then(|i| Vary::new(i, s, 11)); }
+        self.vary.clone().unwrap()
     }
+    /// Put a sweep around the engine on the controls onto the list of runs, and start it.
+    pub fn sweep(&mut self) {
+        let vary = self.vary_now();
+        let name = format!("{}: {}", self.now.name(), self.now.input(&vary.input).unwrap().name.to_lowercase());
+        let run = Run { name, engine: self.now.clone(), assume: self.assume.clone(), kind: Kind::Sweep { vary, band: self.vary_band }, effort: Effort::Quick, machine: Machine::ThisMac, cores: 0 };
+        if let Err(e) = run.engine.check().and_then(|_| run.check()) { self.complain(format!("This cannot be run: {e}.")); return }
+        let r = Record::new(run);
+        self.varied = Some(r.id.clone());
+        let id = r.id.clone();
+        self.desk.shelf.add(r);
+        self.desk.shelf.proceed(&id);
+    }
+    /// Go to another family of engines: to the one used there last, or that family's example.
+    pub fn family(&mut self, f: Family) {
+        if self.now.family() == f { return }
+        self.families.retain(|c| c.0.family() != self.now.family());
+        self.families.push((self.now.clone(), self.assume.clone()));
+        let (c, a) = self.families.iter().find(|c| c.0.family() == f).cloned().unwrap_or_else(|| (if f == Family::Gas { start() } else { f.example() }, Assumptions::default()));
+        self.put_on(c, a);
+    }
+    /// Set the present engine aside to compare with.
+    pub fn pin(&mut self) { if let Some(g) = self.got.as_ref().filter(|g| self.current(g)) { self.pinned = Some(Pinned { case: g.case.clone(), assume: g.assume.clone(), found: g.found.clone(), full: g.full.clone() }); self.weigh(); } }
+    /// The present engine against the pinned one, once both have their error bands.
+    fn weigh(&mut self) { self.versus = match (&self.pinned, &self.got) { (Some(p), Some(g)) => match (&g.full, &p.full) { (Some(a), Some(b)) if a.engine != b.engine || a.assume != b.assume => compare(a, b, None).ok(), _ => None }, _ => None }; }
+    /// Bring the pinned engine back to the controls, and pin the present one instead.
+    pub fn swap(&mut self) { if let Some(p) = self.pinned.take() { self.pin(); let (f, s) = (self.doc.file.clone(), self.doc.saved.clone()); self.put_on(p.case, p.assume); (self.doc.file, self.doc.saved) = (f, s); } }
 
     /// Collect finished work and start what is missing.
     pub fn tick(&mut self) {
+        self.answered();
         if self.desk.tick() { self.dirty = true; }
-        // The resolved flow and the sweep.
+        // The resolved flow.
         let shared = self.chip.lock().unwrap().shared.clone();
         {
             let mut sh = shared.lock().unwrap();
             if let Some(d) = sh.done.take() {
-                if d.id == self.next_id { (self.fine, self.fine_for, self.dirty) = (Some(d), Some(self.now), true); }
+                if d.id == self.next_id { (self.fine, self.fine_for, self.dirty) = (Some(d), self.asked_chip.last().map(|a| Case::Gas(a.spec.clone())), true); }
             }
             self.progress = sh.progress.filter(|p| p.0 == self.next_id).map(|p| p.1);
             (self.trouble, self.chip_name, self.pace) = (sh.trouble.clone(), sh.chip.clone(), sh.pace);
         }
-        if let Some(s) = self.sweeping.as_ref().and_then(|j| j.lock().unwrap().try_recv().ok()) { (self.sweep, self.sweeping) = (Some(s), None); }
         // The quick steady answer.
         let done = self.job.as_ref().and_then(|j| j.lock().unwrap().try_recv().ok());
         if let Some(r) = done {
@@ -224,71 +177,119 @@ impl Lab {
                 Ok(mut s) => {
                     self.pilot = Some(s.out.seconds / work(12));
                     // Only the altitude changed: the numbers in vacuum and at sea level, and their bands, still stand.
-                    if let Some(old) = self.got.take().filter(|o| o.inputs == s.inputs && o.full.is_some()) { (s.card, s.full, s.notes) = (old.card, old.full, old.notes); }
-                    self.got = Some(s); self.error = None; self.dirty = true; }
+                    if let Some(old) = self.got.take().filter(|o| o.case == s.case && o.assume == s.assume && o.full.is_some()) { (s.found, s.full) = (old.found, old.full); }
+                    (self.got, self.error, self.dirty) = (Some(s), None, true);
+                    self.weigh();
+                }
                 Err(e) => self.error = Some(e),
             }
         }
-        if self.job.is_none() && self.sent != Some((self.now, self.felt())) {
+        let felt = self.felt();
+        if self.job.is_none() && !self.sent.as_ref().is_some_and(|s| s.0 == self.now && s.1 == self.assume && s.2 == felt) {
             let (tx, rx) = mpsc::channel();
-            let (i, felt) = (self.now, self.felt());
+            let (c, assume) = (self.now.clone(), self.assume.clone());
+            self.sent = Some((c.clone(), assume.clone(), felt));
             std::thread::spawn(move || {
-                let t = Instant::now();
-                let spec = i.spec();
-                let r = std::panic::catch_unwind(|| run(&spec.engine(), &Settings { nr: 12, outside: air_for(felt), ..Default::default() }));
-                let _ = tx.send(match r {
-                    Ok(o) if o.converged && o.isp_vac.is_finite() => Ok(Solved { inputs: i, seconds: t.elapsed().as_secs_f64(), card: Card::quick(&spec, &o), notes: warnings(&spec, &o), frame: Frame::steady(&o, felt), burn: spec.burn(), out: o, full: None, felt }),
-                    Ok(_) => Err("The flow did not settle for this shape. The picture shows the last engine that did.".into()),
-                    Err(_) => Err("This combination is outside what the gas model covers. The picture shows the last engine that worked.".into()),
-                });
+                let _ = tx.send(case::quick(&c, &assume, air_for(felt)).map(|o| Solved { found: case::found(&o, None), frame: Frame::of(&o.view(felt)), out: o, full: None, burn: c.gas().and_then(|s| s.burn()), felt, case: c, assume }));
             });
-            (self.job, self.sent, self.moved, self.saved) = (Some(Mutex::new(rx)), Some((i, felt)), Instant::now(), None);
+            (self.job, self.moved) = (Some(Mutex::new(rx)), Instant::now());
         }
         // Once the shape has been left alone, spend the budget on it.
         let done = self.band.as_ref().and_then(|j| j.lock().unwrap().try_recv().ok());
-        if let Some((i, r)) = done {
+        if let Some((i, assume, r)) = done {
             self.band = None;
             match (&mut self.got, r) {
-                (Some(s), Ok((a, o))) if s.inputs == i => {
-                    (s.card, s.notes) = (Card::assessed(&a), a.warnings.clone());
+                (Some(s), Ok((a, o))) if s.case == i && s.assume == assume => {
                     // A plug nozzle's picture stays the quick one unless this run knows the altitude on show.
-                    if let Some(o) = o.filter(|o| !o.feels_air() || o.outside.iter().any(|q| (q.0 - s.felt).abs() < 1.)) { (s.frame, s.out) = (Frame::steady(&o, s.felt), o); }
+                    if let Some(o) = o.filter(|o| o.gas().is_none_or(|o| !o.feels_air() || o.outside.iter().any(|q| (q.0 - s.felt).abs() < 1.))) { (s.frame, s.out) = (Frame::of(&o.view(s.felt)), o); }
+                    s.found = case::found(&s.out, Some(&a));
                     (s.full, self.band_error, self.dirty) = (Some(a), None, true);
+                    self.weigh();
                 }
                 (_, Err(e)) if i == self.now && e != "stopped" => self.band_error = Some(e),
                 _ => {}
             }
         }
-        let want = (self.now, self.compute);
-        let ready = self.got.as_ref().is_some_and(|s| s.inputs == self.now) && self.job.is_none();
-        // The resolved flow knows one wall around an axis, no spike.
-        if ready && self.now.spike.is_none() && self.moved.elapsed().as_secs_f64() > 0.8 {
-            // First a coarse resolved flow within seconds, then the one the budget allows.
-            let full = self.fine_nr();
-            let have = self.fine.as_ref().filter(|f| self.fine_for == Some(self.now) && f.p_air == self.p_air()).map_or(0, |f| f.nr);
-            if full >= 48 && have == 0 { self.ask(48.min(full)); } else if full > have && have > 0 { self.ask(full); }
-        }
+        let want = (&self.now, &self.assume, self.compute);
+        let same_job = |w: &(Case, Assumptions, Compute)| w.0 == *want.0 && w.1 == *want.1 && same(&w.2, &want.2);
+        let ready = self.got.as_ref().is_some_and(|s| self.current(s)) && self.job.is_none();
+        let settled = self.moved.elapsed().as_secs_f64();
         // A solve for an engine or a budget no longer wanted gives up its cores.
-        if self.band.is_some() && self.band_for.is_some_and(|w| w.0 != want.0 || !same(&w.1, &want.1)) { self.stop.store(true, Ordering::Relaxed); }
-        if ready && self.job.is_none() && self.band.is_none() && !self.band_for.is_some_and(|w| w.0 == want.0 && same(&w.1, &want.1)) && self.moved.elapsed().as_secs_f64() > 1.2 {
-            let p = if self.compute.auto { plan(&self.compute.budget, self.pilot.unwrap_or(1e-3), 3) } else { self.compute.manual };
+        if self.band.is_some() && self.band_for.as_ref().is_some_and(|w| !same_job(w)) { self.stop.store(true, Ordering::Relaxed); }
+        if ready && self.band.is_none() && !self.band_for.as_ref().is_some_and(same_job) && settled > 1.2 {
+            let p = if self.compute.auto { plan(&self.compute.budget, self.pilot.unwrap_or(1e-3), pairs(&self.now, &self.assume)) } else { self.compute.manual };
             let (tx, rx) = mpsc::channel();
-            let i = self.now;
+            let (i, assume, c) = (self.now.clone(), self.assume.clone(), self.compute);
             // One small flag per solve, never freed, so that an old solve cannot hear a new one's.
             self.stop = Box::leak(Box::new(AtomicBool::new(false)));
-            let (stop, c) = (self.stop, self.compute);
+            let stop = self.stop;
+            self.band_for = Some((i.clone(), assume.clone(), c));
+            let away = c.away;
             std::thread::spawn(move || {
-                let r = if c.away { crate::remote::solve(&Request { spec: i.spec(), budget: c.budget, plan: (!c.auto).then_some(c.manual) }, stop).map(|a| (a, None)) } else { assess_until(&i.spec(), &p, Some(stop)).map(|(a, o)| (a, Some(o))) };
-                let _ = tx.send((i, r));
+                let r = if away { crate::remote::solve(&Request { engine: i.clone(), assume: assume.clone(), budget: c.budget, plan: (!c.auto).then_some(c.manual) }, stop).map(|a| (a, None)) } else { std::panic::catch_unwind(|| assess_as(&i, &assume, &p, Watch { stop: Some(stop), tell: None })).unwrap_or_else(|_| Err("outside what the gas model covers".into())).map(|(a, o)| (a, Some(o))) };
+                let _ = tx.send((i, assume, r));
             });
-            (self.band, self.band_for, self.plan, self.band_error) = (Some(Mutex::new(rx)), Some(want), (!c.away || !c.auto).then_some(p), None);
+            (self.band, self.plan, self.band_error) = (Some(Mutex::new(rx)), (!away || !c.auto).then_some(p), None);
+        }
+        if ready && self.resolves() && settled > 0.8 {
+            // First a coarse resolved flow within seconds, then the one the budget allows.
+            let full = self.fine_nr();
+            let have = self.fine.as_ref().filter(|f| self.fine_for.as_ref() == Some(&self.now) && f.p_air == self.p_air()).map_or(0, |f| f.nr);
+            if full >= 48 && have == 0 { self.ask_chip(48.min(full)); } else if full > have && have > 0 { self.ask_chip(full); }
         }
     }
     /// The outside pressure the engine's inside feels: a plug nozzle's jet is shaped by it, a full bell's is not.
-    pub fn felt(&self) -> f64 { if self.now.spike.is_some() { self.p_air() } else { 0. } }
+    pub fn felt(&self) -> f64 { if self.now.gas().is_some_and(|s| matches!(s.shape.nozzle, NozzleSpec::Spike { .. })) { self.p_air() } else { 0. } }
     pub fn touch(&mut self) { self.moved = Instant::now(); }
+    /// Whether every answer for the engine on the controls is in.
+    pub fn done(&self) -> bool { self.got.as_ref().is_some_and(|s| s.full.is_some() && self.current(s)) && (self.fine_now().is_some() || !self.resolves()) }
+    /// Whether at least the quick answer is for the engine on the controls.
+    pub fn fresh_answer(&self) -> bool { self.got.as_ref().is_some_and(|s| self.current(s)) }
     /// The resolved answer, if it is for the engine and altitude on show.
-    pub fn fine_now(&self) -> Option<&Resolved> { self.fine.as_ref().filter(|f| self.fine_for == Some(self.now) && f.p_air == self.p_air()) }
+    pub fn fine_now(&self) -> Option<&Resolved> { self.fine.as_ref().filter(|f| self.resolves() && self.fine_for.as_ref() == Some(&self.now) && f.p_air == self.p_air()) }
+    /// Thrust [N] and specific impulse [s] at the altitude on show. Attached: the steady solver's thrust less the air's push. Separated: only
+    /// the resolved flow knows.
+    pub fn here(&self) -> Option<(f64, f64)> {
+        let (s, p) = (self.got.as_ref()?, self.p_air());
+        let o = s.out.gas()?;
+        if p <= 1. { return None }
+        let of = |k: &str| s.found.iter().find(|f| f.key == k).map(|f| f.value);
+        let (thrust, flow) = (of("thrust_vac")? * 1e3, of("mdot")?);
+        let attached = o.feels_air() || o.wall_p.last().is_some_and(|w| w.1 > 0.35 * p);
+        let f = match self.fine_now() {
+            Some(r) if r.settled && (r.leaves.is_some() || !attached) => (r.thrust - p * o.exit_area) * o.kinetic_factor,
+            r if attached && r.is_none_or(|r| !r.settled || r.leaves.is_none()) && (!o.feels_air() || (s.felt - p).abs() < 1.) => thrust - o.thrust_vac + o.thrust_at(p),
+            _ => return None,
+        };
+        Some((f, f / flow / crucible::G0))
+    }
+    /// Everything to know before using the numbers on show, worst first.
+    pub fn notes(&self) -> Vec<Note> {
+        let Some(s) = &self.got else { return vec![] };
+        let mut n = vec![];
+        let mut say = |weight, t: String| n.push(Note { weight, text: t });
+        if let Some(t) = &self.band_error { say(Weight::Wrong, format!("No error band: {t}. The numbers are the quick look's.")); }
+        if !self.assume.is_best() { say(Weight::Wrong, format!("Simplified on purpose ({}). This shows what those assumptions do, not what the engine would do.", self.assume.simplified(&self.now).join("; "))); }
+        let p = self.p_air();
+        if let Some(o) = s.out.gas() { match self.fine_now() {
+            Some(r) if r.settled => {
+                if let Some(e) = r.leaves { say(Weight::Wrong, format!("At this altitude the flow leaves the wall at area ratio {e:.1}; outside air fills the rest of the nozzle. In hot tests it left about 11% earlier than this solver says.")); }
+                if r.wander > 2e-3 { say(Weight::Aside, format!("The separated flow sways: its thrust moves by {:.1}% either way.", 100. * r.wander)); }
+                let edge = o.wall_p.last().map_or(1., |w| w.1) / p.max(1e-9);
+                if r.leaves.is_none() && edge < 0.35 { say(Weight::Untested, format!("On the edge of separating: the wall pressure at the exit is {edge:.2} of the outside pressure. Tested nozzles let go at 0.28 to 0.35, and this solver ran about 11% late on hot ones, so do not rely on this nozzle staying full.")); }
+                let isp = r.thrust / r.flow / crucible::G0;
+                if r.leaves.is_none() { say(Weight::Aside, format!("Cross-check: the resolved flow alone gives {isp:.1} s before {} and chemistry losses; the same from the steady solver is {:.1} s.", if s.burn.is_some() { "evaporation" } else { "burning" }, o.isp_vac / o.kinetic_factor * s.burn.as_ref().map_or(1., |b| b.isp_efficiency[0] / b.vaporization_efficiency))); }
+                if s.burn.is_some() { say(Weight::Aside, "Uneven mixing is drawn as rings, fuel-rich in the middle. A real injector scatters it in small streaks, so read the size of the unevenness from the picture, not its place.".into()); }
+            }
+            None if !o.feels_air() && o.wall_p.last().is_some_and(|w| w.1 <= 0.35 * p) => say(Weight::Wrong, if self.resolves() { "The flow would leave the wall at this altitude. The resolved flow is working out where.".into() } else { "The flow would leave the wall at this altitude, which only the resolved flow of the full physics can work out.".into() }),
+            _ => {}
+        } }
+        if let Some(t) = &self.trouble { if self.resolves() { say(Weight::Aside, t.clone()); } }
+        // The altitude slider says more about sea level than the general note does; the simplifications stand above.
+        n.extend(s.full.as_ref().map_or(&s.out.notes, |a| &a.notes).iter().filter(|n| !n.text.starts_with("At sea level the flow would separate") && !n.text.contains("simplified on purpose")).map(|n| Note { text: crate::panels::capital(&n.text), ..n.clone() }));
+        n.sort_by_key(|n| n.weight);
+        n
+    }
 }
 /// Outside pressures to solve a plug nozzle at: sea level always, for its numbers, and the one on show.
 fn air_for(felt: f64) -> [f64; 4] { [101_325., if felt > 1. && (felt - 101_325.).abs() > 1. { felt } else { 0. }, 0., 0.] }

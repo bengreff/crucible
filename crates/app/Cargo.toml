@@ -9,10 +9,17 @@ name = "crucible-app"
 path = "src/main.rs"
 
 [dependencies]
+base64 = "0.22"
 bevy = "0.19.1"
 bevy_egui = "0.42"
 crucible.workspace = true
 crucible-live.workspace = true
+pdf-writer = "0.12"
+png = "0.18"
 rayon.workspace = true
+resvg = "0.45"
+rfd = "0.17"
 serde.workspace = true
 serde_json.workspace = true
+svg2pdf = "0.13"
+usvg = "0.45"

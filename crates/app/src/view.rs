@@ -1,16 +1,26 @@
 //! Drawing the solved flow: flat, or spun around the axis and cut open.
 use bevy::{asset::{embedded_asset, RenderAssetUsages}, mesh::{Indices, PrimitiveTopology}, prelude::*, render::render_resource::{AsBindGroup, Extent3d, ShaderType, TextureDimension, TextureFormat}, shader::ShaderRef};
-use crucible::engine::Outcome;
+use crate::figure::Raster;
+use crucible::case::{plain, Path, PathKind, View};
+use crate::{case::people, figure::Hue};
 use std::{f32::consts::PI, sync::Arc};
 
 /// The grid a picture lives on: the corners of its cells as (z, r) in meters, `nr + 1` to a line across the flow, from the inner edge out.
 #[derive(Debug, Default, PartialEq)]
-pub struct Net { pub nz: usize, pub nr: usize, pub at: Vec<[f64; 2]>, /** Whether the inner and the outer edge are metal, cell by cell. */ pub solid: [Vec<bool>; 2] }
+pub struct Net { pub nz: usize, pub nr: usize, pub at: Vec<[f64; 2]>, /** Whether the inner and the outer edge are metal, cell by cell. */ pub solid: [Vec<bool>; 2], /** Coils as boxes: center (z, r), length and width. */ pub coils: Vec<[f64; 4]>, /** How far everything drawn reaches along the axis and out from it. */ pub reach: [f64; 3] }
 impl Net {
     /// One wall around an axis: planes, wall radius, and ring edges as a share of it.
     pub fn round(z: &[f64], rw: &[f64], s: &[f64]) -> Self {
         let nz = z.len() - 1;
-        Net { nz, nr: s.len() - 1, at: z.iter().zip(rw).flat_map(|(z, r)| s.iter().map(move |s| [*z, r * s])).collect(), solid: [vec![false; nz], vec![true; nz]] }
+        Net { nz, nr: s.len() - 1, at: z.iter().zip(rw).flat_map(|(z, r)| s.iter().map(move |s| [*z, r * s])).collect(), solid: [vec![false; nz], vec![true; nz]], ..Default::default() }.measured(&[])
+    }
+    fn measured(mut self, lines: &[Path]) -> Self {
+        // Field lines run on for ever: they count only where there is nothing else to frame the picture.
+        let boxes = self.coils.iter().flat_map(|c| [[c[0] - 0.5 * c[2], c[1] + 0.5 * c[3]], [c[0] + 0.5 * c[2], c[1] + 0.5 * c[3]]]);
+        let tracks = lines.iter().filter(|_| self.at.is_empty()).flat_map(|l| &l.at).copied();
+        self.reach = self.at.iter().copied().chain(boxes).chain(tracks).fold([f64::MAX, f64::MIN, 1e-9], |a, q| [a[0].min(q[0]), a[1].max(q[0]), a[2].max(q[1])]);
+        if self.reach[1] <= self.reach[0] { self.reach = [0., 1., 0.5]; }
+        self
     }
     pub fn node(&self, i: usize, j: usize) -> [f64; 2] { self.at[i * (self.nr + 1) + j] }
     /// A point of the grid by its place in it, counted in cells.
@@ -36,46 +46,58 @@ impl Net {
             (0..4).all(|k| { let (a, b) = (c[k], c[(k + 1) % 4]); (b[0] - a[0]) * (r - a[1]) - (b[1] - a[1]) * (z - a[0]) >= 0. })
         })
     }
-    pub fn top(&self) -> f64 { self.at.iter().map(|q| q[1]).fold(0., f64::max) }
-    fn ends(&self) -> (f64, f64) { self.at.iter().fold((f64::MAX, f64::MIN), |(a, b), q| (a.min(q[0]), b.max(q[0]))) }
+    pub fn top(&self) -> f64 { self.reach[2] }
+    pub fn ends(&self) -> (f64, f64) { (self.reach[0], self.reach[1]) }
+    fn walled(&self) -> bool { self.solid.iter().flatten().any(|s| *s) }
 }
-/// One picture of the flow, whichever solver made it. Cells as `crucible_live::Snapshot`.
+/// One quantity over the cells of a picture, in the unit it is shown in.
 #[derive(Clone, Debug)]
-pub struct Frame { pub net: Arc<Net>, pub cells: Arc<Vec<[f32; 12]>> }
+pub struct Layer { pub key: &'static str, pub name: &'static str, pub unit: &'static str, pub log: bool, pub values: Vec<f32> }
+impl Layer {
+    pub fn title(&self) -> String { if self.unit.is_empty() { self.name.into() } else { format!("{} ({})", self.name, self.unit) } }
+    /// Where a value stands on the color scale.
+    fn drawn(&self, v: f32) -> f32 { if self.log { v.max(1e-20).log10() } else { v } }
+    /// A place on the color scale in words.
+    pub fn label(&self, v: f32) -> String { short(if self.log { 10f64.powf(v as f64) } else { v as f64 }) }
+}
+/// Three digits, for reading at a glance.
+pub fn short(v: f64) -> String { if v == 0. || !v.is_finite() { return format!("{v:.0}") } let d = 10f64.powf(v.abs().log10().floor() - 2.); plain(if v.abs() >= 100. { v.round() } else { (v / d).round() * d }) }
+/// Not a layer of its own but the density's gradient, as a schlieren photograph shows it.
+pub const SHOCKS: &str = "shocks";
+/// One picture of the flow, whichever solver made it: named quantities over the cells, and the velocity that carries the tracers.
+#[derive(Clone, Debug)]
+pub struct Frame { pub net: Arc<Net>, pub layers: Arc<Vec<Layer>>, pub velocity: Arc<Vec<[f32; 2]>>, pub lines: Arc<Vec<Path>> }
 impl Frame {
-    /// The steady solver's flow at this outside pressure [Pa], which only a plug nozzle's inside knows about.
-    pub fn steady(o: &Outcome, ambient: f64) -> Self {
-        let f = o.picture(ambient);
-        let cells = f.cells.iter().map(|c| { let v = c[1].hypot(c[2]); [c[0], c[1], c[2], c[3], 0., 0., 0., 0., c[4], if c[5] > 0. { v / c[5] } else { 1. }, 0., 0.].map(|v| v as f32) }).collect();
-        Frame { net: Arc::new(Net { nz: f.nz, nr: f.nr, at: f.nodes.clone(), solid: f.solid.clone() }), cells: Arc::new(cells) }
+    pub fn of(v: &View) -> Self {
+        let layers = v.layers.iter().map(|l| { let (f, unit) = people(l.unit); Layer { key: l.key, name: l.name, unit, log: l.log, values: l.values.iter().map(|x| (f * x) as f32).collect() } }).collect();
+        let net = Net { nz: v.nz, nr: v.nr, at: v.nodes.clone(), solid: v.solid.clone(), coils: v.coils.clone(), reach: [0.; 3] }.measured(&v.lines);
+        Frame { net: Arc::new(net), layers: Arc::new(layers), velocity: Arc::new(v.velocity.iter().map(|c| [c[0] as f32, c[1] as f32]).collect()), lines: Arc::new(v.lines.clone()) }
+    }
+    /// The resolved flow's cells, as `crucible_live::Snapshot` lays them out.
+    pub fn resolved(net: Arc<Net>, cells: &[[f32; 12]]) -> Self {
+        let of = |g: &dyn Fn(&[f32; 12]) -> f32| cells.iter().map(g).collect::<Vec<f32>>();
+        let mut layers = gas(of(&|c| c[8]), of(&|c| c[1].hypot(c[2]) / c[9]), of(&|c| c[3] / 1e5), of(&|c| c[1].hypot(c[2])), of(&|c| c[0]));
+        for (k, key, name) in [(5, "mixture", "Fuel in the gas"), (6, "air", "Outside air")] { if cells.iter().any(|c| c[k] > 1e-4) { layers.push(Layer { key, name, unit: "%", log: false, values: of(&|c| 100. * c[k]) }); } }
+        Frame { net, layers: Arc::new(layers), velocity: Arc::new(cells.iter().map(|c| [c[1], c[2]]).collect()), lines: Arc::default() }
     }
     pub fn nz(&self) -> usize { self.net.nz }
     pub fn nr(&self) -> usize { self.net.nr }
-}
-
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub enum Shown { Schlieren, Temperature, Mach, Pressure, Speed, Mixture, Air }
-impl Shown {
-    pub const ALL: [Shown; 7] = [Shown::Schlieren, Shown::Temperature, Shown::Mach, Shown::Pressure, Shown::Speed, Shown::Mixture, Shown::Air];
-    pub fn name(self) -> &'static str {
-        match self { Shown::Schlieren => "Shocks (density gradient)", Shown::Temperature => "Temperature (K)", Shown::Mach => "Mach number", Shown::Pressure => "Pressure (bar, log scale)", Shown::Speed => "Speed (m/s)", Shown::Mixture => "Mixture (% fuel)", Shown::Air => "Outside air (%)" }
-    }
-    pub fn of(self, c: &[f32; 12]) -> f32 {
-        let v = c[1].hypot(c[2]);
-        match self { Shown::Schlieren | Shown::Temperature => c[8], Shown::Mach => v / c[9], Shown::Pressure => (c[3] / 1e5).max(1e-6).log10(), Shown::Speed => v, Shown::Mixture => 100. * c[5], Shown::Air => 100. * c[6] }
-    }
-    pub fn label(self, v: f32) -> String {
-        match self { Shown::Pressure => { let p = 10f32.powf(v); if p >= 10. { format!("{p:.0}") } else { format!("{p:.2}") } } Shown::Mach | Shown::Mixture => format!("{v:.1}"), _ => format!("{v:.0}") }
-    }
-    /// The range that leaves out half a percent at each end, so one stray cell does not wash out the picture.
-    pub fn range(self, f: &Frame) -> (f32, f32) {
-        let step = (f.cells.len() / 20000).max(1);
-        let mut v: Vec<f32> = f.cells.iter().step_by(step).map(|c| self.of(c)).filter(|v| v.is_finite()).collect();
+    pub fn layer(&self, key: &str) -> Option<&Layer> { self.layers.iter().find(|l| l.key == key) }
+    /// What can be shown: key and name.
+    pub fn choices(&self) -> Vec<(&'static str, String)> { self.layer("density").map(|_| (SHOCKS, "Shocks (density gradient)".to_string())).into_iter().chain(self.layers.iter().map(|l| (l.key, l.title()))).collect() }
+    /// The ends of the color scale. They leave out half a percent at each end, so one stray cell does not wash out the picture.
+    pub fn range(&self, key: &str) -> (f32, f32) {
+        let Some(l) = self.layer(key) else { return (0., 1.) };
+        let step = (l.values.len() / 20000).max(1);
+        let mut v: Vec<f32> = l.values.iter().step_by(step).map(|v| l.drawn(*v)).filter(|v| v.is_finite()).collect();
         if v.is_empty() { return (0., 1.) }
         v.sort_by(f32::total_cmp);
         let (a, b) = (v[v.len() / 200], v[v.len() - 1 - v.len() / 200]);
         (a, b.max(a + 1e-6 + 1e-4 * a.abs()))
     }
+}
+fn gas(t: Vec<f32>, mach: Vec<f32>, p: Vec<f32>, v: Vec<f32>, rho: Vec<f32>) -> Vec<Layer> {
+    [("temperature", "Temperature", "K", false, t), ("mach", "Mach number", "", false, mach), ("pressure", "Pressure", "bar", true, p), ("speed", "Speed", "m/s", false, v), ("density", "Density", "kg/m3", true, rho)].into_iter().map(|(key, name, unit, log, values)| Layer { key, name, unit, log, values }).collect()
 }
 
 /// The same color scale as the shader's, for the legend.
@@ -112,23 +134,25 @@ impl Plugin for FlowPlugin {
         app.add_plugins(MaterialPlugin::<FlowMaterial>::default());
     }
 }
-pub fn image(f: &Frame, shown: Shown) -> Image {
+/// Two numbers per cell for the shader: the quantity as drawn, and the density's logarithm.
+fn pairs(f: &Frame, key: &str) -> Vec<[f32; 2]> {
+    let (l, d) = (f.layer(key), f.layer("density"));
+    (0..f.nz() * f.nr()).map(|k| [l.map_or(0., |l| l.drawn(l.values[k])), d.map_or(0., |d| d.values[k].max(1e-20).ln())]).collect()
+}
+pub fn image(f: &Frame, key: &str) -> Image {
     let (nz, nr) = (f.nz(), f.nr());
-    let mut d = vec![0u8; 8 * nz * nr];
-    for (i, plane) in f.cells.chunks_exact(nr).enumerate() {
-        for (j, c) in plane.iter().enumerate() {
-            let k = 8 * (j * nz + i);
-            d[k..k + 4].copy_from_slice(&shown.of(c).to_le_bytes());
-            d[k + 4..k + 8].copy_from_slice(&c[0].max(1e-12).ln().to_le_bytes());
-        }
-    }
+    let v = pairs(f, key);
+    let mut d = Vec::with_capacity(8 * nz * nr);
+    for j in 0..nr { for i in 0..nz { for x in v[i * nr + j] { d.extend(x.to_le_bytes()); } } }
     Image::new(Extent3d { width: nz as u32, height: nr as u32, depth_or_array_layers: 1 }, TextureDimension::D2, d, TextureFormat::Rg32Float, RenderAssetUsages::RENDER_WORLD)
 }
 /// A gain that shows weak waves and strong shocks together: from the typical density gradient of the picture itself.
 pub fn gain(f: &Frame) -> f32 {
+    if f.nz() < 3 || f.nr() < 3 { return 1. }
+    let Some(d) = f.layer("density") else { return 1. };
     let (nz, nr) = (f.nz(), f.nr());
     let step = (nz * nr / 20000).max(1);
-    let l = |k: usize| f.cells[k][0].max(1e-12).ln() as f64;
+    let l = |k: usize| d.values[k].max(1e-20).ln() as f64;
     let mut v: Vec<f64> = (nr..(nz - 1) * nr).step_by(step).filter(|k| k % nr + 1 < nr && k % nr > 0).map(|k| {
         let m = f.net.slopes(k / nr, k % nr);
         let (di, dj) = (0.5 * (l(k + nr) - l(k - nr)), 0.5 * (l(k + 1) - l(k - 1)));
@@ -137,6 +161,63 @@ pub fn gain(f: &Frame) -> f32 {
     if v.is_empty() { return 1. }
     v.sort_by(f64::total_cmp);
     (0.9 / v[v.len() * 85 / 100].max(1e-6)) as f32
+}
+/// The shader's picture worked out on the processor, for figures: the part `[z from, z to, r from, r to]` on `w` by `h` points, both sides
+/// of the axis, clear where there is no gas.
+pub fn raster(f: &Frame, key: &str, [z0, z1, r0, r1]: [f64; 4], w: usize, h: usize) -> Raster {
+    use rayon::prelude::*;
+    let (n, nr, nz) = (&f.net, f.nr() as i64, f.nz() as i64);
+    let (kx, ky) = (w as f64 / (z1 - z0), h as f64 / (r1 - r0));
+    // Which place in the grid each point of the picture shows.
+    let mut place = vec![[f32::NAN; 2]; w * h];
+    for side in [1., -1.] { for i in 0..n.nz { for j in 0..n.nr {
+        let at = |a: usize, b: usize| { let q = n.node(i + a, j + b); [(q[0] - z0) * kx - 0.5, (r1 - side * q[1]) * ky - 0.5] };
+        let c = [(0, 0), (1, 0), (1, 1), (0, 1)].map(|(a, b)| (at(a, b), [(i + a) as f64, (j + b) as f64]));
+        for t in [[c[0], c[1], c[2]], [c[0], c[2], c[3]]] {
+            let [a, b, d] = t.map(|q| q.0);
+            let det = (b[0] - a[0]) * (d[1] - a[1]) - (b[1] - a[1]) * (d[0] - a[0]);
+            if det.abs() < 1e-12 { continue }
+            let span = |k: usize, most: usize| { let (l, m) = (a[k].min(b[k]).min(d[k]), a[k].max(b[k]).max(d[k])); (l.ceil().max(0.) as usize, (m.floor() + 1.).clamp(0., most as f64) as usize) };
+            let ((x0, x1), (y0, y1)) = (span(0, w), span(1, h));
+            for y in y0..y1 { for x in x0..x1 {
+                let (px, py) = (x as f64 - a[0], y as f64 - a[1]);
+                let u = (px * (d[1] - a[1]) - py * (d[0] - a[0])) / det;
+                let v = (py * (b[0] - a[0]) - px * (b[1] - a[1])) / det;
+                if u < -1e-6 || v < -1e-6 || u + v > 1. + 1e-6 { continue }
+                place[y * w + x] = std::array::from_fn(|k| (t[0].1[k] + u * (t[1].1[k] - t[0].1[k]) + v * (t[2].1[k] - t[0].1[k])) as f32);
+            } }
+        }
+    } } }
+    let (v, (lo, hi), gain) = (pairs(f, key), f.range(key), gain(f));
+    let weights = |t: f32| { let s = 1. - t; [s * s * s, 3. * t * t * t - 6. * t * t + 4., 3. * s * s * s - 6. * s * s + 4., t * t * t].map(|x| x / 6.) };
+    let slopes = |t: f32| { let s = 1. - t; [-s * s, 3. * t * t - 4. * t, -3. * s * s + 4. * s, t * t].map(|x| x / 2.) };
+    let rgba = place.par_iter().flat_map_iter(|q| {
+        if q[0].is_nan() { return [0u8; 4] }
+        let (p, r) = (q[0] - 0.5, q[1] - 0.5);
+        let (b, c) = (p.floor(), r.floor());
+        let (wx, wy, sx, sy) = (weights(p - b), weights(r - c), slopes(p - b), slopes(r - c));
+        let (mut x, mut gi, mut gj) = (0., 0., 0.);
+        for m in 0..4 { for k in 0..4 {
+            let mut j = c as i64 + k as i64 - 1;
+            if j < 0 { j = -1 - j; }
+            let i = (b as i64 + m as i64 - 1).clamp(0, nz - 1);
+            let e = v[(i * nr + j.min(nr - 1)) as usize];
+            x += wx[m] * wy[k] * e[0];
+            gi += sx[m] * wy[k] * e[1];
+            gj += wx[m] * sy[k] * e[1];
+        } }
+        let c = if key == SHOCKS {
+            let m = n.slopes((q[0] as usize).min(n.nz - 1), (q[1] as usize).min(n.nr - 1)).map(|v| v as f32);
+            ice(1. - (-gain * (gi * m[0] + gj * m[2]).hypot(gi * m[1] + gj * m[3])).exp())
+        } else { color((x - lo) / (hi - lo).max(1e-9)) };
+        [(c[0] * 255.).round() as u8, (c[1] * 255.).round() as u8, (c[2] * 255.).round() as u8, 255]
+    }).collect();
+    Raster { w, h, rgba }
+}
+fn ice(x: f32) -> [f32; 3] {
+    let (lo, mid, hi) = ([0.016, 0.047, 0.11], [0.204, 0.431, 0.647], [1.; 3]);
+    let mix = |a: [f32; 3], b: [f32; 3], t: f32| std::array::from_fn(|k| a[k] + t * (b[k] - a[k]));
+    if x < 0.6 { mix(lo, mid, x / 0.6) } else { mix(mid, hi, (x - 0.6) / 0.4) }
 }
 
 /// The opening faces the camera: this many radians of wall are removed, centered on +z.
@@ -153,7 +234,72 @@ fn mesh(pos: Vec<[f32; 3]>, nor: Vec<[f32; 3]>, col: Vec<[f32; 4]>, idx: Vec<u32
 fn linear(c: [f32; 3]) -> [f32; 4] { let l = Color::srgb(c[0], c[1], c[2]).to_linear(); [l.red, l.green, l.blue, 1.] }
 /// Angles of the two cut faces: straight up and down when flat.
 fn faces(flat: bool) -> [f32; 2] { if flat { [0., PI] } else { [PI / 2. + CUT / 2., PI / 2. - CUT / 2.] } }
-fn thickness(n: &Net) -> f64 { 0.035 * n.top() }
+pub fn thickness(n: &Net) -> f64 { 0.035 * n.top() }
+/// Corners along an edge of the grid that is metal (0 the inner, 1 the outer), and the direction out of the flow at each.
+fn edge(n: &Net, w: usize) -> Vec<([f64; 2], [f64; 2])> {
+    let Some(last) = n.solid[w].iter().rposition(|x| *x) else { return vec![] };
+    let first = n.solid[w].iter().position(|x| *x).unwrap();
+    let at = |i: usize| n.node(i, if w == 0 { 0 } else { n.nr });
+    (first..=last + 1).map(|i| {
+        let (a, b) = (at(i.max(first + 1) - 1), at((i + 1).min(last + 1)));
+        let l = (b[0] - a[0]).hypot(b[1] - a[1]);
+        let g = if w == 0 { -1. } else { 1. };
+        (at(i), [-(b[1] - a[1]) / l * g, (b[0] - a[0]) / l * g])
+    }).collect()
+}
+/// The injector plate closing the front: foot, foot behind, top behind, top.
+fn plate(n: &Net) -> [[f64; 2]; 4] {
+    let t = thickness(n);
+    let (low, high) = (n.node(0, 0), n.node(0, n.nr));
+    let l = (high[0] - low[0]).hypot(high[1] - low[1]);
+    let (up, back) = ([(high[0] - low[0]) / l * t, (high[1] - low[1]) / l * t], [-(high[1] - low[1]) / l * t, (high[0] - low[0]) / l * t]);
+    let foot = if n.solid[0].iter().any(|s| *s) { [low[0], 0.] } else { low };
+    let top = [high[0] + up[0], high[1] + up[1]];
+    [foot, [foot[0] + back[0], foot[1] + back[1]], [top[0] + back[0], top[1] + back[1]], top]
+}
+pub const COPPER: [u8; 3] = [184, 115, 66];
+/// How thick a line of each kind is drawn, and in what color.
+pub fn ink(k: PathKind) -> (f32, Hue) { match k { PathKind::Field => (0.9, Hue::Rgb([90, 150, 215])), PathKind::Particle => (0.7, Hue::Rgb([225, 140, 60])), PathKind::Edge => (1., Hue::Quiet) } }
+/// The coils: copper rings with the front cut away, or just their sections when flat.
+pub fn coils(n: &Net, flat: bool) -> Option<Mesh> {
+    if n.coils.is_empty() { return None }
+    let (s, zc) = scale(n);
+    let (mut p, mut q, mut c, mut ix) = (vec![], vec![], vec![], vec![]);
+    let hue = linear(COPPER.map(|c| c as f32 / 255.));
+    let [a1, a0] = faces(flat);
+    for k in &n.coils {
+        let at = [[-1., -1.], [1., -1.], [1., 1.], [-1., 1.]].map(|e: [f64; 2]| [((k[0] + 0.5 * e[0] * k[2] - zc) as f32) * s, ((k[1] + 0.5 * e[1] * k[3]) as f32) * s]);
+        for a in [a0, a1] { let b = p.len() as u32; for x in at { p.push(on(a, x[0], x[1])); q.push([0., -a.sin(), a.cos()]); c.push(hue); } ix.extend([b, b + 1, b + 2, b, b + 2, b + 3]); }
+        if flat { continue }
+        for (e, m) in [(0, [0., -1.]), (1, [1., 0.]), (2, [0., 1.]), (3, [-1., 0f32])] {
+            let (x, y) = (at[e], at[(e + 1) % 4]);
+            let base = p.len() as u32;
+            for j in 0..=72 { let a = a1 + (a0 + 2. * PI - a1) * j as f32 / 72.; for v in [x, y] { p.push(on(a, v[0], v[1])); q.push([m[0], m[1] * a.cos(), m[1] * a.sin()]); c.push(hue); } }
+            for j in 0..72 { let v = base + 2 * j; ix.extend([v, v + 1, v + 2, v + 1, v + 3, v + 2]); }
+        }
+    }
+    Some(mesh(p, q, c, ix))
+}
+/// Field lines and tracks, on both halves of the picture.
+pub fn lines(f: &Frame, flat: bool, gizmos: &mut Gizmos) {
+    let (s, zc) = scale(&f.net);
+    let ang = faces(flat);
+    for l in f.lines.iter() {
+        let c = ink(l.kind).1.rgb(false);
+        let hue = Color::srgba_u8(c[0], c[1], c[2], 190);
+        for (a, lift) in [(ang[0], -0.008), (ang[1], 0.008)] { gizmos.linestrip(l.at.iter().map(|q| { let mut v = Vec3::from(on(if flat { a } else { a + lift }, (q[0] - zc) as f32 * s, q[1] as f32 * s)); if flat { v.z = 0.01; } v }), hue); }
+    }
+}
+/// The metal cut open, above the axis, as outlines: shell, spike and injector plate.
+pub fn metal(n: &Net) -> Vec<Vec<[f64; 2]>> {
+    let t = thickness(n);
+    let (body, shell) = (edge(n, 0), edge(n, 1));
+    let mut out = vec![];
+    if !shell.is_empty() { out.push(shell.iter().map(|(x, _)| *x).chain(shell.iter().rev().map(|(x, o)| [x[0] + t * o[0], x[1] + t * o[1]])).collect()); }
+    if let (Some(a), Some(b)) = (body.first(), body.last()) { out.push([[a.0[0], 0.]].into_iter().chain(body.iter().map(|b| b.0)).chain([[b.0[0], 0.]]).collect()); }
+    if n.walled() { out.push(plate(n).to_vec()); }
+    out
+}
 
 /// The metal: shells with the front cut away, or just their edges when flat, a filled spike if there is one, and the injector plate.
 pub fn wall(n: &Net, flat: bool) -> Mesh {
@@ -162,20 +308,8 @@ pub fn wall(n: &Net, flat: bool) -> Mesh {
     let point = |a: f32, q: [f64; 2]| on(a, (q[0] - zc) as f32 * s, q[1] as f32 * s);
     let (mut p, mut q, mut c, mut ix) = (vec![], vec![], vec![], vec![]);
     let [a1, a0] = faces(flat);
-    let edge = linear([0.34, 0.36, 0.41]);
-    // Corners along an edge that is metal, and the direction out of the flow at each.
-    let line = |w: usize| -> Vec<([f64; 2], [f64; 2])> {
-        let Some(last) = n.solid[w].iter().rposition(|x| *x) else { return vec![] };
-        let first = n.solid[w].iter().position(|x| *x).unwrap();
-        let at = |i: usize| n.node(i, if w == 0 { 0 } else { n.nr });
-        (first..=last + 1).map(|i| {
-            let (a, b) = (at(i.max(first + 1) - 1), at((i + 1).min(last + 1)));
-            let l = (b[0] - a[0]).hypot(b[1] - a[1]);
-            let g = if w == 0 { -1. } else { 1. };
-            (at(i), [-(b[1] - a[1]) / l * g, (b[0] - a[0]) / l * g])
-        }).collect()
-    };
-    let (body, shell) = (line(0), line(1));
+    let cut = linear([0.34, 0.36, 0.41]);
+    let (body, shell) = (edge(n, 0), edge(n, 1));
     // Surfaces of revolution: the shell's two sides, and the spike's one.
     if !flat {
         let (a0, a1, m) = (a1, a0 + 2. * PI, 72);
@@ -198,19 +332,14 @@ pub fn wall(n: &Net, flat: bool) -> Mesh {
         let mut strip = |v: Vec<[[f64; 2]; 2]>| {
             let base = p.len() as u32;
             for i in 0..v.len() as u32 {
-                for x in v[i as usize] { p.push(point(a, x)); q.push([0., -a.sin(), a.cos()]); c.push(edge); }
+                for x in v[i as usize] { p.push(point(a, x)); q.push([0., -a.sin(), a.cos()]); c.push(cut); }
                 if i > 0 { let v = base + 2 * (i - 1); ix.extend([v, v + 1, v + 2, v + 1, v + 3, v + 2]); }
             }
         };
         // The shell's cut edge; the spike, solid down to the axis; the injector plate closing the front.
         strip(shell.iter().map(|(x, o)| [*x, [x[0] + t * o[0], x[1] + t * o[1]]]).collect());
         strip(body.iter().map(|(x, _)| [[x[0], 0.], *x]).collect());
-        let (low, high) = (n.node(0, 0), n.node(0, n.nr));
-        let l = (high[0] - low[0]).hypot(high[1] - low[1]);
-        let (up, back) = ([(high[0] - low[0]) / l * t, (high[1] - low[1]) / l * t], [-(high[1] - low[1]) / l * t, (high[0] - low[0]) / l * t]);
-        let foot = if body.is_empty() { low } else { [low[0], 0.] };
-        let top = [high[0] + up[0], high[1] + up[1]];
-        strip(vec![[foot, [foot[0] + back[0], foot[1] + back[1]]], [top, [top[0] + back[0], top[1] + back[1]]]]);
+        if n.walled() { let [a, b, c, d] = plate(n); strip(vec![[a, b], [d, c]]); }
     }
     mesh(p, q, c, ix)
 }
@@ -253,6 +382,8 @@ impl Tracers {
         j as f64 - 1. + ((want - r(j - 1)) / (r(j) - r(j - 1))).clamp(0., 1.)
     }
     pub fn reset(&mut self, n: &Net) {
+        self.at.clear();
+        if n.nz == 0 { return }
         self.seed = 7;
         let mid = |i: usize| n.node(i, n.nr / 2)[0];
         let (a, b) = (mid(0), mid(n.nz));
@@ -261,16 +392,16 @@ impl Tracers {
     pub fn step(&mut self, f: &Frame, flat: bool, dt: f64, gizmos: &mut Gizmos) {
         let n = f.net.clone();
         let (s, zc) = scale(&n);
-        let u_max = f.cells.iter().step_by(17).map(|c| c[1].hypot(c[2]) as f64).fold(1., f64::max);
+        let u_max = f.velocity.iter().step_by(17).map(|c| c[0].hypot(c[1]) as f64).fold(1., f64::max);
         let (a, b) = n.ends();
         let ang = faces(flat);
         let lift = if flat { 0. } else { 0.012 };
         for k in 0..self.at.len() {
             let (x, y, up) = self.at[k];
             let (i, j) = ((x as usize).min(n.nz - 1), (y as usize).min(n.nr - 1));
-            let c = &f.cells[i * n.nr + j];
+            let c = f.velocity[i * n.nr + j];
             // Shown at a fixed fraction of the exit speed: one crossing takes a few seconds, and relative speeds are true.
-            let v = [c[1] as f64 / u_max * (b - a), c[2] as f64 / u_max * (b - a)];
+            let v = [c[0] as f64 / u_max * (b - a), c[1] as f64 / u_max * (b - a)];
             let m = n.slopes(i, j);
             // At most two cells a frame, so that nothing jumps through a wall.
             let go = |p: f64, q: f64| (0.45 * dt * (p * v[0] + q * v[1])).clamp(-2., 2.);
