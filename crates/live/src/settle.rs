@@ -78,16 +78,20 @@ pub fn run(build: &mut dyn FnMut(usize) -> Live, nr: usize, patience: u64, watch
             if !quiet && l.steps < (if finest { patience } else { patience * 2 / 3 }) * nz { continue }
             work += l.steps as f64 * l.cells() as f64;
             if !finest { before = Some((l, q)); break }
-            let t = &seen[seen.len().saturating_sub(12)..];
+            // A flow that has come to rest needs a short average; one that sways, the last half of its run.
+            let window = if quiet { 12 } else { (seen.len() / 2).max(12) }.min(seen.len());
+            let t = &seen[seen.len() - window..];
             let mean = |c: usize| t.iter().map(|s| s[c]).sum::<f64>() / t.len() as f64;
             let (a, b) = t.iter().fold((f64::MAX, f64::MIN), |(a, b), s| (a.min(s[0]), b.max(s[0])));
-            let w = &walls[walls.len().saturating_sub(12)..];
+            let w = &walls[walls.len() - window..];
             let wall_p = (0..w[0].len()).map(|i| (w[0][i].0, w.iter().map(|v| v[i].1).sum::<f64>() / w.len() as f64)).collect();
             let (thrust, flow, fed) = (mean(0), mean(1), mean(3));
             let heat = l.lost(&q);
             let wander = 0.5 * (b - a) / thrust.abs();
-            // A separated flow may keep swaying; it has settled if its mean conserves mass and it sways little.
-            let settled = (flow / fed - 1.).abs() < 5e-3 && wander < 1e-2;
+            // A separated flow may keep swaying. It has settled if its mean conserves mass, the two halves of the stretch agree, and it
+            // sways little.
+            let half = |c: usize| { let (a, b) = t.split_at(t.len() / 2); let m = |v: &[[f64; 4]]| v.iter().map(|s| s[c]).sum::<f64>() / v.len() as f64; (m(b) / m(a) - 1.).abs() };
+            let settled = (flow / fed - 1.).abs() < 5e-3 && half(0) < 5e-3 && half(1) < 1e-2 && wander < 3e-2;
             return Ok(Some(Settled { live: l, last: q, thrust, flow, fed, face: mean(2), wander, settled, wall_p, heat, work }))
         }
         done += cost[k];

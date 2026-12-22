@@ -343,7 +343,7 @@ fn steady_result(ui: &mut egui::Ui, lab: &mut Lab) {
     if let Some(f) = &lab.saved { ui.colored_label(DIM, format!("saved {}", f.display())); }
     match lab.fine_now() {
         Some(r) if r.settled => {
-            if let Some(e) = r.leaves { ui.colored_label(WARN, format!("At this altitude the flow leaves the wall at area ratio {e:.1}; outside air fills the rest of the nozzle.")); }
+            if let Some(e) = r.leaves { ui.colored_label(WARN, format!("At this altitude the flow leaves the wall at area ratio {e:.1}; outside air fills the rest of the nozzle. In hot tests it left about 11% earlier than this solver says.")); }
             if r.wander > 2e-3 { ui.colored_label(DIM, format!("The separated flow sways: its thrust moves by {:.1}% either way.", 100. * r.wander)); }
             let edge = o.wall_p.last().map_or(1., |w| w.1) / lab.p_air();
             if r.leaves.is_none() && edge < 0.35 { ui.colored_label(WARN, format!("On the edge of separating: the wall pressure at the exit is {edge:.2} of the outside pressure. Tested nozzles let go at 0.28 to 0.35, and this solver ran about 11% late on hot ones, so do not rely on this nozzle staying full.")); }
