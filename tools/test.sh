@@ -1,9 +1,10 @@
 #!/bin/bash
 # Every test, built once and then run side by side: tools/test.sh [programs at once, default 4]
-# The resolved flow needs the graphics chip to itself, so its tests come last and alone.
+# The resolved flow needs the graphics chip to itself, so its tests come last and alone; CRUCIBLE_NO_CHIP=1 leaves them out.
 cd "$(dirname "$0")/.." || exit 1
 out=$(mktemp -d)
-cargo test --release -p crucible -p crucible-live --no-run --message-format=json 2>"$out/build" | python3 -c '
+live="-p crucible-live"; [ -n "$CRUCIBLE_NO_CHIP" ] && live=
+cargo test --release -p crucible $live --no-run --message-format=json 2>"$out/build" | python3 -c '
 import sys, json
 for l in sys.stdin:
     try: m = json.loads(l)
@@ -13,6 +14,6 @@ for l in sys.stdin:
 [ -s "$out/list" ] || { cat "$out/build"; exit 1; }
 one='cd "$2" && s=$(date +%s) && "$1" > "$3/$0.log" 2>&1; r=$?; echo "$([ $r = 0 ] && echo ok || echo FAILED) $0 $(grep -o "[0-9]* passed; [0-9]* failed" "$3/$0.log") $(( $(date +%s) - s )) s"; exit $r'
 grep -v '^settle ' "$out/list" | sed "s|\$| $out|" | xargs -P "${1:-4}" -L 1 bash -c "$one"; r=$?
-grep '^settle ' "$out/list" | sed "s|\$| $out|" | RUST_TEST_THREADS=1 xargs -L 1 bash -c "$one" || r=1
+[ -n "$live" ] && { grep '^settle ' "$out/list" | sed "s|\$| $out|" | RUST_TEST_THREADS=1 xargs -L 1 bash -c "$one" || r=1; }
 for f in "$out"/*.log; do grep -q "test result: ok" "$f" || { echo "== $f"; grep -A3 "panicked" "$f" | head -20; }; done
 exit $r
