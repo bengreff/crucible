@@ -109,7 +109,15 @@ impl Region {
                 out[k] = [rail[k][0] + m * along[0], rail[k][1] + m * along[1]];
             };
             let side = self.sides[k.min(n - 2)];
-            if side[0] != Side::Axis { shift(&self.inner, &mut o.inner, inner(t), 1.) }
+            if side[0] != Side::Axis {
+                // Around a thin body the layer piles up outward, and where a cold wall makes it denser than the flow the body shrinks, at most
+                // to the axis.
+                let (e, r) = ([self.inner[b][0] - self.inner[a][0], self.inner[b][1] - self.inner[a][1]], self.inner[k][1]);
+                let c = (e[0] / (e[0] * e[0] + e[1] * e[1]).sqrt()).max(0.05);
+                let to = (r * r + 2. * inner(t) * c).max((1e-4 * self.outer[k][1]).powi(2)).sqrt();
+                shift(&self.inner, &mut o.inner, (to - r) / c, 1.);
+                o.inner[k][1] = o.inner[k][1].max(1e-4 * self.outer[k][1]);
+            }
             shift(&self.outer, &mut o.outer, outer(t), -1.);
         }
         o

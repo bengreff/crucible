@@ -474,7 +474,9 @@ pub fn run(e: &Engine, s: &Settings) -> Outcome {
             let mids: Vec<f64> = m.t.windows(2).take(l.layer.len()).map(|q| 0.5 * (q[0] + q[1])).collect();
             let k = mids.partition_point(|v| *v <= t).clamp(1, mids.len() - 1);
             let f = ((t - mids[k - 1]) / (mids[k] - mids[k - 1])).clamp(0., 1.);
-            l.layer[k - 1].disp + f * (l.layer[k].disp - l.layer[k - 1].disp)
+            // For the plug, the area blocked per radian: near its tip that stays finite while the thickness does not.
+            let shift = |k: usize| l.layer[k].disp * if side == Side::Body { l.at[k][1] } else { 1. };
+            shift(k - 1) + f * (shift(k) - shift(k - 1))
         };
         let shrink = |r: &Region, lines: &[WallLine], m: &Mesh| r.displaced(&|t| thickness(Side::Body, t, lines, m), &|t| thickness(Side::Shell, t, lines, m));
         // The metal walls are the same whatever the gas does: always built from the first gas.

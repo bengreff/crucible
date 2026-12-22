@@ -190,15 +190,20 @@ pub fn assemble(mut inner: Vec<[f64; 2]>, mut outer: Vec<[f64; 2]>, throat_at: u
     let m = 2000;
     let arc: Vec<f64> = cut.windows(2).scan(0., |s, q| { *s += ((q[1][0] - q[0][0]).powi(2) + (q[1][1] - q[0][1]).powi(2)).sqrt(); Some(*s) }).collect();
     let all = *arc.last().unwrap();
+    let point = |x: f64| {
+        let i = arc.partition_point(|y| *y < x).min(arc.len() - 1);
+        let before = if i == 0 { 0. } else { arc[i - 1] };
+        let g = ((x - before) / (arc[i] - before)).clamp(0., 1.);
+        [cut[i][0] + g * (cut[i + 1][0] - cut[i][0]), cut[i][1] + g * (cut[i + 1][1] - cut[i][1])]
+    };
     for k in 1..=m {
         // Finer near the lip, where everything turns.
         let f = (k as f64 / m as f64).powf(1.6);
         let x = f * all;
-        let i = arc.partition_point(|y| *y < x).min(arc.len() - 1);
-        let before = if i == 0 { 0. } else { arc[i - 1] };
-        let g = ((x - before) / (arc[i] - before)).clamp(0., 1.);
-        let (u, v) = (cut[i], cut[i + 1]);
-        let at = [u[0] + g * (v[0] - u[0]), u[1] + g * (v[1] - u[1])];
+        let at = point(x);
+        // The body's direction over a stretch of it, not from point to point: grid lines square to every small bend would cross.
+        let half = 0.05 * all.min(10. * x);
+        let (u, v) = (point(x - half), point((x + half).min(all)));
         inner.push(at);
         outer.push(if open { [zl + f * (z_end - zl), rl + 20f64.to_radians().tan() * f * (z_end - zl)] } else {
             let l = ((v[0] - u[0]).powi(2) + (v[1] - u[1]).powi(2)).sqrt();
