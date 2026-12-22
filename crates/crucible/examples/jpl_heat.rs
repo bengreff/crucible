@@ -18,7 +18,7 @@ fn main() {
     let s = |n: &str, y: f64| Stream { name: n.into(), mass_fraction: y, extra_enthalpy: 0. };
     let mut air = supply(&[s("O2", y_o2), s("N2", 1. - y_o2)]);
     air.h0 = y_o2 * gas_enthalpy("O2", 1115.) + (1. - y_o2) * gas_enthalpy("N2", 1115.);
-    let e = Engine { supply: air, p0: 867_360., contour, wall_t: tw.iter().map(|(z, t)| (z * 5.925 * 0.0254 - z_t, *t)).collect(), regenerative: false, cooling: None, flows: vec![] };
+    let e = Engine { supply: air, p0: 867_360., contour, wall_t: tw.iter().map(|(z, t)| (z * 5.925 * 0.0254 - z_t, *t)).collect(), regenerative: false, cooling: None, flows: vec![], plug: None };
     let base = Settings { nr: 20, aspect: 2., kinetics: false, ..Default::default() };
     let variants = [("central", base), ("eddy +20%", Settings { layer: Options { eddy_scale: 1.2, ..Default::default() }, ..base }), ("eddy -20%", Settings { layer: Options { eddy_scale: 0.8, ..Default::default() }, ..base }), ("no acceleration term", Settings { layer: Options { acceleration: false, ..Default::default() }, ..base }), ("half grid", Settings { nr: 10, ..base })];
     // The report gives the layer's momentum thickness before the nozzle (1.321 mm) as an input. This variant adds an uncooled

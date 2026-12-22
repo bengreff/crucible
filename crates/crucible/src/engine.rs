@@ -8,9 +8,12 @@ use crate::{
     contour::{Chamber, Contour},
     cooling::{self, Cooling, Hot, Site, Walls},
     equilibrium::{Mixture, State},
-    euler::{Flow, Grid},
+    flow::{self, Flow, HotGas, W5},
     kinetics::{impulse, Chemistry},
     ledger::{Element, Ledger},
+    mesh::{Mesh, Side},
+    region::Region,
+    spike::{self, Built, Spike},
     table::{Isentrope, Table},
     thermo::Supply,
     G0,
@@ -30,10 +33,12 @@ pub struct Settings {
     pub parallel: bool,
     /// Set from outside to give up early; the outcome then counts as not settled.
     pub stop: Option<&'static std::sync::atomic::AtomicBool>,
+    /// Outside pressures to solve a plug nozzle at, besides vacuum [Pa]. Zeros are skipped.
+    pub outside: [f64; 4],
 }
 impl Default for Settings {
     fn default() -> Self {
-        Self { nr: 16, aspect: 2., tolerance: 1e-5, friction: true, layer: Options::default(), kinetics: true, rate_scale: 1., parallel: false, stop: None }
+        Self { nr: 16, aspect: 2., tolerance: 1e-5, friction: true, layer: Options::default(), kinetics: true, rate_scale: 1., parallel: false, stop: None, outside: [101_325., 0., 0., 0.] }
     }
 }
 
@@ -51,10 +56,19 @@ pub struct Engine {
     pub cooling: Option<Cooling>,
     /// The propellants' shares of the total flow, by name, for the coolant.
     pub flows: Vec<(String, f64)>,
+    /// A plug nozzle in place of the bell. `contour` then only gives the areas and the chamber the injector sees.
+    pub plug: Option<Plug>,
+}
+#[derive(Clone, Debug)]
+pub enum Plug {
+    Ideal(Spike),
+    /// Walls as measured: the duct's matching inner and outer points from inlet to lip, the throat's place among them, and the plug
+    /// beyond the lip.
+    Walls { inner: Vec<[f64; 2]>, outer: Vec<[f64; 2]>, throat: usize, beyond: Vec<[f64; 2]> },
 }
 impl Engine {
     pub fn chamber(supply: Supply, p0: f64, c: &Chamber, wall_t: Option<f64>, regenerative: bool) -> Self {
-        Self { supply, p0, contour: c.contour(), wall_t: wall_t.map(|t| (0., t)).into_iter().collect(), regenerative, cooling: None, flows: vec![] }
+        Self { supply, p0, contour: c.contour(), wall_t: wall_t.map(|t| (0., t)).into_iter().collect(), regenerative, cooling: None, flows: vec![], plug: None }
     }
 }
 
@@ -73,6 +87,8 @@ pub struct Field {
     pub nr: usize,
     pub z: Vec<f64>,
     pub rw: Vec<f64>,
+    /// Corners of the cells, (nz + 1) * (nr + 1) points as (z, r): the full shape, for engines that `z` and `rw` cannot describe.
+    pub nodes: Vec<[f64; 2]>,
     /// density, axial speed, radial speed, pressure, temperature, Mach number per cell (index i * nr + j).
     pub cells: Vec<[f64; 6]>,
 }
@@ -102,10 +118,34 @@ pub struct Outcome {
     pub walls: Option<Walls>,
     /// Why the cooling could not be computed, if it could not.
     pub wall_trouble: Option<String>,
+    /// Every wall: `wall_p` and `layer` repeat the one that makes the thrust.
+    pub lines: Vec<WallLine>,
+    /// Net thrust of a plug nozzle at the outside pressures it was solved for [Pa, N], vacuum first. Empty for a bell, whose inner
+    /// flow does not feel the outside until it separates.
+    pub outside: Vec<(f64, f64)>,
+    /// The flat end of a cut-off plug.
+    pub base: Option<Base>,
 }
+/// One wall from upstream to downstream.
+#[derive(Clone, Debug)]
+pub struct WallLine {
+    pub side: Side,
+    pub at: Vec<[f64; 2]>,
+    pub p: Vec<f64>,
+    pub layer: Vec<Station>,
+    pub heat: f64,
+    /// Momentum the layer lacks, per length of circumference [N/m].
+    pub lacking: Vec<f64>,
+}
+#[derive(Clone, Copy, Debug)]
+pub struct Base { pub area: f64, pub pressure: f64, pub force: f64 }
 impl Outcome {
+    /// Net thrust in surroundings at this pressure. For a plug nozzle it is interpolated between the solved pressures.
     pub fn thrust_at(&self, ambient: f64) -> f64 {
-        self.thrust_vac - ambient * self.exit_area
+        if self.outside.len() < 2 { return self.thrust_vac - ambient * self.exit_area }
+        let v = &self.outside;
+        let k = v.partition_point(|x| x.0 < ambient).clamp(1, v.len() - 1);
+        v[k - 1].1 + (ambient - v[k - 1].0) / (v[k].0 - v[k - 1].0) * (v[k].1 - v[k - 1].1)
     }
 }
 
@@ -141,40 +181,39 @@ fn prepare(supply: &Supply, p0: f64, h0: f64, eps: f64) -> (Gas, crate::rocket1d
     (Gas { mix, chamber: ch, isen, table }, one)
 }
 
-/// The flow along the wall. Where the wall turns into the converging cone the frictionless flow nearly stalls; a real layer
-/// bridges that pocket, so upstream of the throat the pressure is not allowed to rise along the wall.
-pub fn edges(f: &Flow, isen: &Isentrope) -> Vec<Edge> {
-    let g = &f.grid;
-    let nr = g.nr;
+type Gasflow<'a> = Flow<'a, 5, HotGas<'a>>;
+
+/// The flow along one wall. Where a wall turns into the converging part the frictionless flow nearly stalls; a real layer bridges
+/// that pocket, so upstream of the throat the pressure is not allowed to rise along the wall. A plug's last bit, where its radius
+/// all but vanishes, is left out.
+pub fn edges(f: &Gasflow, isen: &Isentrope, side: Side, throat: f64) -> Vec<Edge> {
+    let m = &f.mesh;
     let mut x = 0.;
-    let mut last = (g.z[0], g.rw[0]);
-    let throat = (0..=g.nz).min_by(|a, b| g.rw[*a].total_cmp(&g.rw[*b])).unwrap();
+    let mut last: Option<[f64; 2]> = None;
     let mut floor = isen.p0 * 0.99999;
-    (0..g.nz)
-        .map(|i| {
-            let (z, r) = (0.5 * (g.z[i] + g.z[i + 1]), 0.5 * (g.rw[i] + g.rw[i + 1]));
-            x += ((z - last.0).powi(2) + (r - last.1).powi(2)).sqrt();
-            last = (z, r);
-            let (a, b) = (f.pressure(i, nr - 1), f.pressure(i, nr - 2));
-            let mut p = (a + 0.5 * (a - b)).clamp(0.5 * a, isen.p0 * 0.99999);
-            if i <= throat {
-                p = p.min(floor);
-                floor = p;
-            }
-            Edge { x, r, p, u: isen.at(p).1.max(1.), h0: isen.h0 }
-        })
-        .collect()
+    let widest = m.faces.iter().filter(|q| q.side == side).map(|q| q.mid[1]).fold(0., f64::max);
+    m.faces.iter().filter(|q| q.side == side && q.mid[1] > 0.02 * widest).map(|q| {
+        let a = last.unwrap_or(m.nodes[m.cells[q.l as usize][if side == Side::Body { 0 } else { 3 }] as usize]);
+        x += ((q.mid[0] - a[0]).powi(2) + (q.mid[1] - a[1]).powi(2)).sqrt();
+        last = Some(q.mid);
+        let w = |k: u32| { let w = &f.w[k as usize]; f.medium.table.p_a(w[0], w[3]).0 };
+        let (a, b) = (w(q.l), w(q.ll));
+        let mut p = (a + 0.5 * (a - b)).clamp(0.5 * a, isen.p0 * 0.99999);
+        let i = q.l as usize / m.nj;
+        if 0.5 * (m.t[i] + m.t[i + 1]) <= throat {
+            p = p.min(floor);
+            floor = p;
+        }
+        Edge { x, r: q.mid[1], p, u: isen.at(p).1.max(1.), h0: isen.h0 }
+    }).collect()
 }
 
-fn wall_states(wall_t: &[(f64, f64)], g: &Grid, ed: &[Edge], lt: &LayerTable) -> Vec<Wall> {
-    ed.iter()
-        .enumerate()
-        .map(|(i, q)| if wall_t.is_empty() { Wall::Adiabatic } else { Wall::Enthalpy(lt.h_at_t(q.p, interpolate(wall_t, 0.5 * (g.z[i] + g.z[i + 1])))) })
-        .collect()
+fn wall_states(wall_t: &[(f64, f64)], at: &[[f64; 2]], ed: &[Edge], lt: &LayerTable) -> Vec<Wall> {
+    ed.iter().zip(at).map(|(q, x)| if wall_t.is_empty() { Wall::Adiabatic } else { Wall::Enthalpy(lt.h_at_t(q.p, interpolate(wall_t, x[0]))) }).collect()
 }
 
 /// The wall the cooling leads to on this flow, and the heat it returns to the propellants [J per kg of engine flow].
-fn cooled(c: &Cooling, e: &Engine, gas: &Gas, g: &Grid, ed: &[Edge], lt: &LayerTable, mdot: f64, opt: Options, band: bool) -> Result<(Walls, f64), String> {
+fn cooled(c: &Cooling, e: &Engine, gas: &Gas, at: &[[f64; 2]], ed: &[Edge], lt: &LayerTable, mdot: f64, opt: Options, band: bool) -> Result<(Walls, f64), String> {
     let q = cooling::flux_table(lt, ed, &[300., 700., 1200., 2000.], opt);
     let of = |n: &str| gas.mix.species.iter().position(|s| s.name == n);
     let (h2o, co2) = (of("H2O"), of("CO2"));
@@ -184,7 +223,7 @@ fn cooled(c: &Cooling, e: &Engine, gas: &Gas, g: &Grid, ed: &[Edge], lt: &LayerT
     let sites = (0..ed.len()).filter(|i| i % step == 0 || *i + 1 == ed.len()).map(|i| {
         st = gas.mix.at_p(ed[i].p, gas.isen.s0, false, &st);
         let x = |k: Option<usize>| k.map_or(0., |k| st.n[k] / st.n_tot);
-        Site { z: 0.5 * (g.z[i] + g.z[i + 1]), r: ed[i].r, q: q[i].clone(), gas: cooling::Gas { t: st.t, p: ed[i].p, u: ed[i].u, rho: st.rho, cp: st.cp, h2o: x(h2o), co2: x(co2) } }
+        Site { z: at[i][0], r: ed[i].r, q: q[i].clone(), gas: cooling::Gas { t: st.t, p: ed[i].p, u: ed[i].u, rho: st.rho, cp: st.cp, h2o: x(h2o), co2: x(co2) } }
     }).collect();
     let hot = Hot { sites, mdot, p0: e.p0, flows: e.flows.iter().map(|(n, y)| (n.clone(), y * mdot)).collect(), soot: e.flows.iter().any(|f| f.0.starts_with("RP-1") || f.0.starts_with("Jet")) };
     let w = if band { cooling::assess(c, &hot)? } else { cooling::solve(c, &hot)? };
@@ -192,172 +231,319 @@ fn cooled(c: &Cooling, e: &Engine, gas: &Gas, g: &Grid, ed: &[Edge], lt: &LayerT
     Ok((w, back))
 }
 
+/// Centers of the wall faces that `edges` covers.
+fn places(f: &Gasflow, side: Side) -> Vec<[f64; 2]> {
+    let widest = f.mesh.faces.iter().filter(|q| q.side == side).map(|q| q.mid[1]).fold(0., f64::max);
+    f.mesh.faces.iter().filter(|q| q.side == side && q.mid[1] > 0.02 * widest).map(|q| q.mid).collect()
+}
+fn heat_of(l: &[Station], ed: &[Edge]) -> f64 { (1..l.len()).map(|k| 0.5 * (l[k].q + l[k - 1].q) * 2. * PI * 0.5 * (ed[k].r + ed[k - 1].r) * (ed[k].x - ed[k - 1].x)).sum() }
+
+/// Where the flow goes, and what is needed to move a free edge.
+struct Place { region: Region, plug: Option<Built>, ambient: f64 }
+
+/// The settled flow: coarse grids first, each finer one starting from the last. Returns steps taken and whether it settled.
+fn settle<'a>(place: &mut Place, sizes: &[usize], hot: &'a HotGas<'a>, gas: &'a Gas, start: Option<Gasflow<'a>>, s: &Settings) -> (Gasflow<'a>, usize, bool) {
+    let (mut steps, mut ok) = (0, true);
+    let mut prev = start;
+    let lo = gas.table.e0 + 2. * gas.table.de;
+    let outside: W5 = if place.ambient > 0. {
+        let st = gas.mix.at_pt(place.ambient, 500., &gas.chamber);
+        [st.rho, 0., 0., st.e.max(lo), 1.]
+    } else { [gas.table.least() * 1.2, 0., 0., lo, 1.] };
+    let force = |f: &Gasflow| f.through(Side::Inlet)[1] + f.through(Side::Shell)[1] + f.through(Side::Body)[1];
+    for (k, nr) in sizes.iter().enumerate() {
+        let mesh = place.region.mesh(*nr, s.aspect);
+        let w = guess(&mesh, place, gas);
+        let mut f = Flow::new(mesh, hot, flow::surroundings(hot, &gas.isen, outside), w);
+        if let Some(p) = &prev { f.restart_from(p) }
+        let last = k + 1 == sizes.len();
+        let tol = if last { s.tolerance } else { 10. * s.tolerance };
+        let watch = |f: &Gasflow| vec![force(f), f.through(Side::Inlet)[0]];
+        if let Some(b) = place.plug.as_ref().filter(|b| !b.open) {
+            let mut before = f64::MAX;
+            for q in 0..60 {
+                steps += f.settle(1e-3, if q == 0 && prev.is_none() { 60 } else { 10 }, s.parallel, s.stop, &watch).steps;
+                f.keep_going();
+                flow::follow_jet(&mut f, &mut place.region, b.lip, place.ambient, 0.7);
+                let now = force(&f);
+                // The thrust is what matters: stop moving the edge once that has stopped answering.
+                if q > 4 && (now / before - 1.).abs() < tol { break }
+                before = now;
+            }
+        }
+        let r = f.settle(tol, 1500, s.parallel, s.stop, &watch);
+        steps += r.steps;
+        ok = r.converged;
+        prev = Some(f);
+    }
+    (prev.unwrap(), steps, ok)
+}
+/// A first guess: one-dimensional flow along the duct, the ideal turning about the lip beyond it.
+fn guess(m: &Mesh, place: &Place, gas: &Gas) -> Vec<W5> {
+    if let Some(b) = &place.plug { return spike::first_guess(m, b, &gas.isen, &gas.table, place.ambient) }
+    let (r, isen) = (&place.region, &gas.isen);
+    let last = (r.inner.len() - 1) as f64;
+    (0..m.cells.len()).map(|k| {
+        let i = k / m.nj;
+        let q = 0.5 * (m.t[i] + m.t[i + 1]) * last;
+        let p = isen.p_at_area((r.area(q as usize) / r.area(r.throat)).max(1.0001), q > r.throat as f64);
+        let (rho, u, _, _) = isen.at(p);
+        let n = m.cells[k].map(|n| m.nodes[n as usize]);
+        let (dz, dr) = (n[1][0] + n[2][0] - n[0][0] - n[3][0], n[1][1] + n[2][1] - n[0][1] - n[3][1]);
+        let l = (dz * dz + dr * dr).sqrt();
+        [rho, u * dz / l, u * dr / l, isen.h0 - 0.5 * u * u - p / rho, 0.]
+    }).collect()
+}
+
+/// Pressure on the flat end of a cut-off plug, given the wall pressure and Mach number where the plug ends.
+/// Two regimes. In thin air the wake behind the base closes on itself and its pressure follows the plug's end alone. In thick air the
+/// wake is open and the base feels the outside. The closed value is `docs/validation/plug/BASE.md`'s fit.
+pub fn base_pressure(p_end: f64, mach_end: f64, ambient: f64) -> f64 {
+    let closed = p_end * closed_wake(mach_end);
+    closed.max(ambient * OPEN_WAKE)
+}
+pub const OPEN_WAKE: f64 = 0.9;
+pub fn closed_wake(m: f64) -> f64 { 0.05 + 0.967 / (1. + 0.7 * m * m) }
+
 pub fn run(e: &Engine, s: &Settings) -> Outcome {
     let c = &e.contour;
     let (rt, eps) = (c.throat().1, c.expansion());
     let at = PI * rt * rt;
     let (gas, one) = prepare(&e.supply, e.p0, e.supply.h0, eps);
-    // Coarse grids first: they wash out the start-up cheaply, and each finer grid starts from the last.
+    let hot = HotGas { table: &gas.table };
     let mut sizes = vec![s.nr];
-    while *sizes.last().unwrap() >= 12 {
-        sizes.push(sizes.last().unwrap().div_ceil(2));
-    }
-    let mut steps = 0;
-    let mut prev: Option<Flow> = None;
-    let mut ok = true;
-    for (k, nr) in sizes.iter().rev().enumerate() {
-        let mut f = Flow::new(Grid::new(c, *nr, s.aspect), &gas.table, &gas.isen);
-        if let Some(p) = &prev {
-            f.restart_from(p);
+    while *sizes.last().unwrap() >= 12 { sizes.push(sizes.last().unwrap().div_ceil(2)) }
+    sizes.reverse();
+    let place = |isen: &Isentrope, ambient: f64| -> Place {
+        match &e.plug {
+            None => Place { region: Region::bell(c), plug: None, ambient: 0. },
+            Some(p) => {
+                let b = match p {
+                    Plug::Ideal(k) => k.build(isen, at, eps, c.contraction(), 2., ambient),
+                    Plug::Walls { inner, outer, throat, beyond } => spike::given(inner, outer, *throat, beyond, isen, ambient),
+                };
+                Place { region: b.region.clone(), plug: Some(b), ambient }
+            }
         }
-        let last = k + 1 == sizes.len();
-        let r = f.solve(if last { s.tolerance } else { 10. * s.tolerance }, 40000, s.parallel, s.stop);
-        if last {
-            (steps, ok) = (r.0, r.2);
-        }
-        prev = Some(f);
-    }
-    let mut flow = prev.unwrap();
-    let first = flow.totals();
-    let inviscid_isp = first.thrust / first.mdot / G0;
+    };
+    let mut here = place(&gas.isen, 0.);
+    let main = if e.plug.is_some() { Side::Body } else { Side::Shell };
+    let walls_of: &[Side] = if e.plug.is_some() { &[Side::Body, Side::Shell] } else { &[Side::Shell] };
+    let throat_t = here.region.throat as f64 / (here.region.inner.len() - 1) as f64;
+    let (gas2, hot2);
+    let (mut flow, mut steps, mut ok) = settle(&mut here, &sizes, &hot, &gas, None, s);
+    let stream = |f: &Gasflow| -> (f64, f64) { let out = [Side::Exit, Side::Free, Side::Jet].map(|k| f.through(k)); (out.iter().map(|x| x[1]).sum(), out.iter().map(|x| x[0]).sum()) };
+    let first = stream(&flow);
+    let inviscid_isp = first.0 / first.1 / G0;
 
     // The ledger of the frictionless flow, which closes on its own; friction and chemistry are booked on it afterwards.
     let mut ledger = {
-        let g = &flow.grid;
         let dead = Dead::of(&gas.mix, &gas.chamber);
-        let i = g.nz - 1;
-        let elements: Vec<Element> = (0..s.nr)
-            .map(|j| {
-                let fl = flow.exit_flux(j);
-                let a = PI * (g.r(g.nz, j + 1).powi(2) - g.r(g.nz, j).powi(2));
-                let w = &flow.w[i * s.nr + j];
-                let st = gas.mix.at_rho_e(w[0], w[3], &one.exit);
-                let (uz, ut) = (w[1], w[2]);
-                // The conserved fluxes give mass, force and energy, so the ledger closes to the flow's own balance.
-                let (dm, h_tot) = (a * fl[0], fl[3] / fl[0]);
-                let bound = h_zero(&gas.mix, &st.n) - dead.h;
-                Element { dm, uz, ut, force: a * fl[1] - dm * uz, bound, thermal: h_tot - 0.5 * (uz * uz + ut * ut) - dead.h - bound, unmixed: 0. }
-            })
-            .collect();
+        let elements: Vec<Element> = flow.mesh.faces.iter().enumerate().filter(|(_, q)| matches!(q.side, Side::Exit | Side::Free | Side::Jet)).filter_map(|(k, q)| {
+            let fl = flow.face_flux(k);
+            if fl[0] <= 0. { return None }
+            let a = 2. * PI * q.s;
+            let w = &flow.w[q.l as usize];
+            let st = gas.mix.at_rho_e(w[0], w[3], &one.exit);
+            let (uz, ut) = (w[1], w[2]);
+            // The conserved fluxes give mass, force and energy, so the ledger closes to the flow's own balance.
+            let (dm, h_tot) = (a * fl[0], fl[3] / fl[0]);
+            let bound = h_zero(&gas.mix, &st.n) - dead.h;
+            Some(Element { dm, uz, ut, force: a * fl[1] - dm * uz, bound, thermal: h_tot - 0.5 * (uz * uz + ut * ut) - dead.h - bound, unmixed: 0. })
+        }).collect();
         let m: f64 = elements.iter().map(|x| x.dm).sum();
         Ledger::new(&elements, m * (e.supply.h0 - dead.h), 0.)
     };
 
-    let gas2;
-    let mut layer: Vec<Station> = vec![];
-    let (mut heat, mut used) = (0., &gas);
+    let mut used = &gas;
     let (mut wall_t, mut walls, mut wall_trouble) = (e.wall_t.clone(), None, None);
-    let (mut thrust, mut mdot) = (first.thrust, first.mdot);
-    if s.friction {
-        let q_total = |l: &[Station], ed: &[Edge]| -> f64 { (1..l.len()).map(|k| 0.5 * (l[k].q + l[k - 1].q) * 2. * PI * 0.5 * (ed[k].r + ed[k - 1].r) * (ed[k].x - ed[k - 1].x)).sum() };
-        let p_lo = one.exit.p * 0.1;
-        let lt = LayerTable::build(&gas.mix, &gas.chamber, p_lo);
-        let ed = edges(&flow, &gas.isen);
-        let mut back = None;
-        if let Some(c) = &e.cooling {
-            match cooled(c, e, &gas, &flow.grid, &ed, &lt, first.mdot, s.layer, false) {
-                Ok((w, b)) => { wall_t = w.sites.iter().map(|q| (q.z, q.t_hot)).collect(); back = Some(b); }
-                Err(x) => wall_trouble = Some(x),
+    let (mut thrust, mut mdot) = first;
+    let mut lines: Vec<WallLine> = vec![];
+    let mut outside = vec![];
+    let mut base = None;
+    // Wall layers on a settled flow, and the cooled wall they lead to.
+    let layers = |f: &Gasflow, g: &Gas, lt: &LayerTable, wall_t: &[(f64, f64)]| -> Vec<WallLine> {
+        walls_of.iter().map(|side| {
+            let (ed, at) = (edges(f, &g.isen, *side, throat_t), places(f, *side));
+            let layer = march(lt, &ed, &wall_states(wall_t, &at, &ed, lt), s.layer);
+            WallLine { side: *side, heat: heat_of(&layer, &ed), lacking: ed.iter().zip(&layer).map(|(q, l)| g.isen.at(q.p).0 * q.u * q.u * l.theta).collect(), p: ed.iter().map(|q| q.p).collect(), at, layer }
+        }).collect()
+    };
+    // Thrust from the forces on the real walls: the pressure of the flow inside the wall layers, less the drag along them.
+    let pushed = |f: &Gasflow, real: &Region, lines: &[WallLine], ambient: f64| -> (f64, Option<Base>) {
+        let m = real.mesh_like(&f.mesh);
+        let mut sum = f.through(Side::Inlet)[1];
+        for (k, q) in f.mesh.faces.iter().enumerate() {
+            let real = &m.faces[k];
+            match q.side {
+                Side::Body | Side::Shell => { let x = f.face_flux(k); sum += (x[1] * q.n[0] + x[2] * q.n[1]) * real.n[0] * real.s * 2. * PI }
+                Side::Inlet => { let w = &f.w[q.l as usize]; sum += f.medium.table.p_a(w[0], w[3]).0 * real.n[0] * (real.s - q.s) * 2. * PI }
+                _ => {}
             }
         }
-        layer = march(&lt, &ed, &wall_states(&wall_t, &flow.grid, &ed, &lt), s.layer);
-        heat = q_total(&layer, &ed);
-        // Second pass: displaced wall, and regenerative heat back in the chamber.
-        let h1 = e.supply.h0 + back.unwrap_or(if e.regenerative { heat / first.mdot } else { 0. });
+        let mut t = -sum;
+        for l in lines {
+            // Share of the wall's direction that lies along the axis, between points k and k + 1.
+            let along: Vec<f64> = l.at.windows(2).map(|q| (q[1][0] - q[0][0]) / ((q[1][0] - q[0][0]).powi(2) + (q[1][1] - q[0][1]).powi(2)).sqrt()).collect();
+            for k in 1..l.at.len() {
+                let (a, b) = (l.at[k - 1], l.at[k]);
+                t -= 0.5 * (l.layer[k].tau + l.layer[k - 1].tau) * (b[0] - a[0]) * PI * (a[1] + b[1]);
+                // Where the wall bends, the slowed gas presses on it less than the free flow would.
+                if k < along.len() { t -= 2. * PI * b[1] * l.lacking[k] * (along[k] - along[k - 1]) }
+            }
+        }
+        let rb = real.base_radius();
+        let b = (rb > 0.02 * real.closing_area().sqrt()).then(|| {
+            let end = &f.w[(f.mesh.ni - 1) * f.mesh.nj];
+            let (p, a) = f.medium.table.p_a(end[0], end[3]);
+            let pressure = base_pressure(p, (end[1] * end[1] + end[2] * end[2]).sqrt() / a, ambient);
+            Base { area: PI * rb * rb, pressure, force: pressure * PI * rb * rb }
+        });
+        t += b.map_or(0., |b| b.force) - ambient * real.closing_area();
+        (t, b)
+    };
+    if s.friction {
+        let p_lo = one.exit.p * 0.05;
+        let lt = LayerTable::build(&gas.mix, &gas.chamber, p_lo);
+        let mut back = None;
+        if let Some(c) = &e.cooling {
+            if e.plug.is_some() { wall_trouble = Some("the cooling model does not cover plug nozzles yet".into()) } else {
+                match cooled(c, e, &gas, &places(&flow, main), &edges(&flow, &gas.isen, main, throat_t), &lt, first.1, s.layer, false) {
+                    Ok((w, b)) => { wall_t = w.sites.iter().map(|q| (q.z, q.t_hot)).collect(); back = Some(b); }
+                    Err(x) => wall_trouble = Some(x),
+                }
+            }
+        }
+        lines = layers(&flow, &gas, &lt, &wall_t);
+        let heat: f64 = lines.iter().map(|l| l.heat).sum();
+        // Second pass: displaced walls, and regenerative heat back in the chamber.
+        let h1 = e.supply.h0 + back.unwrap_or(if e.regenerative { heat / first.1 } else { 0. });
         gas2 = prepare(&e.supply, e.p0, h1, eps).0;
+        hot2 = HotGas { table: &gas2.table };
         used = &gas2;
-        let zs: Vec<f64> = (0..flow.grid.nz).map(|i| flow.grid.center(i, 0).0).collect();
-        let disp: Vec<f64> = layer.iter().map(|l| l.disp).collect();
-        let at_z = |z: f64| {
-            let k = zs.partition_point(|v| *v <= z).clamp(1, zs.len() - 1);
-            let f = ((z - zs[k - 1]) / (zs[k] - zs[k - 1])).clamp(0., 1.);
-            disp[k - 1] + f * (disp[k] - disp[k - 1])
+        let thickness = |side: Side, t: f64, lines: &[WallLine], m: &Mesh| -> f64 {
+            let Some(l) = lines.iter().find(|l| l.side == side) else { return 0. };
+            let mids: Vec<f64> = m.t.windows(2).take(l.layer.len()).map(|q| 0.5 * (q[0] + q[1])).collect();
+            let k = mids.partition_point(|v| *v <= t).clamp(1, mids.len() - 1);
+            let f = ((t - mids[k - 1]) / (mids[k] - mids[k - 1])).clamp(0., 1.);
+            l.layer[k - 1].disp + f * (l.layer[k].disp - l.layer[k - 1].disp)
         };
-        let inner = c.displaced(&at_z);
-        let old = flow;
-        flow = Flow::new(Grid::new(&inner, s.nr, s.aspect), &gas2.table, &gas2.isen);
-        flow.restart_from(&old);
-        let r = flow.solve(s.tolerance, 40000, s.parallel, s.stop);
-        steps += r.0;
+        let shrink = |r: &Region, lines: &[WallLine], m: &Mesh| r.displaced(&|t| thickness(Side::Body, t, lines, m), &|t| thickness(Side::Shell, t, lines, m));
+        // The metal walls are the same whatever the gas does: always built from the first gas.
+        let lt2 = LayerTable::build(&gas2.mix, &gas2.chamber, p_lo);
+        let mesh = flow.mesh.clone();
+        let thin = shrink(&here.region, &lines, &mesh);
+        let mut inner = Place { region: thin, plug: here.plug.take(), ambient: 0. };
+        let r = settle(&mut inner, &[s.nr], &hot2, &gas2, Some(flow), s);
+        flow = r.0;
+        steps += r.1;
         ok &= r.2;
-        let lt = LayerTable::build(&gas2.mix, &gas2.chamber, p_lo);
-        let ed = edges(&flow, &gas2.isen);
         if let (Some(c), None) = (&e.cooling, &wall_trouble) {
-            match cooled(c, e, &gas2, &flow.grid, &ed, &lt, flow.totals().mdot, s.layer, true) {
+            match cooled(c, e, &gas2, &places(&flow, main), &edges(&flow, &gas2.isen, main, throat_t), &lt2, stream(&flow).1, s.layer, true) {
                 Ok((w, _)) => { wall_t = w.sites.iter().map(|q| (q.z, q.t_hot)).collect(); walls = Some(w); }
                 Err(x) => wall_trouble = Some(x),
             }
         }
-        layer = march(&lt, &ed, &wall_states(&wall_t, &flow.grid, &ed, &lt), s.layer);
-        heat = q_total(&layer, &ed);
-        let t = flow.totals();
-        let (l, q) = (layer.last().unwrap(), ed.last().unwrap());
-        let re = c.exit().1;
-        let g = &flow.grid;
-        let slope = (g.rw[g.nz] - g.rw[g.nz - 1]) / (g.z[g.nz] - g.z[g.nz - 1]);
-        let rho = gas2.isen.at(q.p).0;
-        // Momentum the layer lacks at the exit, and the exit pressure on the displaced ring.
-        let drag = rho * q.u * q.u * l.theta * 2. * PI * re / (1. + slope * slope).sqrt();
-        let ring = q.p * PI * (re * re - g.rw[g.nz].powi(2));
-        thrust = t.thrust + ring - drag;
-        mdot = t.mdot;
+        lines = layers(&flow, &gas2, &lt2, &wall_t);
+        let real = place(&gas.isen, 0.).region;
+        (thrust, base) = pushed(&flow, &real, &lines, 0.);
+        mdot = -flow.through(Side::Inlet)[0];
+        if e.plug.is_some() {
+            outside.push((0., thrust));
+            for p in s.outside.iter().filter(|p| **p > 0.) {
+                let mut air = place(&gas.isen, *p);
+                air.region = shrink(&air.region, &lines, &mesh);
+                let (f, n, fine) = settle(&mut air, &sizes, &hot2, &gas2, None, s);
+                steps += n;
+                ok &= fine;
+                let l = layers(&f, &gas2, &lt2, &wall_t);
+                outside.push((*p, pushed(&f, &place(&gas.isen, *p).region, &l, *p).0));
+            }
+        }
+    } else if e.plug.is_some() {
+        let real = place(&gas.isen, 0.).region;
+        (thrust, base) = pushed(&flow, &real, &[], 0.);
+        mdot = -flow.through(Side::Inlet)[0];
+        outside.push((0., thrust));
+        for p in s.outside.iter().filter(|p| **p > 0.) {
+            let mut air = place(&gas.isen, *p);
+            let (f, n, fine) = settle(&mut air, &sizes, &hot, &gas, None, s);
+            steps += n;
+            ok &= fine;
+            outside.push((*p, pushed(&f, &place(&gas.isen, *p).region, &[], *p).0));
+        }
     }
+    if s.friction || e.plug.is_some() { ledger.book(thrust, mdot, |l| &mut l.friction) }
 
-    if s.friction {
-        ledger.book(thrust, mdot, |l| &mut l.friction);
-    }
-
-    // Finite-rate chemistry on five streamlines.
+    // Finite-rate chemistry along five streamlines, each carrying a fifth of the flow.
     let mut kinetic_factor = 1.;
     if s.kinetics {
         let mut chem = Chemistry::new(&used.mix);
         chem.rate_scale = s.rate_scale;
-        let g = &flow.grid;
-        let it = (0..=g.nz).min_by(|a, b| g.rw[*a].total_cmp(&g.rw[*b])).unwrap();
-        let i0 = (0..it).rev().find(|i| (g.rw[*i] / g.rw[it]).powi(2) > 1.6).unwrap_or(0);
-        let (mut num, mut den) = (0., 0.);
-        for q in 0..5 {
-            let j = ((0.1 + 0.2 * q as f64).sqrt() * s.nr as f64) as usize;
-            let j = j.min(s.nr - 1);
-            let mut path: Vec<(f64, f64)> = vec![];
-            let mut last = (0., 0., 0.);
-            for i in i0..g.nz {
-                let (z, r) = g.center(i, j);
-                let p = flow.pressure(i, j);
-                if path.is_empty() {
-                    path.push((0., p));
-                } else {
-                    let ds = ((z - last.0 as f64).powi(2) + (r - last.1 as f64).powi(2)).sqrt();
-                    let (x0, p0) = *path.last().unwrap();
-                    for m in 1..=6 {
-                        let f = m as f64 / 6.;
-                        path.push((x0 + f * ds, p0 * (p / p0).powf(f)));
-                    }
-                }
-                last = (z, r, p);
+        let m = &flow.mesh;
+        let region = &here.region;
+        let area = |i: usize| region.area((0.5 * (m.t[i] + m.t[i + 1]) * (region.inner.len() - 1) as f64) as usize);
+        let i0 = (0..m.ni).rev().find(|i| m.t[i + 1] < throat_t && area(*i) > 1.6 * region.area(region.throat)).unwrap_or(0);
+        let mut paths: [Vec<(f64, f64)>; 5] = Default::default();
+        let mut last = [[0.; 3]; 5];
+        let mut lost = [false; 5];
+        for i in i0..m.ni {
+            // Mass crossing the station, counted outward from the inner edge.
+            let mut sum = vec![0.];
+            for j in 0..m.nj {
+                let k = i * m.nj + j;
+                let (w, n) = (&flow.w[k], m.cells[k].map(|n| m.nodes[n as usize]));
+                let d = [0.5 * (n[3][0] + n[2][0] - n[0][0] - n[1][0]), 0.5 * (n[3][1] + n[2][1] - n[0][1] - n[1][1])];
+                sum.push(sum[j] + w[0] * (w[1] * d[1] - w[2] * d[0]) * m.centers[k][1]);
             }
+            for q in 0..5 {
+                let want = (0.1 + 0.2 * q as f64) * mdot / (2. * PI);
+                if lost[q] || sum[m.nj] < want { lost[q] = true; continue }
+                let j = sum.partition_point(|x| *x < want).clamp(1, m.nj) - 1;
+                let y = j as f64 + (want - sum[j]) / (sum[j + 1] - sum[j]) - 0.5;
+                let j0 = (y.max(0.) as usize).min(m.nj - 2);
+                let f = (y - j0 as f64).clamp(0., 1.);
+                let at = |j: usize| { let k = i * m.nj + j; let w = &flow.w[k]; [m.centers[k][0], m.centers[k][1], used.table.p_a(w[0], w[3]).0] };
+                let (a, b) = (at(j0), at(j0 + 1));
+                let x: [f64; 3] = std::array::from_fn(|n| a[n] + f * (b[n] - a[n]));
+                let path = &mut paths[q];
+                if path.is_empty() { path.push((0., x[2])) } else {
+                    let ds = ((x[0] - last[q][0]).powi(2) + (x[1] - last[q][1]).powi(2)).sqrt();
+                    let (x0, p0) = *path.last().unwrap();
+                    for n in 1..=6 { let f = n as f64 / 6.; path.push((x0 + f * ds, p0 * (x[2] / p0).powf(f))) }
+                }
+                last[q] = x;
+            }
+        }
+        let (mut num, mut den) = (0., 0.);
+        for path in paths.iter().filter(|p| p.len() > 1) {
             let p_in = path[0].1.min(used.isen.p0 * 0.999);
             let start = used.mix.at_p(p_in, used.isen.s0, false, &used.chamber);
             let u0 = (2. * (used.isen.h0 - start.h)).max(1.).sqrt();
-            let end = chem.follow(&used.mix, &start, u0, &path).pop().unwrap();
+            let end = chem.follow(&used.mix, &start, u0, path).pop().unwrap();
             let p_end = path.last().unwrap().1;
             let (rho, u, _, _) = used.isen.at(p_end);
             num += impulse(p_end, &end);
             den += u + p_end / (rho * u);
         }
-        kinetic_factor = num / den;
+        if den > 0. { kinetic_factor = num / den }
         ledger.book(thrust * kinetic_factor, mdot, |l| &mut l.bound);
+        // The gas's own thrust shrinks; what the surroundings push does not.
+        for x in &mut outside { x.1 = (x.1 + x.0 * here.region.closing_area()) * kinetic_factor - x.0 * here.region.closing_area() }
         thrust *= kinetic_factor;
     }
 
-    let (g, nr) = (&flow.grid, s.nr);
-    let cells = (0..g.nz * nr)
-        .map(|k| {
-            let w = &flow.w[k];
-            let (p, a) = used.table.p_a(w[0], w[3]);
-            [w[0], w[1], w[2], p, used.table.t_s(w[0], w[3]).0, (w[1] * w[1] + w[2] * w[2]).sqrt() / a]
-        })
-        .collect();
+    let m = &flow.mesh;
+    let cells = flow.w.iter().map(|w| {
+        let (p, a) = used.table.p_a(w[0], w[3]);
+        [w[0], w[1], w[2], p, used.table.t_s(w[0], w[3]).0, (w[1] * w[1] + w[2] * w[2]).sqrt() / a]
+    }).collect();
+    let rail = |i: usize| m.nodes[i * (m.nj + 1) + m.nj];
+    let primary = |l: &[WallLine]| l.iter().find(|l| l.side == main).cloned();
+    if lines.is_empty() {
+        lines = walls_of.iter().map(|side| WallLine { side: *side, at: places(&flow, *side), p: edges(&flow, &used.isen, *side, throat_t).iter().map(|q| q.p).collect(), layer: vec![], heat: 0., lacking: vec![] }).collect();
+    }
+    let line = primary(&lines).unwrap();
     Outcome {
         thrust_vac: thrust,
         mdot,
@@ -368,15 +554,18 @@ pub fn run(e: &Engine, s: &Settings) -> Outcome {
         chamber: used.chamber.clone(),
         inviscid_isp,
         kinetic_factor,
-        layer,
-        heat,
-        field: Field { nz: g.nz, nr, z: g.z.clone(), rw: g.rw.clone(), cells },
+        heat: lines.iter().map(|l| l.heat).sum(),
+        field: Field { nz: m.ni, nr: m.nj, z: (0..=m.ni).map(|i| rail(i)[0]).collect(), rw: (0..=m.ni).map(|i| rail(i)[1]).collect(), nodes: m.nodes.clone(), cells },
         steps,
         converged: ok,
-        wall_p: (0..g.nz).map(|i| (0.5 * (g.z[i] + g.z[i + 1]), flow.pressure(i, nr - 1))).collect(),
+        wall_p: line.at.iter().zip(&line.p).map(|(x, p)| (x[0], *p)).collect(),
+        layer: line.layer,
+        lines,
         throat_area: at,
-        exit_area: PI * c.exit().1.powi(2),
+        exit_area: here.region.closing_area(),
         walls,
         wall_trouble,
+        outside,
+        base,
     }
 }

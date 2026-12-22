@@ -7,9 +7,10 @@ use crate::{flow::W5, mesh::*, region::Region, table::{Isentrope, Table}};
 use serde::{Deserialize, Serialize};
 use std::f64::consts::PI;
 
-#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case", deny_unknown_fields)]
 pub enum Profile {
+    #[default]
     Ideal,
     /// A straight cone from the throat at this angle to the axis.
     Cone { half_deg: f64 },
@@ -25,10 +26,9 @@ pub struct Spike {
     /// what is left of the expansion then happens inside, before the lip.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub tilt_deg: Option<f64>,
-    #[serde(default = "ideal")]
+    #[serde(default)]
     pub profile: Profile,
 }
-fn ideal() -> Profile { Profile::Ideal }
 
 /// The expansion of this gas by turning: (Mach number, turning angle [rad], mass flux) along the isentrope from the throat on.
 pub struct Fan { m: Vec<f64>, nu: Vec<f64>, flux: Vec<f64>, p: Vec<f64> }
@@ -171,46 +171,67 @@ impl Spike {
             let f = ((z_end - a[0]) / (b[0] - a[0])).clamp(0., 1.);
             full[..k].iter().copied().chain([[z_end, a[1] + f * (b[1] - a[1])]]).collect()
         };
-        // Outside pressure sets how far the jet spreads at the lip. In thin air it leaves through an open side 20 degrees outward of
-        // the axis, where the gas already crosses at the speed of sound and nothing outside can be felt on the spike. Otherwise the
-        // outer edge is the jet's own, first guessed at the width the flow needs at that pressure, then moved by the solver.
-        let spread = fan.nu[fan.p.partition_point(|p| *p > ambient).min(fan.p.len() - 1)] - nu_e;
-        let open = spread > 20f64.to_radians();
-        let m = 2000;
-        let arc: Vec<f64> = cut.windows(2).scan(0., |s, q| { *s += ((q[1][0] - q[0][0]).powi(2) + (q[1][1] - q[0][1]).powi(2)).sqrt(); Some(*s) }).collect();
-        let all = *arc.last().unwrap();
-        for k in 1..=m {
-            // Finer near the lip, where everything turns.
-            let f = (k as f64 / m as f64).powf(1.6);
-            let x = f * all;
-            let i = arc.partition_point(|y| *y < x).min(arc.len() - 1);
-            let before = if i == 0 { 0. } else { arc[i - 1] };
-            let g = ((x - before) / (arc[i] - before)).clamp(0., 1.);
-            let (u, v) = (cut[i], cut[i + 1]);
-            let at = [u[0] + g * (v[0] - u[0]), u[1] + g * (v[1] - u[1])];
-            inner.push(at);
-            outer.push(if open { [f * z_end, rl + 20f64.to_radians().tan() * f * z_end] } else {
-                let l = ((v[0] - u[0]).powi(2) + (v[1] - u[1]).powi(2)).sqrt();
-                let q = [-(v[1] - u[1]) / l, (v[0] - u[0]) / l];
-                // The ring square to the spike must pass the flow at the pressure it has there.
-                let (wall_p, _) = fan.on_ray((rl - at[1]).atan2(at[0]), nu_e);
-                let area = mdot / fan.flux_at(wall_p.max(ambient));
-                let c = q[1].max(1e-3);
-                let w = ((at[1] * at[1] + area * c / PI).sqrt() - at[1]) / c;
-                [at[0] + w * q[0], at[1] + w * q[1]]
-            });
-        }
-        let last = inner.len() - 1;
-        let sides = (0..last).map(|k| if k < lip { [Side::Body, Side::Shell] } else { [Side::Body, if open { Side::Free } else { Side::Jet }] }).collect();
-        let mut pins = vec![0, throat_at, lip, last];
-        pins.dedup();
-        Built { region: Region { inner, outer, sides, pins, throat: throat_at, planar: false }, fan, nu_e, lip, open }
+        assemble(inner, outer, throat_at, &cut, isen, throat, fan, nu_e, ambient)
     }
 }
 
-/// A first guess for the solver: one-dimensional flow inside, the ideal turning about the lip outside, the surroundings beyond the
-/// free jet's edge.
-pub fn first_guess(m: &Mesh, b: &Built, isen: &Isentrope, table: &Table, ambient: f64, outside: W5) -> Vec<W5> {
+/// Join a duct (matching inner and outer points from inlet to lip) to the body beyond the lip and to the edge of the jet.
+#[allow(clippy::too_many_arguments)]
+pub fn assemble(mut inner: Vec<[f64; 2]>, mut outer: Vec<[f64; 2]>, throat_at: usize, cut: &[[f64; 2]], isen: &Isentrope, throat: f64, fan: Fan, nu_e: f64, ambient: f64) -> Built {
+    let lip = outer.len() - 1;
+    let (zl, rl, mdot, z_end) = (outer[lip][0], outer[lip][1], isen.flux * throat, cut.last().unwrap()[0]);
+    // Outside pressure sets how far the jet spreads at the lip. In thin air it leaves through an open side 20 degrees outward of
+    // the axis, where the gas already crosses at the speed of sound and nothing outside can be felt on the spike. Otherwise the
+    // outer edge is the jet's own, first guessed at the width the flow needs at that pressure, then moved by the solver.
+    let spread = fan.nu[fan.p.partition_point(|p| *p > ambient).min(fan.p.len() - 1)] - nu_e;
+    let open = spread > 20f64.to_radians();
+    let w_lip = ((outer[lip][0] - inner[lip][0]).powi(2) + (outer[lip][1] - inner[lip][1]).powi(2)).sqrt();
+    let m = 2000;
+    let arc: Vec<f64> = cut.windows(2).scan(0., |s, q| { *s += ((q[1][0] - q[0][0]).powi(2) + (q[1][1] - q[0][1]).powi(2)).sqrt(); Some(*s) }).collect();
+    let all = *arc.last().unwrap();
+    for k in 1..=m {
+        // Finer near the lip, where everything turns.
+        let f = (k as f64 / m as f64).powf(1.6);
+        let x = f * all;
+        let i = arc.partition_point(|y| *y < x).min(arc.len() - 1);
+        let before = if i == 0 { 0. } else { arc[i - 1] };
+        let g = ((x - before) / (arc[i] - before)).clamp(0., 1.);
+        let (u, v) = (cut[i], cut[i + 1]);
+        let at = [u[0] + g * (v[0] - u[0]), u[1] + g * (v[1] - u[1])];
+        inner.push(at);
+        outer.push(if open { [zl + f * (z_end - zl), rl + 20f64.to_radians().tan() * f * (z_end - zl)] } else {
+            let l = ((v[0] - u[0]).powi(2) + (v[1] - u[1]).powi(2)).sqrt();
+            let q = [-(v[1] - u[1]) / l, (v[0] - u[0]) / l];
+            // The ring square to the spike must pass the flow at the pressure it has there.
+            let (wall_p, _) = fan.on_ray((rl - at[1]).atan2(at[0] - zl), nu_e);
+            let area = mdot / fan.flux_at(wall_p.max(ambient));
+            let c = q[1].max(1e-3);
+            let w = ((at[1] * at[1] + area * c / PI).sqrt() - at[1]) / c;
+            let w = w + (w_lip - w) * (-x / w_lip).exp();
+            [at[0] + w * q[0], at[1] + w * q[1]]
+        });
+    }
+    let last = inner.len() - 1;
+    let sides = (0..last).map(|k| if k < lip { [Side::Body, Side::Shell] } else { [Side::Body, if open { Side::Free } else { Side::Jet }] }).collect();
+    let mut pins = vec![0, throat_at, lip, last];
+    pins.dedup();
+    Built { region: Region { inner, outer, sides, pins, throat: throat_at, planar: false }, fan, nu_e, lip, open }
+}
+
+/// The same from walls given point by point: see `engine::Plug::Walls`.
+pub fn given(inner: &[[f64; 2]], outer: &[[f64; 2]], throat_at: usize, beyond: &[[f64; 2]], isen: &Isentrope, ambient: f64) -> Built {
+    let duct = Region { inner: inner.to_vec(), outer: outer.to_vec(), sides: vec![[Side::Body, Side::Shell]; inner.len() - 1], pins: vec![], throat: throat_at, planar: false };
+    let fan = Fan::new(isen);
+    let (n, throat) = (inner.len() - 1, duct.area(throat_at));
+    // How far the gas has turned out by the lip, and which way it leaves: square to the opening.
+    let nu = if n > throat_at { fan.angle_for((duct.area(n) / throat).max(1.)) } else { 0. };
+    let d = [outer[n][0] - inner[n][0], outer[n][1] - inner[n][1]];
+    let tilt = d[0].atan2(d[1]);
+    assemble(inner.to_vec(), outer.to_vec(), throat_at, beyond, isen, throat, fan, nu + tilt, ambient)
+}
+
+/// A first guess for the solver: one-dimensional flow inside, the ideal turning about the lip outside.
+pub fn first_guess(m: &Mesh, b: &Built, isen: &Isentrope, table: &Table, ambient: f64) -> Vec<W5> {
     let r = &b.region;
     let last = (r.inner.len() - 1) as f64;
     let lip = r.outer[b.lip];
@@ -218,16 +239,14 @@ pub fn first_guess(m: &Mesh, b: &Built, isen: &Isentrope, table: &Table, ambient
         let i = k / m.nj;
         let q = 0.5 * (m.t[i] + m.t[i + 1]) * last;
         let c = m.centers[k];
-        let state = |p: f64, th: f64| { let (rho, u, _, _) = isen.at(p); [rho, u * th.cos(), u * th.sin(), isen.h0 - 0.5 * u * u - p / rho, 0.] };
-        let w = if q < b.lip as f64 {
+        let state = |p: f64, th: f64| { let (rho, u, _, _) = isen.at(p); [rho, u * th.cos(), u * th.sin(), (isen.h0 - 0.5 * u * u - p / rho).max(table.e0), 0.] };
+        if q < b.lip as f64 {
             let n = m.cells[k].map(|n| m.nodes[n as usize]);
             let d = [n[1][0] + n[2][0] - n[0][0] - n[3][0], n[1][1] + n[2][1] - n[0][1] - n[3][1]];
             state(isen.p_at_area((r.area(q as usize) / r.area(r.throat)).max(1.0001), q > r.throat as f64), d[1].atan2(d[0]))
         } else {
             let (p, turn) = b.fan.on_ray((lip[1] - c[1]).atan2(c[0] - lip[0]), b.nu_e);
-            let _ = outside;
             state(p.max(ambient), -turn)
-        };
-        if table.covers(w[0], w[3]) { w } else { outside }
+        }
     }).collect()
 }

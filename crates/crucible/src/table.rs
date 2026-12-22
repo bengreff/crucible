@@ -71,6 +71,8 @@ impl Table {
         let (k, w) = self.locate(rho, e);
         (self.mix(k, &w, 2), self.mix(k, &w, 3))
     }
+    /// The lowest density covered.
+    pub fn least(&self) -> f64 { (self.octave0 as f64).exp2() }
     /// Whether the table reaches this energy.
     #[inline(always)]
     pub fn holds(&self, e: f64) -> bool { e >= self.e0 && e <= self.e0 + self.de * (N_E - 1) as f64 }

@@ -63,13 +63,24 @@ impl Region {
         let last = (self.inner.len() - 1) as f64;
         self.mesh_on(&other.t.iter().map(|t| t * last).collect::<Vec<_>>(), other.nj)
     }
-    fn mesh_on(&self, st: &[f64], nj: usize) -> Mesh {
+    /// The edges at stations `st`, given as positions among the sampled points.
+    fn rails(&self, st: &[f64]) -> (Vec<[f64; 2]>, Vec<[f64; 2]>) {
         let last = self.inner.len() - 1;
         let at = |r: &[[f64; 2]], x: f64| { let k = (x as usize).min(last - 1); let f = x - k as f64; [r[k][0] + f * (r[k + 1][0] - r[k][0]), r[k][1] + f * (r[k + 1][1] - r[k][1])] };
-        let (a, b): (Vec<_>, Vec<_>) = st.iter().map(|x| (at(&self.inner, *x), at(&self.outer, *x))).unzip();
+        st.iter().map(|x| (at(&self.inner, *x), at(&self.outer, *x))).unzip()
+    }
+    fn mesh_on(&self, st: &[f64], nj: usize) -> Mesh {
+        let last = self.inner.len() - 1;
+        let (a, b) = self.rails(st);
         let eta: Vec<f64> = (0..=nj).map(|j| j as f64 / nj as f64).collect();
-        let side = |w: usize, i: usize| self.sides[(0.5 * (st[i] + st[i + 1])) as usize][w];
+        let side = |w: usize, i: usize| self.sides[((0.5 * (st[i] + st[i + 1])) as usize).min(last - 1)][w];
         Mesh::between(&a, &b, &eta, st.iter().map(|x| x / last as f64).collect(), self.planar, &side)
+    }
+    /// Fit an existing mesh to this region.
+    pub fn fit(&self, m: &mut Mesh) {
+        let last = (self.inner.len() - 1) as f64;
+        let (a, b) = self.rails(&m.t.iter().map(|t| t * last).collect::<Vec<_>>());
+        m.stretch(&a, &b);
     }
     /// The region left to the flow when each solid edge carries a layer of displacement thickness `d(t)`, t being the station's
     /// place from 0 at the inlet to 1 at the exit. Points move along the grid lines, so meshes on the two regions match.

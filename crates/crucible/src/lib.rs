@@ -9,7 +9,6 @@ pub mod cooling;
 pub mod design;
 pub mod engine;
 pub mod equilibrium;
-pub mod euler;
 pub mod flow;
 pub mod injector;
 pub mod kinetics;

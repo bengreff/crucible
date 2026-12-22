@@ -1,5 +1,5 @@
 //! An engine as a person writes it down: the one input format of the command line, the app and every saved run.
-use crate::{contour::*, cooling::Cooling, design::*, engine::Engine, equilibrium::Mixture, injector::*, rocket1d, thermo::*, RU};
+use crate::{contour::*, cooling::Cooling, design::*, engine::{Engine, Plug}, spike::{Profile, Spike}, equilibrium::Mixture, injector::*, rocket1d, thermo::*, RU};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 
@@ -61,6 +61,17 @@ pub enum NozzleSpec {
     Cone { half_deg: f64 },
     /// Drawn by hand: wall radii in throat radii at 20, 40, 60 and 80% of the way from the throat arc to the exit.
     Drawn { start_deg: f64, length: f64, radii: [f64; 4] },
+    /// A plug nozzle ("aerospike"): an annular throat around a central spike. `throat_radius_mm` is then the radius of a round throat
+    /// of the same area, and `expansion` the area inside the shroud's lip over it.
+    Spike {
+        /// Share of the full spike's length that is kept; less than 1 leaves a flat base.
+        length: f64,
+        /// How steeply the gas heads for the axis at the lip. Left out: what the ideal spike asks for, at most 45 degrees.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        tilt_deg: Option<f64>,
+        #[serde(default)]
+        profile: Profile,
+    },
 }
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -117,6 +128,8 @@ impl Spec {
             NozzleSpec::Bell { start_deg, end_deg, length } => Nozzle::Bell { start_deg, end_deg, length },
             NozzleSpec::Cone { half_deg } => Nozzle::Cone { half_deg },
             NozzleSpec::Drawn { start_deg, length, radii } => Nozzle::Drawn { start_deg, length, radii },
+            // The injector only needs a chamber of the same areas.
+            NozzleSpec::Spike { .. } => Nozzle::Cone { half_deg: 15. },
         };
         Chamber { rt: s.throat_radius_mm * 1e-3, contraction: s.contraction, expansion: s.expansion, cylinder: s.cylinder, converge_deg: s.converge_deg, r_corner: 1., r_up: s.upstream_radius, r_down: s.downstream_radius, nozzle }
     }
@@ -137,6 +150,7 @@ impl Spec {
         let returned = self.wall.regenerative && matches!(self.feed, Feed::Burned { .. });
         let mut e = Engine::chamber(self.supply(), self.pressure_mpa * 1e6, &self.chamber(), Some(self.wall.temperature_k), returned);
         e.cooling = self.wall.cooling.clone();
+        if let NozzleSpec::Spike { length, tilt_deg, profile } = self.shape.nozzle { e.plug = Some(Plug::Ideal(Spike { length, tilt_deg, profile })) }
         e.flows = match &self.feed {
             Feed::Burned { oxidizer, fuel, mixture_ratio: r } => { let all = fuel.values().sum::<f64>(); std::iter::once((oxidizer.clone(), r / (1. + r))).chain(fuel.iter().map(|(n, y)| (n.clone(), y / all / (1. + r)))).collect() }
             Feed::Heated { gas, .. } => vec![(gas.clone(), 1.)],

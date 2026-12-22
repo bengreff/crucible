@@ -55,8 +55,9 @@ pub struct Mesh {
     pub nodes: Vec<[f64; 2]>,
     pub cells: Vec<[u32; 4]>,
     pub faces: Vec<Face>,
-    /// The four faces of each cell.
+    /// The four faces of each cell, and each face's edge number in its two cells.
     pub of: Vec<[u32; 4]>,
+    at: Vec<[u8; 2]>,
     pub centers: Vec<[f64; 2]>,
     /// Volume per radian (or per unit depth), and area in the (z, r) plane.
     pub vol: Vec<f64>,
@@ -72,11 +73,16 @@ fn dist(a: [f64; 2], b: [f64; 2]) -> f64 {
 }
 
 impl Mesh {
+    fn ladder(inner: &[[f64; 2]], outer: &[[f64; 2]], eta: &[f64]) -> Vec<[f64; 2]> {
+        inner.iter().zip(outer).flat_map(|(a, b)| eta.iter().map(move |e| [a[0] + e * (b[0] - a[0]), a[1] + e * (b[1] - a[1])])).collect()
+    }
+    /// The same block between moved rails.
+    pub fn stretch(&mut self, inner: &[[f64; 2]], outer: &[[f64; 2]]) { let n = Self::ladder(inner, outer, &self.eta); self.reshape(n) }
     /// One block between two rails: station i runs from `inner[i]` to `outer[i]`, cut at the shares `eta`. `side(which, i)` names
     /// what lies beyond the edge between stations i and i + 1: `which` is 0 for the inner rail and 1 for the outer.
     pub fn between(inner: &[[f64; 2]], outer: &[[f64; 2]], eta: &[f64], t: Vec<f64>, planar: bool, side: &dyn Fn(usize, usize) -> Side) -> Self {
         let (ni, nj) = (inner.len() - 1, eta.len() - 1);
-        let nodes: Vec<[f64; 2]> = inner.iter().zip(outer).flat_map(|(a, b)| eta.iter().map(move |e| [a[0] + e * (b[0] - a[0]), a[1] + e * (b[1] - a[1])])).collect();
+        let nodes = Self::ladder(inner, outer, eta);
         let id = |i: usize, j: usize| (i * (nj + 1) + j) as u32;
         // Counterclockwise in the (z, r) plane: back, right... that is, along the flow, outward, back, inward.
         let cells: Vec<[u32; 4]> = (0..ni).flat_map(|i| (0..nj).map(move |j| [id(i, j), id(i + 1, j), id(i + 1, j + 1), id(i, j + 1)])).collect();
@@ -90,27 +96,11 @@ impl Mesh {
     }
     /// Any set of four-sided cells (nodes counterclockwise); `edge(a, b)` names the side beyond an edge that only one cell has.
     pub fn new(nodes: Vec<[f64; 2]>, cells: Vec<[u32; 4]>, planar: bool, edge: &dyn Fn(u32, u32) -> Side) -> Self {
-        let p = |k: u32| nodes[k as usize];
-        let (mut centers, mut vol, mut plan) = (vec![], vec![], vec![]);
-        for c in &cells {
-            let (mut a, mut cz, mut cr) = (0., 0., 0.);
-            for k in 0..4 {
-                let (q, w) = (p(c[k]), p(c[(k + 1) % 4]));
-                let x = q[0] * w[1] - w[0] * q[1];
-                a += 0.5 * x;
-                cz += (q[0] + w[0]) * x / 6.;
-                cr += (q[1] + w[1]) * x / 6.;
-            }
-            assert!(a > 0., "a mesh cell is folded over at {:?}", p(c[0]));
-            centers.push([cz / a, cr / a]);
-            plan.push(a);
-            vol.push(if planar { a } else { cr });
-        }
         // Faces, with the edge number each one has in its two cells.
-        let mut seen: HashMap<(u32, u32), usize> = HashMap::new();
-        let mut faces: Vec<Face> = vec![];
+        let mut seen: HashMap<(u32, u32), usize> = HashMap::with_capacity(2 * cells.len());
+        let mut faces: Vec<Face> = Vec::with_capacity(2 * cells.len());
         let mut of = vec![[0u32; 4]; cells.len()];
-        let mut at: Vec<[u8; 2]> = vec![];
+        let mut at: Vec<[u8; 2]> = Vec::with_capacity(2 * cells.len());
         for (k, c) in cells.iter().enumerate() {
             for e in 0..4 {
                 let (a, b) = (c[e], c[(e + 1) % 4]);
@@ -122,40 +112,64 @@ impl Mesh {
                     of[k][e] = *f as u32;
                     continue;
                 }
-                let (q, w) = (p(a), p(b));
-                let len = dist(q, w);
-                let rm = 0.5 * (q[1] + w[1]);
-                let n = if len > 0. { [(w[1] - q[1]) / len, (q[0] - w[0]) / len] } else { [0., 0.] };
                 seen.insert(key, faces.len());
                 of[k][e] = faces.len() as u32;
                 at.push([e as u8, 0]);
-                faces.push(Face { l: k as u32, r: NONE, ll: NONE, rr: NONE, n, s: if planar { len } else { len * rm }, side: edge(a, b), mid: [0.5 * (q[0] + w[0]), rm], d: [0.; 4] });
+                faces.push(Face { l: k as u32, r: NONE, ll: NONE, rr: NONE, n: [0.; 2], s: 0., side: edge(a, b), mid: [0.; 2], d: [0.; 4] });
             }
         }
         // The cell beyond `k`, going straight away from its edge `e`.
-        let beyond = |faces: &[Face], k: u32, e: u8| -> (u32, [f64; 2]) {
+        let beyond = |faces: &[Face], k: u32, e: u8| {
             let f = &faces[of[k as usize][(e as usize + 2) % 4] as usize];
-            match f.side {
-                Side::Cell => { let o = if f.l == k { f.r } else { f.l }; (o, centers[o as usize]) }
-                Side::Axis => { let c = centers[k as usize]; (AXIS, [c[0], -c[1]]) }
-                _ => (NONE, f.mid),
-            }
+            match f.side { Side::Cell => if f.l == k { f.r } else { f.l }, Side::Axis => AXIS, _ => NONE }
         };
         for f in 0..faces.len() {
-            let (l, r, mid) = (faces[f].l, faces[f].r, faces[f].mid);
-            let (ll, pl) = beyond(&faces, l, at[f][0]);
-            let cl = centers[l as usize];
-            let mut d = [dist(pl, cl), dist(cl, mid), 0., 0.];
-            let mut rr = NONE;
-            if r != NONE {
-                let (k, pr) = beyond(&faces, r, at[f][1]);
-                let cr = centers[r as usize];
-                (rr, d[2], d[3]) = (k, dist(mid, cr), dist(cr, pr));
-            }
-            let face = &mut faces[f];
-            (face.ll, face.rr, face.d) = (ll, rr, d);
+            faces[f].ll = beyond(&faces, faces[f].l, at[f][0]);
+            if faces[f].r != NONE { faces[f].rr = beyond(&faces, faces[f].r, at[f][1]) }
         }
-        Self { ni: 0, nj: 0, planar, nodes, cells, faces, of, centers, vol, plan, t: vec![], eta: vec![] }
+        let mut m = Self { ni: 0, nj: 0, planar, nodes: vec![], cells, faces, of, at, centers: vec![], vol: vec![], plan: vec![], t: vec![], eta: vec![] };
+        m.reshape(nodes);
+        m
+    }
+    /// Move the nodes, keeping what is joined to what.
+    pub fn reshape(&mut self, nodes: Vec<[f64; 2]>) {
+        self.nodes = nodes;
+        let p = |k: u32| self.nodes[k as usize];
+        (self.centers, self.vol, self.plan) = (vec![], vec![], vec![]);
+        for c in &self.cells {
+            let (mut a, mut cz, mut cr) = (0., 0., 0.);
+            for k in 0..4 {
+                let (q, w) = (p(c[k]), p(c[(k + 1) % 4]));
+                let x = q[0] * w[1] - w[0] * q[1];
+                a += 0.5 * x;
+                cz += (q[0] + w[0]) * x / 6.;
+                cr += (q[1] + w[1]) * x / 6.;
+            }
+            assert!(a > 0., "a mesh cell is folded over at {:?}", p(c[0]));
+            self.centers.push([cz / a, cr / a]);
+            self.plan.push(a);
+            self.vol.push(if self.planar { a } else { cr });
+        }
+        for f in 0..self.faces.len() {
+            let (x, e) = (self.faces[f], self.at[f]);
+            let c = self.cells[x.l as usize];
+            let (q, w) = (p(c[e[0] as usize]), p(c[(e[0] as usize + 1) % 4]));
+            let len = dist(q, w);
+            let mid = [0.5 * (q[0] + w[0]), 0.5 * (q[1] + w[1])];
+            // Where the grid line goes on to, behind cell k seen from its edge e.
+            let far = |k: u32, e: u8, o: u32| match o {
+                AXIS => { let c = self.centers[k as usize]; [c[0], -c[1]] }
+                NONE => { let c = self.cells[k as usize]; let (a, b) = (p(c[(e as usize + 2) % 4]), p(c[(e as usize + 3) % 4])); [0.5 * (a[0] + b[0]), 0.5 * (a[1] + b[1])] }
+                o => self.centers[o as usize],
+            };
+            let cl = self.centers[x.l as usize];
+            let mut d = [dist(far(x.l, e[0], x.ll), cl), dist(cl, mid), 0., 0.];
+            if x.r != NONE { let cr = self.centers[x.r as usize]; (d[2], d[3]) = (dist(mid, cr), dist(cr, far(x.r, e[1], x.rr))) }
+            let y = &mut self.faces[f];
+            y.n = if len > 0. { [(w[1] - q[1]) / len, (q[0] - w[0]) / len] } else { [0., 0.] };
+            y.s = if self.planar { len } else { len * mid[1] };
+            (y.mid, y.d) = (mid, d);
+        }
     }
     /// The full circle, or unit depth: turns per-radian sums into totals.
     pub fn turn(&self) -> f64 {

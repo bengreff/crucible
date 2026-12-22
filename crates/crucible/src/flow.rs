@@ -436,7 +436,7 @@ pub fn follow_jet(f: &mut Flow<5, HotGas>, region: &mut crate::region::Region, l
         let th = now + relax * (want - now);
         region.outer[k + 1] = [region.outer[k][0] + l * th.cos(), region.outer[k][1] + l * th.sin()];
     }
-    f.mesh = region.mesh_like(&f.mesh);
+    region.fit(&mut f.mesh);
     worst
 }
 
