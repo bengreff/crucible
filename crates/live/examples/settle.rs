@@ -1,6 +1,6 @@
 //! settle ENGINE.json NR P_AIR_PA[,...]: the resolved flow run to rest, against the steady solver.
 use crucible::{engine::*, spec::Spec};
-use crucible_live::{settle::{engine, leaves, Want}, Gpu};
+use crucible_live::{settle::{engine, leaves, Want, PATIENCE}, Gpu};
 fn main() {
     let a: Vec<String> = std::env::args().collect();
     let mut spec: Spec = serde_json::from_str(&std::fs::read_to_string(&a[1]).unwrap()).unwrap();
@@ -18,7 +18,7 @@ fn main() {
     for p in a[3].split(',') {
         let p_air: f64 = p.parse().unwrap();
         let t = std::time::Instant::now();
-        let w = Want { nr, p_air, theta: theta.clone(), wall_t: wall_t.clone(), returned: if std::env::var("LOSE").is_ok() { 0. } else { back } };
+        let w = Want { nr, p_air, theta: theta.clone(), wall_t: wall_t.clone(), returned: if std::env::var("LOSE").is_ok() { 0. } else { back }, patience: std::env::var("PATIENCE").map_or(PATIENCE, |v| v.parse().unwrap()) };
         match engine(&gpu, &spec, &w, &mut |_, _| true) {
             Ok(Some(s)) => println!("air {:6.1} kPa: thrust {:.2} kN, flow {:.3}, Isp {:.2} s, heat {:.2} MW, mass balance {:+.2}%, sways {:.2}%, settled {}, leaves {:?}; {} planes, {:.0} planes of steps, {:.0} s", p_air / 1e3, s.thrust / 1e3, s.flow, s.thrust / s.flow / 9.80665, s.heat / 1e6, 100. * s.balance(), 100. * s.wander, s.settled, leaves(&s.live.case.contour, &s.wall_p), s.live.grid.nz, s.live.steps as f64 / s.live.grid.nz as f64, t.elapsed().as_secs_f64()),
             Ok(None) => println!("stopped"),

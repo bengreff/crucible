@@ -11,6 +11,8 @@ pub struct Want {
     pub wall_t: Vec<(f64, f64)>,
     /// Heat the coolant brings back to the injector, per kilogram of propellant [J/kg].
     pub returned: f64,
+    /// Steps the finest grid may take, in planes; `PATIENCE` unless there is time for more.
+    pub patience: u64,
 }
 pub struct Settled {
     pub live: Live,
@@ -39,11 +41,11 @@ pub fn levels(nr: usize) -> Vec<usize> {
     while v[0] >= 48 { v.insert(0, v[0] / 2); }
     v
 }
-/// Steps a grid may take, in planes: the finest gets longest.
-const LONGEST: [u64; 2] = [80, 120];
+/// Steps the finest grid may take, in planes, when nothing else is asked for. Attached flows need about 60, separated ones up to several hundred.
+pub const PATIENCE: u64 = 120;
 
 /// `build` makes the case on a grid of the given fineness; `watch` hears the progress and stops the run by returning false.
-pub fn run(build: &mut dyn FnMut(usize) -> Live, nr: usize, watch: &mut dyn FnMut(f32, Duration) -> bool) -> Result<Option<Settled>, String> {
+pub fn run(build: &mut dyn FnMut(usize) -> Live, nr: usize, patience: u64, watch: &mut dyn FnMut(f32, Duration) -> bool) -> Result<Option<Settled>, String> {
     let all = levels(nr);
     let cost: Vec<f64> = all.iter().map(|n| (*n as f64).powi(3)).collect();
     let total: f64 = cost.iter().sum();
@@ -73,7 +75,7 @@ pub fn run(build: &mut dyn FnMut(usize) -> Live, nr: usize, watch: &mut dyn FnMu
             let s = seen[seen.len() - 1];
             let even = (s[1] / s[3] - 1.).abs();
             let quiet = if finest { calm(8, 5e-4) && even < 3e-3 } else { calm(5, 2e-3) && even < 1e-2 };
-            if !quiet && l.steps < LONGEST[finest as usize] * nz { continue }
+            if !quiet && l.steps < (if finest { patience } else { patience * 2 / 3 }) * nz { continue }
             work += l.steps as f64 * l.cells() as f64;
             if !finest { before = Some((l, q)); break }
             let t = &seen[seen.len().saturating_sub(12)..];
@@ -106,7 +108,7 @@ pub fn engine(gpu: &Arc<Gpu>, spec: &Spec, w: &Want, watch: &mut dyn FnMut(f32, 
         c.wall_cell = if thin < 1. { (thin * n as f64).clamp(0.02, 0.9) } else { 0.2 };
         (c.nr, c.p_air, c.local_time, c.ramp, c.start, c.air_from) = (n, w.p_air.max(20.), true, 0., Start::Running, from);
         s.start(gpu.clone(), c)
-    }, w.nr, watch)
+    }, w.nr, w.patience, watch)
 }
 
 /// Where the flow leaves the wall, as an area ratio: the lowest wall pressure before it has climbed by a third. A rise within

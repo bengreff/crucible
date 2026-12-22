@@ -43,7 +43,7 @@ fn go(gpu: &std::sync::Arc<Gpu>, r: &Run) -> (Live, Vec<(f64, f64)>, f64, f64) {
         };
         Live::new(gpu.clone(), case, &gas, &|_| (0., 0., 0.))
     };
-    let s = settle::run(&mut build, r.nr, &mut |_, _| true).unwrap().unwrap();
+    let s = settle::run(&mut build, r.nr, settle::PATIENCE, &mut |_, _| true).unwrap().unwrap();
     eprintln!("  mass balance {:+.2}%, sways {:.2}%, settled {}, {:.0} planes of steps", 100. * s.balance(), 100. * s.wander, s.settled, s.live.steps as f64 / s.live.grid.nz as f64);
     let (l, q) = (s.live, s.last);
     // Total pressure of the core ahead of the throat, which the tests call the chamber's.

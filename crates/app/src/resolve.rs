@@ -18,6 +18,8 @@ pub struct Task {
     pub wall_t: Vec<(f64, f64)>,
     /// Heat the coolant returns, per kilogram of propellant [J/kg].
     pub returned: f64,
+    /// Steps the finest grid may take, in planes.
+    pub patience: u64,
 }
 #[derive(Clone, Debug)]
 pub struct Resolved {
@@ -62,7 +64,7 @@ fn work(rx: mpsc::Receiver<Task>, shared: Arc<Mutex<Shared>>) {
         let Some(mut t) = next.take().or_else(|| rx.recv().ok()) else { return };
         while let Ok(n) = rx.try_recv() { t = n; }
         let clock = Instant::now();
-        let want = Want { nr: t.nr, p_air: t.p_air, theta: t.theta.clone(), wall_t: t.wall_t.clone(), returned: t.returned };
+        let want = Want { nr: t.nr, p_air: t.p_air, theta: t.theta.clone(), wall_t: t.wall_t.clone(), returned: t.returned, patience: t.patience };
         let made = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| engine(&gpu, &t.spec, &want, &mut |part, took| {
             if let Ok(n) = rx.try_recv() { next = Some(n); return false }
             if t.share < 0.98 { thread::sleep(took.mul_f64((1. - t.share) / t.share)); }
@@ -79,7 +81,7 @@ fn work(rx: mpsc::Receiver<Task>, shared: Arc<Mutex<Shared>>) {
         };
         let net = Arc::new(Net { z: r.live.grid.z.clone(), rw: r.live.grid.rw.clone(), s: r.live.s.clone() });
         sh.pace = r.work / clock.elapsed().as_secs_f64() / t.share;
-        sh.trouble = (!r.settled).then(|| format!("The resolved flow has not settled ({:+.1}% more gas leaving than entering, thrust swaying by {:.1}%), so no number is taken from it. More time may settle it.", 100. * r.balance(), 100. * r.wander));
+        sh.trouble = (!r.settled).then(|| format!("The resolved flow has not settled ({:.1}% of the gas is unaccounted for, thrust swaying by {:.1}%), so no number is taken from it. Give it more time under Compute.", 100. * r.balance().abs(), 100. * r.wander));
         sh.done = Some(Resolved { id: t.id, nr: t.nr, p_air: t.p_air, thrust: r.thrust, flow: r.flow, wander: r.wander, settled: r.settled, leaves: leaves(&r.live.case.contour, &r.wall_p), frame: Frame { net, cells: Arc::new(r.last.cells) } });
     }
 }

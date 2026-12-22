@@ -155,8 +155,12 @@ impl Lab {
         let Some(g) = &self.got else { return };
         let o = &g.out;
         let theta = o.wall_p.iter().zip(&o.layer).map(|(w, l)| (w.0, l.theta)).collect();
+        // What the time allows on this grid, within reason: a separated flow can use several times what an attached one needs.
+        let nz = o.field.nz as f64 / o.field.nr as f64 * 2. / 1.5 * nr as f64;
+        let time = if self.compute.auto { self.compute.budget.seconds } else { 600. };
+        let patience = (self.pace * self.compute.gpu_share * time / (nz * nz * nr as f64)).clamp(120., 800.) as u64;
         let returned = match &o.walls { Some(w) => w.circuits.iter().filter(|k| k.propellant).map(|k| k.dh * k.mdot).sum::<f64>() / o.mdot, None if self.now.regen && self.now.cool.kind == 0 => o.heat / o.mdot, None => 0. };
-        let t = Task { id: 0, spec: self.now.spec(), nr, p_air: self.p_air(), share: self.compute.gpu_share, theta, wall_t: o.walls.as_ref().map_or(vec![], |w| w.sites.iter().map(|s| (s.z, s.t_hot)).collect()), returned };
+        let t = Task { id: 0, spec: self.now.spec(), nr, p_air: self.p_air(), share: self.compute.gpu_share, theta, wall_t: o.walls.as_ref().map_or(vec![], |w| w.sites.iter().map(|s| (s.z, s.t_hot)).collect()), returned, patience };
         if self.asked.contains(&t) { return }
         // A new engine or altitude forgets what was asked before.
         self.asked.retain(|a| a.spec == t.spec && a.p_air == t.p_air);
