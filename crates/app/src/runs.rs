@@ -632,3 +632,107 @@ pub fn panels(root: &mut egui::Ui, lab: &mut Lab, toolbar: fn(&mut egui::Ui, &mu
     if lab.desk.chart { egui::CentralPanel::default().frame(egui::Frame::NONE.fill(Color32::from_gray(24)).inner_margin(12.)).show(root, |ui| center(ui, lab)); }
     [left, right, 0.]
 }
+
+#[cfg(test)]
+mod tests {
+    //! A hand on the mouse without a window: words are found on the drawn page and clicked. Run with `cargo test --profile app -p crucible-app`.
+    use super::*;
+    use egui::{Event, PointerButton, RawInput, Shape};
+
+    struct Hand { ctx: egui::Context, lab: Lab, time: f64, page: Vec<(String, Rect)> }
+    impl Hand {
+        fn frame(&mut self, events: Vec<Event>) {
+            self.time += 0.05;
+            let input = RawInput { screen_rect: Some(Rect::from_min_size(Pos2::ZERO, egui::vec2(1500., 900.))), time: Some(self.time), events, ..Default::default() };
+            self.lab.desk.tick();
+            let (ctx, lab) = (self.ctx.clone(), &mut self.lab);
+            let out = ctx.run_ui(input, |ui| crate::panels::all(ui.ctx(), lab));
+            fn walk(s: &Shape, page: &mut Vec<(String, Rect)>) { match s { Shape::Text(t) => page.push((t.galley.text().into(), t.visual_bounding_rect())), Shape::Vec(v) => for s in v { walk(s, page) }, _ => {} } }
+            self.page.clear();
+            for s in &out.shapes { walk(&s.shape, &mut self.page); }
+        }
+        fn find(&self, text: &str) -> Option<Rect> { self.page.iter().rev().find(|p| p.0 == text).map(|p| p.1) }
+        fn press(&mut self, at: Pos2) {
+            self.frame(vec![Event::PointerMoved(at)]);
+            for pressed in [true, false] { self.frame(vec![Event::PointerButton { pos: at, button: PointerButton::Primary, pressed, modifiers: Default::default() }]); }
+            self.frame(vec![]);
+        }
+        fn click(&mut self, text: &str) {
+            let r = self.find(text).unwrap_or_else(|| panic!("no \"{text}\" on the page: {:?}", self.page.iter().map(|p| &p.0).collect::<Vec<_>>()));
+            self.press(r.center());
+        }
+        fn until(&mut self, what: &str, f: impl Fn(&Self) -> bool) {
+            let t = Instant::now();
+            while !f(self) { assert!(t.elapsed().as_secs() < 90, "waited too long for {what}"); std::thread::sleep(std::time::Duration::from_millis(30)); self.frame(vec![]); }
+        }
+        fn names(&self) -> Vec<String> { self.lab.desk.shelf.read(|v| v.iter().map(|r| r.run.name.clone()).collect()) }
+        fn run(&self) -> Record { self.lab.desk.shelf.one(self.lab.desk.pick.as_ref().unwrap()).unwrap() }
+    }
+
+    #[test]
+    fn a_run_from_first_click_to_last() {
+        let folder = std::env::temp_dir().join(format!("crucible-window-test-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&folder);
+        let mut lab = Lab::default();
+        lab.desk = Desk::at(folder.clone());
+        let mut h = Hand { ctx: egui::Context::default(), lab, time: 0., page: vec![] };
+        for _ in 0..3 { h.frame(vec![]); }
+        h.click("Runs");
+        assert!(h.lab.desk.on);
+        h.click("New run");
+        assert_eq!(h.names(), ["Hydrogen and oxygen"]);
+        // A sweep, quick, without bands.
+        h.click("one engine");
+        h.click("sweep");
+        assert!(matches!(h.run().run.kind, Kind::Sweep { band: true, .. }));
+        h.click("with an error band at every point (several times the work)");
+        h.click("Quick");
+        assert!(h.run().run.effort == Effort::Quick && matches!(h.run().run.kind, Kind::Sweep { band: false, .. }));
+        // Without friction.
+        h.click("Physics: the full model");
+        for _ in 0..12 { h.frame(vec![]); }
+        h.click("turbulent");
+        h.click("none");
+        assert_eq!(h.run().run.assume.layer, assume::Layer::None);
+        h.click("Start");
+        h.until("the first point", |h| h.run().parts.len() > 1);
+        h.click("Pause");
+        h.until("the pause", |h| !h.lab.desk.shelf.busy());
+        let had = h.run().parts.len();
+        assert!(h.run().state == State::Paused || h.run().state == State::Done);
+        println!("paused with {had} of 11");
+        if h.run().state == State::Paused { h.click("Go on"); }
+        h.until("the end", |h| h.run().state == State::Done);
+        assert_eq!(h.run().parts.len(), 11);
+        // A point in the chart: the middle of the plotting area belongs to the sixth.
+        for _ in 0..3 { h.frame(vec![]); }
+        h.press(egui::pos2(735., 450.));
+        println!("point {:?}", h.lab.desk.point);
+        assert!(h.lab.desk.point.as_ref().is_some_and(|p| h.run().run.steps()[5].key == *p));
+        h.click("See the slice");
+        h.until("the flow", |h| !h.lab.desk.chart);
+        assert!(!h.lab.flat && h.lab.frame().is_some());
+        h.click("Results");
+        assert!(h.lab.desk.chart);
+        // A new name, a copy, a new order, and away with the copy.
+        h.press(egui::pos2(1300., 20.));
+        h.frame(vec![Event::Key { key: egui::Key::End, physical_key: None, pressed: true, repeat: false, modifiers: Default::default() }, Event::Text(" slick".into())]);
+        h.frame(vec![]);
+        assert!(h.run().run.name.contains(" slick"), "{}", h.run().run.name);
+        let name = h.run().run.name;
+        h.click("Duplicate");
+        assert_eq!(h.names(), [name.clone(), format!("{name} (copy)")]);
+        h.click("Up");
+        assert_eq!(h.names(), [format!("{name} (copy)"), name.clone()]);
+        h.click("Delete");
+        assert_eq!(h.names().len(), 2, "deleting asks first");
+        h.click("Keep it");
+        h.click("Delete");
+        h.click("Delete it");
+        assert_eq!(h.names(), [name.clone()]);
+        // Everything is still there for the next window.
+        let next = Desk::at(folder.clone());
+        assert!(next.shelf.read(|v| v[0].state == State::Done && v[0].parts.len() == 11));
+        let _ = std::fs::remove_dir_all(&folder);
+    }
+}

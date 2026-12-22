@@ -394,11 +394,14 @@ fn steady_result(ui: &mut egui::Ui, lab: &mut Lab) {
 }
 
 pub fn panels(mut contexts: EguiContexts, mut lab: ResMut<Lab>) -> Result {
-    let ctx = contexts.ctx_mut()?;
+    all(contexts.ctx_mut()?, &mut lab);
+    Ok(())
+}
+/// The whole interface for one frame.
+pub fn all(ctx: &egui::Context, lab: &mut Lab) {
     let mut root = egui::Ui::new(ctx.clone(), "root".into(), egui::UiBuilder::new().layer_id(egui::LayerId::background()).max_rect(ctx.viewport_rect()));
-    let lab = &mut *lab;
     let before = (lab.now, lab.km, lab.vacuum);
-    if lab.desk.on { lab.panels = crate::runs::panels(&mut root, lab, toolbar); if !lab.desk.chart { probe(ctx, lab); } return Ok(()) }
+    if lab.desk.on { lab.panels = crate::runs::panels(&mut root, lab, toolbar); if !lab.desk.chart { probe(ctx, lab); } return }
     let left = egui::Panel::left("inputs").resizable(false).exact_size(310.).show(&mut root, |ui| { egui::ScrollArea::vertical().show(ui, |ui| inputs(ui, lab)); }).response.rect.width();
     let right = egui::Panel::right("results").resizable(false).exact_size(370.).show(&mut root, |ui| { egui::ScrollArea::vertical().show(ui, |ui| { ui.add_space(6.); steady_result(ui, lab); ui.separator(); sweep(ui, lab); }); }).response.rect.width();
     let bottom = egui::Panel::bottom("shape").resizable(false).exact_size(146.).show(&mut root, |ui| {
@@ -409,5 +412,4 @@ pub fn panels(mut contexts: EguiContexts, mut lab: ResMut<Lab>) -> Result {
     if (lab.now, lab.km, lab.vacuum) != before { lab.touch(); }
     lab.panels = [left, right, bottom];
     probe(ctx, lab);
-    Ok(())
 }
