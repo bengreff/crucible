@@ -15,6 +15,13 @@ crucible audit ENGINE.json [--fine]
 crucible compare A.json B.json [--fine] [--same-injector | --other-injector]
   engine files or saved runs, of any two families; gives the difference with its own error band
 
+crucible rank A.json B.json [more.json ...] [--by QUANTITY] [--fine]
+  the engines from best to worst, with those that cannot be told from the best marked
+
+crucible search ENGINE.json [--over INPUT,INPUT] [--by QUANTITY] [--tries N] [--fine]
+  looks for the best values of several inputs at once (their names: crucible inputs ENGINE.json);
+  without --over it looks for the best nozzle wall, at the engine's own length and exit area
+
 crucible queue FILE.json [--folder FOLDER]
   works through a list of runs (see engines/queue-example.json) and keeps them in FOLDER
   (default: runs/queue), where the window finds them too; interrupted runs go on where they were
@@ -128,6 +135,8 @@ fn tell(r: &Record) {
     if !r.run.assume.is_best() { println!("  simplified on purpose: {}", r.run.assume.simplified(&r.run.engine).join("; ")); }
     match &r.run.kind {
         Kind::Audit => tell_audit(r),
+        Kind::Rank { .. } => tell_ranking(r),
+        Kind::Search { .. } => { tell_search(r); if let Some(c) = r.comparison() { match c { Ok(c) => tell_comparison(&c), Err(e) => println!("  {e}") } } }
         Kind::Compare { .. } => match r.comparison() { Some(Ok(c)) => tell_comparison(&c), Some(Err(e)) => println!("  {e}"), None => {} },
         _ => for (s, p) in r.found() {
             if let Some(t) = &p.trouble { println!("  {:44} {t}", s.label); continue }
@@ -209,16 +218,56 @@ fn queue(path: &str, folder: &Path) -> Result<(), String> {
     Ok(())
 }
 /// An audit takes seconds, so it is kept nowhere.
-fn audit(path: &str, nr: usize) -> Result<(), String> {
-    let engine = read_engine(path)?;
-    engine.check().map_err(|e| format!("{path}: {e}"))?;
-    let folder = std::env::temp_dir().join(format!("crucible-audit-{}", std::process::id()));
+fn tell_ranking(r: &Record) {
+    let Kind::Rank { by, .. } = &r.run.kind else { return };
+    let q = quantity(&by.quantity).unwrap();
+    let (k, unit) = q.shown;
+    println!("\nRanked by {}{}", q.name.to_lowercase(), if by.least { ", least first" } else { "" });
+    let v = r.ranking();
+    let ties = v.iter().filter(|p| p.tie).count();
+    for (n, p) in v.iter().enumerate() {
+        let Some(x) = p.value else { println!("   -  {:44} {}", p.name, p.trouble.as_deref().unwrap_or("no answer")); continue };
+        let from_top = p.behind.as_ref().map_or(String::new(), |d| format!("{:+.2} ({:+.2} to {:+.2}) from the best", -k * d.central, -k * d.hi(), -k * d.lo()));
+        println!("  {:>2}{} {:44} {:>10.2} {unit:4} {from_top}", n + 1, if p.tie { "=" } else { " " }, p.name, k * x[0]);
+    }
+    if ties > 0 { println!("  = cannot be told from the best: {}", if ties == 1 { "1 engine".into() } else { format!("{ties} engines") }); }
+}
+fn tell_search(r: &Record) {
+    let Kind::Search { over, by, .. } = &r.run.kind else { return };
+    let (q, climb) = (quantity(&by.quantity).unwrap(), r.climb());
+    println!("\n{}: {} tries for the {} {}", r.run.engine.name(), climb.len(), if by.least { "least" } else { "most" }, q.name.to_lowercase());
+    println!("  best so far, every {} tries: {}", (climb.len() / 8).max(1), climb.iter().step_by((climb.len() / 8).max(1)).chain(climb.last()).map(|v| plain(q.shown.0 * v)).collect::<Vec<_>>().join(", "));
+    let failed = r.found().iter().filter(|(s, p)| s.key.starts_with("try") && p.trouble.is_some()).count();
+    if failed > 0 { println!("  {failed} tries could not be solved and were passed over"); }
+    let found = r.found();
+    if let Some((s, _)) = found.iter().find(|(s, _)| s.key == "a") {
+        println!("  found, against where it started:");
+        for (o, v) in over.iter().zip(&s.at) { let i = r.run.engine.input(&o.input).unwrap(); println!("    {:40} {:>10} from {:>10} {}{}", i.name, plain(*v), plain(i.get(&r.run.engine).unwrap()), i.unit, if (v - o.from).abs() < 1e-3 * (o.to - o.from) || (o.to - v).abs() < 1e-3 * (o.to - o.from) { "  (at the edge of its range)" } else { "" }); }
+    }
+}
+/// One run that leaves no files behind.
+fn at_once(engine: Case, kind: Kind, effort: Effort) -> Result<(), String> {
+    let folder = std::env::temp_dir().join(format!("crucible-{}", std::process::id()));
+    let run = Run { name: engine.name().to_string(), engine, assume: Assumptions::default(), kind, effort, machine: Machine::ThisMac, cores: 0 };
+    run.check()?;
     let shelf = Shelf::open(&folder).map_err(|e| e.to_string())?;
-    shelf.add(Record::new(Run { name: engine.name().to_string(), engine, assume: Assumptions::default(), kind: Kind::Audit, effort: Effort::ByHand { nr, band_nr: 0 }, machine: Machine::ThisMac, cores: 0 }));
-    shelf.finish(&mut |_| {});
-    shelf.read(|v| tell_audit(&v[0]));
+    let r = Record::new(run);
+    let id = r.id.clone();
+    shelf.add(r);
+    carry_out(&shelf, &[id]);
     let _ = fs::remove_dir_all(&folder);
     Ok(())
+}
+fn search(path: &str, over: Option<String>, by: Goal, tries: usize, nr: usize) -> Result<(), String> {
+    let engine = read_engine(path)?;
+    let (engine, over) = match over {
+        None => wall_search(&engine).ok_or_else(|| format!("{path}: this engine has no wall to search; name the inputs with --over. It has {}", engine.inputs().map(|i| i.key).collect::<Vec<_>>().join(", ")))?,
+        Some(l) => {
+            let v = l.split(',').map(|k| { let i = engine.input(k.trim()).ok_or_else(|| format!("{path}: no input called {k}; there are {}", engine.inputs().map(|i| i.key).collect::<Vec<_>>().join(", ")))?; let (from, to) = i.range(&engine).unwrap(); Ok(Span { input: i.key.into(), from, to }) }).collect::<Result<Vec<_>, String>>()?;
+            (engine, v)
+        }
+    };
+    at_once(engine, Kind::Search { over, by, tries }, Effort::ByHand { nr, band_nr: nr / 2 })
 }
 
 fn main() -> ExitCode {
@@ -228,12 +277,15 @@ fn main() -> ExitCode {
     let has = |n: &str| args.iter().any(|a| a == n);
     let after = |n: &str| args.iter().position(|a| a == n).and_then(|i| args.get(i + 1)).cloned();
     let nr = if has("--fine") { 64 } else { 32 };
-    let given: Vec<&str> = (1..args.len()).filter(|i| !args[*i].starts_with("--") && !["--out", "--folder"].contains(&args[i - 1].as_str())).map(|i| args[i].as_str()).collect();
+    let given: Vec<&str> = (1..args.len()).filter(|i| !args[*i].starts_with("--") && !["--out", "--folder", "--by", "--over", "--tries"].contains(&args[i - 1].as_str())).map(|i| args[i].as_str()).collect();
+    let by = || Goal { quantity: after("--by").unwrap_or("isp_vac".into()), least: has("--least") };
     let done = match (args.first().map(String::as_str), &given[..]) {
         (Some("solve"), [ask, answer, trouble]) => solve(ask, answer, trouble),
         (Some("work"), [f]) => work_file(Path::new(f)),
         (Some("queue"), [f]) => queue(f, Path::new(&after("--folder").unwrap_or("runs/queue".into()))),
-        (Some("audit"), [f]) => audit(f, nr),
+        (Some("audit"), [f]) => read_engine(f).and_then(|e| at_once(e, Kind::Audit, Effort::ByHand { nr, band_nr: 0 }).map_err(|e| format!("{f}: {e}"))),
+        (Some("rank"), [f, others @ ..]) if !others.is_empty() => read_engine(f).and_then(|e| at_once(e, Kind::Rank { others: others.iter().map(|o| read_engine(o)).collect::<Result<_, _>>()?, by: by() }, Effort::ByHand { nr, band_nr: nr / 2 })),
+        (Some("search"), [f]) => search(f, after("--over"), by(), after("--tries").and_then(|n| n.parse().ok()).unwrap_or(300), nr),
         (Some("new"), [f]) => new(f),
         (Some("inputs"), [f]) => inputs(f),
         (Some("compare"), [a, b]) => side(a, nr).and_then(|x| compare(&x, &side(b, nr)?, if has("--same-injector") { Some(true) } else if has("--other-injector") { Some(false) } else { None })).map(|c| tell_comparison(&c)),

@@ -57,6 +57,24 @@ pub enum Kind {
 impl Kind {
     pub fn name(&self) -> &'static str { match self { Kind::Engine { .. } => "one engine", Kind::Sweep { .. } => "sweep", Kind::Map { .. } => "map", Kind::Audit => "assumption audit", Kind::Compare { .. } => "comparison", Kind::Rank { .. } => "ranking", Kind::Search { .. } => "search" } }
 }
+/// The engine with its nozzle wall drawn by five numbers, and how far a search for a better wall may take each: from a little inside a straight
+/// cone to far outside any known bell, at the engine's own length and exit area. None for an engine without such a wall.
+pub fn wall_search(c: &Case) -> Option<(Case, Vec<Span>)> {
+    use crate::{contour::Nozzle, spec::NozzleSpec};
+    let mut c = c.clone();
+    let s = c.gas_mut()?;
+    if matches!(s.shape.nozzle, NozzleSpec::Spike { .. }) { return None }
+    let Nozzle::Drawn { start_deg, length, radii } = s.chamber().drawn() else { return None };
+    s.shape.nozzle = NozzleSpec::Drawn { start_deg, length, radii };
+    let wide = s.shape.expansion.sqrt() - 1.;
+    let mut v = vec![Span { input: "bell_start".into(), from: start_deg.min(8.), to: start_deg.max(50.) }];
+    for (k, r) in radii.iter().enumerate() {
+        let f = 0.2 * (k + 1) as f64;
+        v.push(Span { input: format!("wall_{}", 20 * (k + 1)), from: r.min(1. + 0.9 * wide * f.powf(1.15)).max(0.97), to: r.max(1. + wide * f.powf(0.25)) });
+    }
+    Some((c, v))
+}
+
 #[derive(Clone, Copy, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case", deny_unknown_fields)]
 pub enum Effort {
