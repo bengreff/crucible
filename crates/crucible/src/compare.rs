@@ -73,11 +73,12 @@ pub fn compare(a: &Assessment, b: &Assessment, one_injector: Option<bool>) -> Re
     for name in names {
         let (x, y) = (find(&a.moves, name), find(&b.moves, name));
         let (as_one, why) = shared(name);
+        let name = &INPUTS.iter().find(|i| i.key == name.replace(' ', "_")).map_or(name.to_string(), |i| i.name.to_lowercase());
         if as_one {
             let n = x.as_ref().or(y.as_ref()).unwrap().runs.len();
             // A cause that is absent in one engine (an assumption switched off) simply does not move it.
             let of = |m: &Option<Move>, k: usize, q: usize| m.as_ref().and_then(|m| m.runs.get(k)).map_or(0., |r| r[q]);
-            sources.push((name.into(), "together".into(), (0..n).map(|k| std::array::from_fn(|q| of(&x, k, q) - of(&y, k, q))).collect()));
+            sources.push((name.clone(), "together".into(), (0..n).map(|k| std::array::from_fn(|q| of(&x, k, q) - of(&y, k, q))).collect()));
             together.push(format!("{name}: {why}"));
         } else {
             for (m, side, sign, who) in [(x, "A alone", 1., &na), (y, "B alone", -1., &nb)] {
