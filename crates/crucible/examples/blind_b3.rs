@@ -99,6 +99,8 @@ fn predict(e: &Value) -> Option<Value> {
     // Rule 10: burning. Rule 11: film.
     let gas_liquid = family == "lox_lh2" || staged || (family == "lox_methane" && cycle.starts_with("expander"));
     let (class, burn) = if gas_liquid { ("gas-liquid", [0.980, 0.978, 0.990]) } else if family == "storable" { ("liquid storable", [0.941, 0.877, 0.973]) } else { ("liquid LOX/hydrocarbon", [0.967, 0.939, 0.992]) };
+    // `flight` as the second argument: the classes recalibrated on this very batch, for other engines (docs/validation/burning_classes/RULES.md).
+    let (class, burn) = if std::env::args().nth(2).as_deref() != Some("flight") { (class, burn) } else if family == "storable" { ("storable", [0.964, 0.941, 0.984]) } else if family == "lox_lh2" { ("hydrogen", [0.981, 0.973, 0.989]) } else if gas_liquid { ("staged hydrocarbon", [0.956, 0.934, 0.978]) } else { ("liquid hydrocarbon", [0.923, 0.908, 0.951]) };
     let film_fuel = num(e, "geometry.film_cooling_fraction").unwrap_or(if txt(e, "geometry.chamber_cooling") == "film" { 0.10 } else { 0. });
     let film_loss = 0.5 * film_fuel / (1. + of0);
     let book = Book { burn: burn[0], turbine: f0, tx: tx[0], film: 0.5 * film_loss, s: 0.35, area: 1. };
