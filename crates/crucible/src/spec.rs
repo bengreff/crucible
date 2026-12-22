@@ -79,6 +79,8 @@ pub const GAS_LIQUID: [f64; 3] = [0.980, 0.978, 0.990];
 pub const LIQUID_HYDROCARBON: [f64; 3] = [0.967, 0.939, 0.992];
 pub const LIQUID_STORABLE: [f64; 3] = [0.941, 0.877, 0.973];
 
+/// RMS error of the injector model against measured firings that burned well.
+const SCATTER: f64 = 0.025;
 impl Spec {
     /// The injector's sprays, mixing and burning, when an injector is given.
     pub fn burn(&self) -> Option<Burning> {
@@ -94,9 +96,10 @@ impl Spec {
     /// Share of the ideal performance the burning delivers: central, and a range meant to hold nine cases in ten.
     pub fn burning_range(&self) -> [f64; 3] {
         if let (None, Some(b)) = (&self.burning, self.burn()) {
-            // The injector model quotes about one standard deviation.
+            // The injector model quotes about one standard deviation of its own parts. Against the 34 firings that burned 90% or more it
+            // was off by 2.5 points RMS (docs/validation/injector), so it is never trusted to better than that.
             let [c, lo, hi] = b.isp_efficiency;
-            return [c, (c - 1.64 * (c - lo)).max(0.05), (c + 1.64 * (hi - c)).min(1.)];
+            return [c, (c - 1.64 * (c - lo).max(SCATTER)).max(0.05), (c + 1.64 * (hi - c).max(SCATTER)).min(1.)];
         }
         self.burning.unwrap_or(match &self.feed {
             Feed::Heated { .. } => [1.; 3],
