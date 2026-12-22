@@ -1,0 +1,48 @@
+surface,point,x_from_lip_m,r_m,x_as_printed,r_as_printed,unit_as_printed,source
+plug_full,0,-0.09794,0.07493,16.930,2.950,in (X from full-plug tip),TN D-4462 fig 4(a) table R1
+plug_full,1,-0.09075,0.08755,16.647,3.447,in (X from full-plug tip),TN D-4462 fig 4(a) table R1
+plug_full,2,-0.08306,0.09662,16.344,3.804,in (X from full-plug tip),TN D-4462 fig 4(a) table R1
+plug_full,3,0.07173,0.05047,10.250,1.987,in (X from full-plug tip),TN D-4462 fig 4(a) table R1
+plug_full,4,0.09078,0.04478,9.500,1.763,in (X from full-plug tip),TN D-4462 fig 4(a) table R1
+plug_full,5,0.10348,0.04143,9.000,1.631,in (X from full-plug tip),TN D-4462 fig 4(a) table R1
+plug_full,6,0.11618,0.03828,8.500,1.507,in (X from full-plug tip),TN D-4462 fig 4(a) table R1
+plug_full,7,0.12888,0.03528,8.000,1.389,in (X from full-plug tip),TN D-4462 fig 4(a) table R1
+plug_full,8,0.14158,0.03254,7.500,1.281,in (X from full-plug tip),TN D-4462 fig 4(a) table R1
+plug_full,9,0.15428,0.02992,7.000,1.178,in (X from full-plug tip),TN D-4462 fig 4(a) table R1
+plug_full,10,0.16698,0.02746,6.500,1.081,in (X from full-plug tip),TN D-4462 fig 4(a) table R1
+plug_full,11,0.17968,0.02512,6.000,0.989,in (X from full-plug tip),TN D-4462 fig 4(a) table R1
+plug_full,12,0.19238,0.02276,5.500,0.896,in (X from full-plug tip),TN D-4462 fig 4(a) table R1
+plug_full,13,0.20508,0.02032,5.000,0.800,in (X from full-plug tip),TN D-4462 fig 4(a) table R1
+plug_full,14,0.21778,0.01816,4.500,0.715,in (X from full-plug tip),TN D-4462 fig 4(a) table R1
+plug_full,15,0.23048,0.01608,4.000,0.633,in (X from full-plug tip),TN D-4462 fig 4(a) table R1
+plug_full,16,0.24318,0.01402,3.500,0.552,in (X from full-plug tip),TN D-4462 fig 4(a) table R1
+plug_full,17,0.25682,0.01176,2.963,0.463,in (X from full-plug tip),TN D-4462 fig 4(a) table R1
+plug_full,18,0.33208,0.00000,0.000,0.000,in (X from full-plug tip),TN D-4462 fig 4(a) table R1
+plug_21pct,0,-0.09794,0.07493,16.930,2.950,in (X from full-plug tip),TN D-4462 figs 4(a) 4(b); base point derived on the cone
+plug_21pct,1,-0.09075,0.08755,16.647,3.447,in (X from full-plug tip),TN D-4462 figs 4(a) 4(b); base point derived on the cone
+plug_21pct,2,-0.08306,0.09662,16.344,3.804,in (X from full-plug tip),TN D-4462 figs 4(a) 4(b); base point derived on the cone
+plug_21pct,3,0.07173,0.05047,10.250,1.987,in (X from full-plug tip),TN D-4462 figs 4(a) 4(b); base point derived on the cone
+plug_21pct,4,0.07173,0.00000,10.250,0.000,in (X from full-plug tip),TN D-4462 figs 4(a) 4(b); base point derived on the cone
+plug_10pct,0,-0.09794,0.07493,16.930,2.950,in (X from full-plug tip),TN D-4462 figs 4(a) 4(b); base point derived on the cone
+plug_10pct,1,-0.09075,0.08755,16.647,3.447,in (X from full-plug tip),TN D-4462 figs 4(a) 4(b); base point derived on the cone
+plug_10pct,2,-0.08306,0.09662,16.344,3.804,in (X from full-plug tip),TN D-4462 figs 4(a) 4(b); base point derived on the cone
+plug_10pct,3,0.03320,0.06195,11.767,2.439,in (X from full-plug tip),TN D-4462 figs 4(a) 4(b); base point derived on the cone
+plug_10pct,4,0.03320,0.00000,11.767,0.000,in (X from full-plug tip),TN D-4462 figs 4(a) 4(b); base point derived on the cone
+plug_0pct,0,-0.09794,0.07493,16.930,2.950,in (X from full-plug tip),TN D-4462 figs 4(a) 4(b); base point derived on the cone
+plug_0pct,1,-0.09075,0.08755,16.647,3.447,in (X from full-plug tip),TN D-4462 figs 4(a) 4(b); base point derived on the cone
+plug_0pct,2,-0.08306,0.09662,16.344,3.804,in (X from full-plug tip),TN D-4462 figs 4(a) 4(b); base point derived on the cone
+plug_0pct,3,0.00000,0.07186,13.074,2.829,in (X from full-plug tip),TN D-4462 figs 4(a) 4(b); base point derived on the cone
+plug_0pct,4,0.00000,0.00000,13.074,0.000,in (X from full-plug tip),TN D-4462 figs 4(a) 4(b); base point derived on the cone
+shroud_inner,0,-0.10848,0.08712,17.345,3.430,in (X from full-plug tip),TN D-4462 fig 4(a) table R2
+shroud_inner,1,-0.09693,0.09154,16.890,3.604,in (X from full-plug tip),TN D-4462 fig 4(a) table R2
+shroud_inner,2,-0.08486,0.09870,16.415,3.886,in (X from full-plug tip),TN D-4462 fig 4(a) table R2
+shroud_inner,3,-0.07432,0.10353,16.000,4.076,in (X from full-plug tip),TN D-4462 fig 4(a) table R2
+shroud_inner,4,-0.06162,0.10465,15.500,4.120,in (X from full-plug tip),TN D-4462 fig 4(a) table R2
+shroud_inner,5,-0.04892,0.10394,15.000,4.092,in (X from full-plug tip),TN D-4462 fig 4(a) table R2
+shroud_inner,6,-0.03622,0.10221,14.500,4.024,in (X from full-plug tip),TN D-4462 fig 4(a) table R2
+shroud_inner,7,-0.02352,0.09972,14.000,3.926,in (X from full-plug tip),TN D-4462 fig 4(a) table R2
+shroud_inner,8,-0.01082,0.09680,13.500,3.811,in (X from full-plug tip),TN D-4462 fig 4(a) table R2
+shroud_inner,9,0.00000,0.09561,13.074,3.764,in (X from full-plug tip),TN D-4462 fig 4(a) table R2
+boattail_outer_derived,0,-0.09251,0.10795,16.716,4.250,in (X from full-plug tip),TN D-4462 fig 4(a) 15 deg and 7.62 in lip diameter; start derived
+boattail_outer_derived,1,-0.04171,0.10795,14.716,4.250,in (X from full-plug tip),TN D-4462 fig 4(a) 15 deg and 7.62 in lip diameter; start derived
+boattail_outer_derived,2,0.00000,0.09677,13.074,3.810,in (X from full-plug tip),TN D-4462 fig 4(a) 15 deg and 7.62 in lip diameter; start derived
