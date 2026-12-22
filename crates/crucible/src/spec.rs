@@ -100,8 +100,8 @@ impl Spec {
         }
         self.burning.unwrap_or(match &self.feed {
             Feed::Heated { .. } => [1.; 3],
-            Feed::Burned { fuel, .. } if fuel.keys().all(|k| k == "H2(L)") => GAS_LIQUID,
-            Feed::Burned { oxidizer, .. } if oxidizer == "O2(L)" => LIQUID_HYDROCARBON,
+            Feed::Burned { fuel, .. } if fuel.keys().all(|k| k.trim_end_matches("(L)") == "H2") => GAS_LIQUID,
+            Feed::Burned { oxidizer, .. } if oxidizer.trim_end_matches("(L)") == "O2" => LIQUID_HYDROCARBON,
             Feed::Burned { .. } => LIQUID_STORABLE,
         })
     }

@@ -54,3 +54,15 @@ fn drawn_wall_starts_as_the_bell() {
     assert!(gap < 0.03);
     assert!((a.exit().0 - b.exit().0).abs() < 1e-9 && (a.exit().1 - b.exit().1).abs() < 1e-9);
 }
+
+/// The class of burning follows from what the propellants are, not from whether they were stored cold.
+#[test]
+fn burning_class_ignores_storage() {
+    let class = |ox: &str, fu: &str| {
+        let s: crucible::spec::Spec = serde_json::from_str(&format!(r#"{{"name":"t","feed":{{"burned":{{"oxidizer":"{ox}","fuel":{{"{fu}":1.0}},"mixture_ratio":4.0}}}},"pressure_mpa":2.0,"shape":{{"throat_radius_mm":12,"contraction":4,"expansion":20,"nozzle":{{"rao_bell":{{"length":0.8}}}}}},"wall":{{"temperature_k":500,"regenerative":false}}}}"#)).unwrap();
+        s.burning_range()
+    };
+    assert_eq!(class("O2", "H2"), class("O2(L)", "H2(L)"));
+    assert_eq!(class("O2", "CH4"), class("O2(L)", "CH4(L)"));
+    assert_ne!(class("O2(L)", "H2"), class("N2O4(L)", "CH6N2(L)"));
+}

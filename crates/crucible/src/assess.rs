@@ -1,5 +1,5 @@
 //! From a specification to a result someone may rely on: central values, a named band, and what the models do not cover.
-use crate::{boundary::Options, cooling::Cooling, engine::*, thermo::T_FLOOR, ledger::*, plan::Plan, spec::Spec, G0};
+use crate::{boundary::Options, cooling::Cooling, engine::*, thermo::T_FLOOR, ledger::*, plan::Plan, spec::{Feed, Spec}, G0};
 use rayon::prelude::*;
 use serde::{Deserialize, Serialize};
 use std::{collections::BTreeMap, hash::{DefaultHasher, Hash, Hasher}, path::{Path, PathBuf}};
@@ -153,6 +153,9 @@ pub fn warnings(spec: &Spec, o: &Outcome) -> Vec<String> {
     if let Some(x) = &o.wall_trouble { say(format!("The cooling could not be worked out ({x}); the typed wall temperature was used.")); }
     if let Some(x) = &o.walls { for x in &x.warnings { say(x.clone()); } }
     if let Some(x) = spec.wall.cooling.as_ref().and_then(untested) { say(format!("Not yet tested against engines: {x}. The cooling model has been checked only for hydrogen in channels, at 3 to 8 MPa.")); }
+    if let (Feed::Burned { oxidizer, .. }, None, None) = (&spec.feed, &spec.burning, &spec.injector) {
+        if oxidizer == "O2" { say("No measured injectors stand behind gaseous oxygen here: the burning efficiency is borrowed from engines with liquid oxygen.".into()); }
+    }
     if let Some(b) = spec.burn() {
         // Against 96 firings: 2.6 points RMS where 90% or more burned, 8 to 12 below that.
         if b.efficiency[0] < 0.9 { say(format!("The injector is computed to burn only {:.0}% of ideal. Below 90% the model has been wrong by 8 to 12 points in tests, so take this as a rough guess.", 100. * b.efficiency[0])); }
