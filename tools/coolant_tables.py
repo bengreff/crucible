@@ -227,5 +227,26 @@ def brent_h(f, p, t):
     return float(np.interp(t, ts, h))
 
 
+def check(name, points=1500):
+    """Worst 1% of the interpolation error in percent above 1.2 times critical pressure, read the way coolant.rs reads the table."""
+    f = FLUIDS[name][0]()
+    if not isinstance(f, Fluid): return
+    d = json.loads((OUT / f"{name}.json").read_text())
+    p, h = np.array(d["p"]), np.array(d["h"])
+    n = np.array(d["nodes"]).reshape(len(p), len(h), 5)
+    n[:, :, 1] = p[:, None] / n[:, :, 1]
+    r, err = np.random.default_rng(1), []
+    for _ in range(points):
+        q, e = math.exp(r.uniform(math.log(1.2 * f.pc), math.log(0.8 * p[-1]))), r.uniform(h[5], h[-2] * (0.35 if r.random() < 0.6 else 1.))
+        i, j = np.clip(np.searchsorted(p, q), 1, len(p) - 1), np.clip(np.searchsorted(h, e), 1, len(h) - 1)
+        a, b = (q - p[i - 1]) / (p[i] - p[i - 1]), (e - h[j - 1]) / (h[j] - h[j - 1])
+        v = (1 - a) * ((1 - b) * n[i - 1, j - 1] + b * n[i - 1, j]) + a * ((1 - b) * n[i, j - 1] + b * n[i, j])
+        v[1] = q / v[1]
+        err.append(np.abs(v / np.array(f.at(q, e)) - 1))
+    print("  error, worst 1% [%], T rho cp mu k:", np.round(100 * np.percentile(err, 99, axis=0), 2), flush=True)
+
+
 if __name__ == "__main__":
-    for n in sys.argv[1:] or FLUIDS: build(n)
+    for n in sys.argv[1:] or FLUIDS:
+        build(n)
+        check(n)

@@ -175,3 +175,36 @@ fn trouble_is_reported_in_words() {
     println!("{:?}", solve(&Cooling::Regenerative(r), &hot).unwrap().warnings);
     assert!(solve(&Cooling::Regenerative(regen("H2(L)")), &hot).unwrap_err().contains("not one of"));
 }
+#[test]
+fn boiling_water_pins_the_wall_until_it_burns_out() {
+    // Hall and Mudawar worked by hand with steam-table values: 20,000 kg/m^2 s, 2 mm, 2 MPa, 300 K water gives 67.6 MW/m^2.
+    let c = Coolant::get("water").unwrap();
+    let q = burnout(2e4, 2e-3, c.h_at_t(2e6, 300.), &c.saturation(2e6).unwrap());
+    assert!((q / 6.76e7 - 1.).abs() < 0.03, "{q}");
+    let cool = |q: f64, flow: f64| {
+        let mut r = regen("water");
+        r.flow_kg_s = Some(flow);
+        r.inlet_pressure_mpa = Some(4.);
+        r.height_mm = Some(Size::One(3.));
+        r.material = Some("ofhc_copper".into());
+        solve(&Cooling::Regenerative(r), &hot(q, "H2(L)", false)).unwrap()
+    };
+    let calm = cool(2e7, 8.);
+    let i = (0..90).max_by(|a, b| calm.sites[*a].q.total_cmp(&calm.sites[*b].q)).unwrap();
+    println!("cold side {:.0} K at {:.1} MPa, {:.1} MW/m^2, {:?}", calm.sites[i].t_cold, calm.sites[i].coolant_p / 1e6, calm.sites[i].q / 1e6, calm.warnings);
+    let fierce = cool(1.2e8, 2.);
+    println!("{:?}", fierce.warnings);
+    assert!(!calm.warnings.iter().any(|w| w.starts_with("Burnout")));
+    assert!(fierce.warnings.iter().any(|w| w.starts_with("Burnout")));
+}
+#[test]
+fn every_coolant_and_metal_solves_without_a_crash() {
+    for c in Coolant::names() { for (q, flow) in [(5e6, 0.5), (3e7, 5.), (8e7, 20.)] { for d in [Direction::Counter, Direction::Co, Direction::Entry(Place::Throat)] {
+        let mut r = regen(c);
+        r.flow_kg_s = Some(flow);
+        r.direction = d;
+        let w = solve(&Cooling::Regenerative(r), &hot(q, "H2(L)", false)).unwrap();
+        assert!(w.sites.iter().all(|s| s.t_peak.is_finite() && s.q.is_finite() && s.coolant_p.is_finite()), "{c} {q} {d:?}");
+    } } }
+    for m in metals() { solve(&Cooling::Radiative { material: m.name.clone(), emissivity: 0.8, thickness_mm: 1. }, &hot(1e6, "H2(L)", false)).unwrap(); }
+}
