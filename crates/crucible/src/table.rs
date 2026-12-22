@@ -2,8 +2,45 @@
 //!
 //! The density axis is the floating-point number's own exponent and leading mantissa bits: a cheap, exactly invertible
 //! stand-in for log2(rho). Within one table cell the interpolation is linear in rho and in e.
-use crate::equilibrium::{Mixture, State};
-use rayon::prelude::*;
+use crate::equilibrium::{Mixture, State, MAX_EL};
+use std::sync::{atomic::{AtomicUsize, Ordering}, Arc, Mutex, OnceLock};
+
+/// Tables already worked out, newest first. A table depends on its key alone, so every grid, every error run and every engine burning the
+/// same propellants can use the same one, and the answer does not depend on what was solved before.
+pub struct Shelf<K, V> { kept: Mutex<Vec<(K, Arc<OnceLock<Arc<V>>>)>>, room: usize }
+impl<K: PartialEq, V> Shelf<K, V> {
+    pub const fn new(room: usize) -> Self { Self { kept: Mutex::new(vec![]), room } }
+    /// The table for this key; whoever asks first makes it, the others wait. `make` must not use rayon: a waiting rayon thread cannot help.
+    pub fn get(&self, key: K, make: impl FnOnce() -> V) -> Arc<V> {
+        let slot = {
+            let mut v = self.kept.lock().unwrap();
+            let one = match v.iter().position(|q| q.0 == key) { Some(k) => v.remove(k), None => (key, Default::default()) };
+            let slot = one.1.clone();
+            v.insert(0, one);
+            v.truncate(self.room);
+            slot
+        };
+        slot.get_or_init(|| Arc::new(make())).clone()
+    }
+}
+/// Rows of a table worked out side by side on threads of their own, as many as the caller's pool has. One table at a time gets them.
+pub fn rows<T: Send>(n: usize, row: impl Fn(usize) -> Vec<T> + Sync) -> Vec<T> {
+    static BUILDER: Mutex<()> = Mutex::new(());
+    let _turn = BUILDER.lock().unwrap_or_else(|e| e.into_inner());
+    let next = AtomicUsize::new(0);
+    let mut got: Vec<(usize, Vec<T>)> = std::thread::scope(|s| {
+        let work = || { let mut mine = vec![]; loop { let i = next.fetch_add(1, Ordering::Relaxed); if i >= n { return mine } mine.push((i, row(i))) } };
+        let hands: Vec<_> = (0..rayon::current_num_threads().clamp(1, n.max(1))).map(|_| s.spawn(work)).collect();
+        hands.into_iter().flat_map(|h| h.join().unwrap_or_else(|e| std::panic::resume_unwind(e))).collect()
+    });
+    got.sort_by_key(|q| q.0);
+    got.into_iter().flat_map(|q| q.1).collect()
+}
+/// The next step up on a ladder with `rungs` rungs to every doubling: nearby ranges then share one table.
+pub fn rung_up(x: f64, rungs: f64) -> f64 { ((x.log2() * rungs).ceil() / rungs).exp2() }
+/// What tells one mixture from another: its species and its elements per kilogram.
+pub type Who = (Vec<String>, [u64; MAX_EL], Option<Vec<u64>>);
+pub fn who(gas: &Mixture) -> Who { (gas.species.iter().map(|s| s.name.clone()).collect(), gas.b.map(f64::to_bits), gas.frozen.as_ref().map(|v| v.iter().map(|x| x.to_bits()).collect())) }
 
 pub const NODES_PER_OCTAVE: usize = 32;
 pub const N_E: usize = 640;
@@ -32,9 +69,7 @@ impl Table {
         let octave0 = rho_lo.log2().floor() as i64;
         let nl = ((rho_hi.log2().ceil() as i64 - octave0) as usize) * NODES_PER_OCTAVE + 1;
         let de = (e_hi - e_lo) / (N_E - 1) as f64;
-        let data = (0..nl)
-            .into_par_iter()
-            .flat_map_iter(|i| {
+        let data = rows(nl, |i| {
                 let rho = inverse(octave0 as f64 + i as f64 / NODES_PER_OCTAVE as f64);
                 let mut st = gas.at(3000., rho, None);
                 let mut row = vec![[0.; 4]; N_E];
@@ -43,9 +78,20 @@ impl Table {
                     row[j] = [st.p / rho, st.a, st.t, st.s];
                 }
                 row
-            })
-            .collect();
+            });
         Self { octave0, nl, e0: e_lo, de, data }
+    }
+
+    /// The same from the shelf: at least these densities, the energies from the temperature `t_lo` up to at least `e_hi`.
+    pub fn shared(gas: &Mixture, rho_lo: f64, rho_hi: f64, t_lo: f64, e_hi: f64, near: &State) -> Arc<Self> {
+        static SHELF: Shelf<(Who, [u64; 5]), Table> = Shelf::new(12);
+        // The cold end hardly depends on the pressure, but must not either depend on the engine.
+        let (lo, hi) = (rho_lo.log2().floor().exp2(), rho_hi.log2().ceil().exp2());
+        let t_lo = (1. / rung_up(1. / t_lo, 4.)).max(5.);
+        let p = near.p.log2().floor().exp2();
+        let e_lo = gas.at_pt(p, t_lo, near).e;
+        let span = rung_up(e_hi - e_lo, 8.);
+        SHELF.get((who(gas), [lo, hi, p, t_lo, span].map(f64::to_bits)), || Self::build(gas, lo, hi, e_lo, e_lo + span))
     }
 
     #[inline(always)]

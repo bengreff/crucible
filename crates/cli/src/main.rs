@@ -11,7 +11,7 @@ use std::{collections::BTreeMap, fs, hash::{DefaultHasher, Hash, Hasher}, io::{I
 
 const HELP: &str = "\
 crucible run ENGINE.json [more.json ...] [--fine] [--out FOLDER]
-  --fine   24 cells across instead of 16: about four times slower
+  --fine   64 cells across instead of 32: about four times slower
   --out    where runs are saved (default: runs)
 
 crucible audit ENGINE.json [--fine]
@@ -206,7 +206,7 @@ fn main() -> ExitCode {
     let args: Vec<String> = std::env::args().skip(1).collect();
     let has = |n: &str| args.iter().any(|a| a == n);
     let after = |n: &str| args.iter().position(|a| a == n).and_then(|i| args.get(i + 1)).cloned();
-    let nr = if has("--fine") { 24 } else { 16 };
+    let nr = if has("--fine") { 64 } else { 32 };
     let given: Vec<&str> = (1..args.len()).filter(|i| !args[*i].starts_with("--") && !["--out", "--folder"].contains(&args[i - 1].as_str())).map(|i| args[i].as_str()).collect();
     let done = match (args.first().map(String::as_str), &given[..]) {
         (Some("solve"), [ask, answer, trouble]) => solve(ask, answer, trouble),

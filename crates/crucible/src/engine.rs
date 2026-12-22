@@ -113,6 +113,8 @@ pub struct Outcome {
     pub heat: f64,
     pub field: Field,
     pub steps: usize,
+    /// Time spent on this engine alone [s]: gas tables, which engines share, are left out.
+    pub seconds: f64,
     pub converged: bool,
     /// Wall pressure along the axis (z, p).
     pub wall_p: Vec<(f64, f64)>,
@@ -191,7 +193,7 @@ struct Gas {
     mix: Mixture,
     chamber: State,
     isen: Isentrope,
-    table: Table,
+    table: std::sync::Arc<Table>,
 }
 /// `deep`: the gas may expand far past the exit's own state, as it does around a plug nozzle's lip in thin air.
 fn prepare(supply: &Supply, p0: f64, h0: f64, eps: f64, deep: bool) -> (Gas, crate::rocket1d::Ideal) {
@@ -200,8 +202,9 @@ fn prepare(supply: &Supply, p0: f64, h0: f64, eps: f64, deep: bool) -> (Gas, cra
     let (ch, ex) = (one.chamber.clone(), &one.exit);
     let isen = Isentrope::build(&mix, &ch, (ex.p / ch.p * 0.05).min(1e-3));
     let r_lo = ex.rho * if deep { 0.005 } else { 0.02 };
-    let cold = mix.at_pt(ex.p * 0.1, (ex.t * if deep { 0.12 } else { 0.35 }).max(5.), ex);
-    let table = Table::build(&mix, r_lo, ch.rho * 1.4, cold.e, ch.e + 0.15 * (ch.e - cold.e));
+    let t_lo = (ex.t * if deep { 0.12 } else { 0.35 }).max(5.);
+    let cold = mix.at_pt(ex.p * 0.1, t_lo, ex);
+    let table = Table::shared(&mix, r_lo, ch.rho * 1.4, t_lo, ch.e + 0.15 * (ch.e - cold.e), ex);
     (Gas { mix, chamber: ch, isen, table }, one)
 }
 
@@ -334,6 +337,8 @@ pub fn run(e: &Engine, s: &Settings) -> Outcome {
     let (rt, eps) = (c.throat().1, c.expansion());
     let at = PI * rt * rt;
     let (gas, one) = prepare(&e.supply, e.p0, e.supply.h0, eps, e.plug.is_some());
+    let (clock, tables) = (std::time::Instant::now(), std::cell::Cell::new(0.));
+    let apart = |t: std::time::Instant| tables.set(tables.get() + t.elapsed().as_secs_f64());
     let hot = HotGas { table: &gas.table };
     let mut sizes = vec![s.nr];
     while *sizes.last().unwrap() >= 12 { sizes.push(sizes.last().unwrap().div_ceil(2)) }
@@ -443,7 +448,9 @@ pub fn run(e: &Engine, s: &Settings) -> Outcome {
     };
     if s.friction {
         let p_lo = one.exit.p * 0.05;
-        let lt = LayerTable::build(&gas.mix, &gas.chamber, p_lo);
+        let t = std::time::Instant::now();
+        let lt = LayerTable::shared(&gas.mix, &gas.chamber, p_lo);
+        apart(t);
         let mut back = None;
         if let Some(c) = &e.cooling {
             if e.plug.is_some() { wall_trouble = Some("the cooling model does not cover plug nozzles yet".into()) } else {
@@ -457,7 +464,9 @@ pub fn run(e: &Engine, s: &Settings) -> Outcome {
         let heat: f64 = lines.iter().map(|l| l.heat).sum();
         // Second pass: displaced walls, and regenerative heat back in the chamber.
         let h1 = e.supply.h0 + back.unwrap_or(if e.regenerative { heat / first.1 } else { 0. });
+        let t = std::time::Instant::now();
         gas2 = prepare(&e.supply, e.p0, h1, eps, e.plug.is_some()).0;
+        apart(t);
         hot2 = HotGas { table: &gas2.table };
         used = &gas2;
         let thickness = |side: Side, t: f64, lines: &[WallLine], m: &Mesh| -> f64 {
@@ -469,7 +478,9 @@ pub fn run(e: &Engine, s: &Settings) -> Outcome {
         };
         let shrink = |r: &Region, lines: &[WallLine], m: &Mesh| r.displaced(&|t| thickness(Side::Body, t, lines, m), &|t| thickness(Side::Shell, t, lines, m));
         // The metal walls are the same whatever the gas does: always built from the first gas.
-        let lt2 = LayerTable::build(&gas2.mix, &gas2.chamber, p_lo);
+        let t = std::time::Instant::now();
+        let lt2 = LayerTable::shared(&gas2.mix, &gas2.chamber, p_lo);
+        apart(t);
         let mesh = flow.mesh.clone();
         let thin = shrink(&here.region, &lines, &mesh);
         let mut inner = Place { region: thin, plug: here.plug.take(), ambient: 0. };
@@ -596,6 +607,7 @@ pub fn run(e: &Engine, s: &Settings) -> Outcome {
         heat: lines.iter().map(|l| l.heat).sum(),
         field: picture(&flow),
         steps,
+        seconds: clock.elapsed().as_secs_f64() - tables.get(),
         converged: ok && !broken.get() && thrust.is_finite(),
         wall_p: line.at.iter().zip(&line.p).map(|(x, p)| (x[0], *p)).collect(),
         edge_speed: line.p.iter().map(|p| used.isen.at(*p).1).collect(),

@@ -135,10 +135,10 @@ pub fn assess_here(spec: &Spec, assume: &Assumptions, plan: &Plan, watch: Watch)
         jobs.len() - 2
     });
     let laminar = calm.map(|k| k + 1);
-    let all: f64 = jobs.iter().map(|j| (j.1.nr as f64).powi(3)).sum();
+    let all: f64 = jobs.iter().map(|j| crate::plan::work(j.1.nr)).sum();
     let outs: Vec<Outcome> = jobs.par_iter().with_max_len(1).map(|(e, s)| {
         let o = std::panic::catch_unwind(|| assume::solve(e, assume, s)).map_err(|_| "outside what the gas model covers".to_string());
-        if let Some(tell) = watch.tell { tell((s.nr as f64).powi(3) / all); }
+        if let Some(tell) = watch.tell { tell(crate::plan::work(s.nr) / all); }
         o
     }).collect::<Result<_, _>>().map_err(|e: String| if stop.is_some_and(|x| x.load(std::sync::atomic::Ordering::Relaxed)) { "stopped".into() } else { e })?;
     if stop.is_some_and(|x| x.load(std::sync::atomic::Ordering::Relaxed)) { return Err("stopped".into()) }

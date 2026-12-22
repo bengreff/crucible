@@ -2,7 +2,6 @@
 //! A short pilot on the engine itself measures its cost, so the plan holds on any machine and for any shape.
 use crate::{engine::*, spec::Spec};
 use serde::{Deserialize, Serialize};
-use std::time::Instant;
 
 /// What the user is willing to spend.
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
@@ -22,10 +21,10 @@ pub struct Plan {
     pub seconds: f64,
 }
 
-const GRIDS: [usize; 12] = [8, 12, 16, 20, 24, 32, 40, 48, 64, 80, 96, 128];
-/// Work grows with the cells and with the steps to settle: the cube of the cells across.
-fn work(nr: usize) -> f64 {
-    (nr as f64).powi(3)
+const GRIDS: [usize; 15] = [8, 12, 16, 20, 24, 32, 40, 48, 64, 80, 96, 128, 160, 192, 256];
+/// Work grows with the number of cells, the square of the cells across: the steps to settle hardly depend on the grid.
+pub fn work(nr: usize) -> f64 {
+    (nr as f64).powi(2)
 }
 /// Longest-job-first time on `cores` for jobs of the given single-core lengths; the largest may split over spare cores.
 fn wall(mut jobs: Vec<f64>, cores: usize) -> f64 {
@@ -43,15 +42,15 @@ fn wall(mut jobs: Vec<f64>, cores: usize) -> f64 {
 pub fn plan(b: &Budget, pilot: f64, pairs: usize) -> Plan {
     let mut best = Plan { nr: 8, band_nr: 0, cores: b.cores, seconds: pilot * (work(8) + work(4)) };
     for nr in GRIDS {
-        for band_nr in [0].into_iter().chain(GRIDS.into_iter().filter(|m| *m <= nr && *m <= 32)) {
+        for band_nr in [0].into_iter().chain(GRIDS.into_iter().filter(|m| *m <= nr && *m <= 48)) {
             let mut jobs = vec![pilot * work(nr), pilot * work(nr / 2)];
             if band_nr > 0 && pairs > 0 {
                 jobs.extend(vec![pilot * work(band_nr); 2 * pairs + 1]);
             }
             let seconds = wall(jobs, b.cores);
             if seconds > b.seconds { continue }
-            // Error bands first (from 8 across), then the central grid, then finer bands.
-            let score = |p: &Plan| (p.band_nr.min(8), p.nr, p.band_nr);
+            // Error bands first (from 12 across), then a central grid good to about 0.01%, then finer bands, then the finest grid.
+            let score = |p: &Plan| (p.band_nr.min(12), p.nr.min(64), p.band_nr, p.nr);
             let p = Plan { nr, band_nr, cores: b.cores, seconds };
             if score(&p) > score(&best) { best = p }
         }
@@ -69,9 +68,7 @@ pub struct Request {
 /// Single-core seconds per unit of work for this engine, measured at 12 cells across.
 pub fn pilot(spec: &Spec) -> f64 {
     let e = spec.engine();
-    let t = Instant::now();
-    let _ = run(&e, &Settings { nr: 12, ..Default::default() });
-    t.elapsed().as_secs_f64() / work(12)
+    run(&e, &Settings { nr: 12, ..Default::default() }).seconds / work(12)
 }
 
 #[cfg(test)]
@@ -81,7 +78,7 @@ mod tests {
     fn more_time_never_buys_less() {
         let mut last = 0;
         for s in [1., 5., 20., 60., 300., 3600.] {
-            let p = plan(&Budget { seconds: s, cores: 8 }, 2e-4, 5);
+            let p = plan(&Budget { seconds: s, cores: 8 }, 1e-3, 5);
             println!("{s} s: {p:?}");
             assert!(p.nr >= last && p.seconds <= s);
             last = p.nr;

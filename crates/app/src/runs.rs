@@ -259,8 +259,8 @@ fn settings(ui: &mut egui::Ui, lab: &mut Lab, r: &Record, run: &mut Run) {
     ui.strong("How hard, and where");
     ui.horizontal(|ui| {
         let e = &mut run.effort;
-        if ui.selectable_label(*e == Effort::Quick, "Quick").on_hover_text("12 cells across, 8 for the error runs").clicked() { *e = Effort::Quick; }
-        if ui.selectable_label(*e == Effort::Standard, "Standard").on_hover_text("24 cells across, 12 for the error runs: about eight times the work").clicked() { *e = Effort::Standard; }
+        if ui.selectable_label(*e == Effort::Quick, "Quick").on_hover_text("16 cells across, 12 for the error runs").clicked() { *e = Effort::Quick; }
+        if ui.selectable_label(*e == Effort::Standard, "Standard").on_hover_text("48 cells across, 24 for the error runs: about five times the work").clicked() { *e = Effort::Standard; }
         if ui.selectable_label(matches!(e, Effort::Time { .. }), "By time").on_hover_text("The finest grids that fit the time you give the whole run").clicked() && !matches!(e, Effort::Time { .. }) { *e = Effort::Time { seconds: 300. }; }
         if ui.selectable_label(matches!(e, Effort::ByHand { .. }), "By hand").clicked() && !matches!(e, Effort::ByHand { .. }) { *e = Effort::ByHand { nr: 32, band_nr: 16 }; }
     });

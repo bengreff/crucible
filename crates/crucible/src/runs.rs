@@ -100,9 +100,9 @@ impl Kind {
 #[derive(Clone, Copy, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case", deny_unknown_fields)]
 pub enum Effort {
-    /// 12 cells across, error runs on 8.
+    /// 16 cells across, error runs on 12.
     Quick,
-    /// 24 cells across, error runs on 12.
+    /// 48 cells across, error runs on 24.
     #[default]
     Standard,
     /// The finest grids that fit this many seconds for the whole run.
@@ -236,8 +236,8 @@ impl Run {
     fn plan(&self, steps: usize) -> Plan {
         let cores = self.cores();
         let mut p = match self.effort {
-            Effort::Quick => Plan { nr: 12, band_nr: 8, cores, seconds: 0. },
-            Effort::Standard => Plan { nr: 24, band_nr: 12, cores, seconds: 0. },
+            Effort::Quick => Plan { nr: 16, band_nr: 12, cores, seconds: 0. },
+            Effort::Standard => Plan { nr: 48, band_nr: 24, cores, seconds: 0. },
             Effort::ByHand { nr, band_nr } => Plan { nr, band_nr, cores, seconds: 0. },
             Effort::Time { seconds } => {
                 let pairs = if self.band() { 3 + self.engine.uncertain.len() } else { 0 };

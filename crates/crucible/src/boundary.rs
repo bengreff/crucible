@@ -7,7 +7,6 @@ use crate::{
     equilibrium::{Mixture, State},
     transport::viscosity_prandtl,
 };
-use rayon::prelude::*;
 
 /// What the layer needs to know about the gas: density, viscosity and Prandtl number at (pressure, static enthalpy).
 pub trait LayerGas: Sync {
@@ -26,26 +25,36 @@ pub struct LayerTable {
 }
 impl LayerTable {
     pub fn build(gas: &Mixture, chamber: &State, p_lo: f64) -> Self {
-        let (nl, nh) = (48, 240);
         let l0 = p_lo.ln();
-        let dl = ((chamber.p * 1.05).ln() - l0) / (nl - 1) as f64;
         let cold = gas.at_pt(chamber.p, 220., chamber);
-        let (h0, h1) = (cold.h, chamber.h + 0.05 * (chamber.h - cold.h));
-        let dh = (h1 - h0) / (nh - 1) as f64;
-        let d = (0..nl)
-            .into_par_iter()
-            .flat_map_iter(|i| {
-                let p = (l0 + i as f64 * dl).exp();
-                let mut st = gas.at_p(p, chamber.s, false, chamber);
-                let mut row = vec![[0.; 4]; nh];
-                for j in (0..nh).rev() {
-                    st = gas.at_p(p, h0 + j as f64 * dh, true, &st);
-                    let (mu, pr) = viscosity_prandtl(gas, &st);
-                    row[j] = [p / st.rho, mu, pr, st.t]; // p/rho is nearly linear in h
-                }
-                row
-            })
-            .collect();
+        Self::over(gas, chamber, l0, ((chamber.p * 1.05).ln() - l0) / 47., 48, cold.h, (1.05 * (chamber.h - cold.h)) / 239., 240)
+    }
+    /// The same from the shelf, on a lattice that engines with the same propellants share.
+    pub fn shared(gas: &Mixture, chamber: &State, p_lo: f64) -> std::sync::Arc<Self> {
+        use crate::table::*;
+        static SHELF: Shelf<(Who, [u64; 3], usize), LayerTable> = Shelf::new(12);
+        const DL: f64 = 0.18;
+        let first = (p_lo.ln() / DL).floor();
+        let nl = (((chamber.p * 1.05).ln() / DL).ceil() - first) as usize + 1;
+        let p = chamber.p.log2().ceil().exp2();
+        let cold = gas.at_pt(p, 220., chamber);
+        let dh = rung_up(1.05 * (chamber.h - cold.h), 8.) / 255.;
+        SHELF.get((who(gas), [first, p, dh].map(f64::to_bits), nl), || Self::over(gas, chamber, first * DL, DL, nl, cold.h, dh, 256))
+    }
+    #[allow(clippy::too_many_arguments)]
+    fn over(gas: &Mixture, chamber: &State, l0: f64, dl: f64, nl: usize, h0: f64, dh: f64, nh: usize) -> Self {
+        let d = crate::table::rows(nl, |i| {
+            // Each row starts from the same place whichever engine asked: a hot gas at this pressure.
+            let mut st = gas.at_pt((l0 + i as f64 * dl).exp(), 3000., chamber);
+            let p = (l0 + i as f64 * dl).exp();
+            let mut row = vec![[0.; 4]; nh];
+            for j in (0..nh).rev() {
+                st = gas.at_p(p, h0 + j as f64 * dh, true, &st);
+                let (mu, pr) = viscosity_prandtl(gas, &st);
+                row[j] = [p / st.rho, mu, pr, st.t]; // p/rho is nearly linear in h
+            }
+            row
+        });
         Self { l0, dl, h0, dh, nl, nh, d }
     }
     fn mix(&self, p: f64, h: f64) -> [f64; 4] {

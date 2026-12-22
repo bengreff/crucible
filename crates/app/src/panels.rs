@@ -274,8 +274,8 @@ fn compute(ui: &mut egui::Ui, lab: &mut Lab) {
     if c.auto {
         ui.add(egui::Slider::new(&mut c.budget.seconds, 3.0..=7200.).logarithmic(true).text("time").custom_formatter(|v, _| spell(v)));
     } else {
-        ui.add(egui::Slider::new(&mut c.manual.nr, 8..=128).step_by(4.).text("grid, numbers"));
-        ui.add(egui::Slider::new(&mut c.manual.band_nr, 0..=32).step_by(4.).text("grid, error runs"));
+        ui.add(egui::Slider::new(&mut c.manual.nr, 8..=256).step_by(4.).text("grid, numbers"));
+        ui.add(egui::Slider::new(&mut c.manual.band_nr, 0..=48).step_by(4.).text("grid, error runs"));
         c.manual.band_nr = c.manual.band_nr.min(c.manual.nr);
         ui.add(egui::Slider::new(&mut c.fine_nr, 0..=384).step_by(16.).text("grid, resolved flow"));
     }
