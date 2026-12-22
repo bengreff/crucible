@@ -55,6 +55,11 @@ fn a_crash_leaves_the_run_waiting() {
     assert!(s.held.load(Ordering::Relaxed));
     s.tick();
     assert!(!s.busy(), "a held list starts nothing");
+    s.proceed(&r.id);
+    s.tick();
+    assert!(s.busy(), "but a run asked for by name does start");
+    s.pause(&r.id);
+    while s.busy() { std::thread::sleep(Duration::from_millis(5)); }
 }
 
 /// Two programs on one folder: each leaves the other's runs alone, and takes over only when the other is gone.

@@ -379,7 +379,8 @@ fn write(file: &Path, r: &Record) -> io::Result<()> {
     fs::rename(part, file)
 }
 
-struct Inner { records: Vec<Record>, live: BTreeMap<String, Live>, read: BTreeMap<String, SystemTime>, problems: Vec<String>, turn: u64 }
+struct Inner { records: Vec<Record>, live: BTreeMap<String, Live>, read: BTreeMap<String, SystemTime>, problems: Vec<String>, turn: u64, /// Runs someone asked for by name: they start even while the list is held.
+    wanted: Vec<String> }
 /// The list of runs in one folder, shared between the window or command line and the threads that do the work.
 #[derive(Clone)]
 pub struct Shelf { folder: PathBuf, inner: Arc<Mutex<Inner>>, pub held: Arc<AtomicBool> }
@@ -395,7 +396,7 @@ impl Shelf {
     /// starts out held, so that opening the window never sets the machine to work by itself.
     pub fn open(folder: &Path) -> io::Result<Self> {
         fs::create_dir_all(folder)?;
-        let s = Self { folder: folder.into(), inner: Arc::new(Mutex::new(Inner { records: vec![], live: BTreeMap::new(), read: BTreeMap::new(), problems: vec![], turn: 0 })), held: Arc::new(AtomicBool::new(false)) };
+        let s = Self { folder: folder.into(), inner: Arc::new(Mutex::new(Inner { records: vec![], live: BTreeMap::new(), read: BTreeMap::new(), problems: vec![], turn: 0, wanted: vec![] })), held: Arc::new(AtomicBool::new(false)) };
         s.take_in();
         let mut left = false;
         let mut i = s.inner.lock().unwrap();
@@ -500,7 +501,9 @@ impl Shelf {
     pub fn pause(&self, id: &str) { self.halt(id, State::Paused) }
     /// End a run. What is finished can still be looked at; `proceed` starts it over.
     pub fn stop(&self, id: &str) { self.halt(id, State::Stopped) }
+    /// Start a run, or go on with it: also when the list is held, since it was asked for by name.
     pub fn proceed(&self, id: &str) {
+        self.inner.lock().unwrap().wanted.push(id.into());
         self.change(id, |r| {
             if matches!(r.state, State::Stopped | State::Done) { r.parts.clear(); (r.plan, r.seconds) = (None, 0.); }
             (r.state, r.trouble) = (State::Waiting, None);
@@ -518,15 +521,17 @@ impl Shelf {
     /// Start the next waiting run on each machine that has nothing to do. Call it now and then.
     pub fn tick(&self) {
         for m in Machine::ALL {
-            if m == Machine::ThisMac && self.held.load(Ordering::Relaxed) { continue }
+            let held = m == Machine::ThisMac && self.held.load(Ordering::Relaxed);
             let mut i = self.inner.lock().unwrap();
+            let wanted = if held { i.wanted.clone() } else { vec![] };
             if i.records.iter().any(|r| r.run.machine == m && i.live.contains_key(&r.id)) { continue }
-            let Some(r) = i.records.iter_mut().find(|r| r.state == State::Waiting && r.run.machine == m && !claimed(&self.folder, &r.id)) else { continue };
+            let Some(r) = i.records.iter_mut().find(|r| r.state == State::Waiting && r.run.machine == m && (!held || wanted.contains(&r.id)) && !claimed(&self.folder, &r.id)) else { continue };
             if let Err(e) = r.run.check() { (r.state, r.trouble) = (State::Paused, Some(e)); let id = r.id.clone(); self.save(&mut i, &id); continue }
             r.state = State::Running;
             r.trouble = None;
             let id = r.id.clone();
             let stop: &'static AtomicBool = Box::leak(Box::new(AtomicBool::new(false)));
+            i.wanted.retain(|w| *w != id);
             i.live.insert(id.clone(), Live { stop, progress: Progress::default(), seen: Instant::now() });
             let _ = fs::write(self.folder.join(format!("{id}.busy")), std::process::id().to_string());
             self.save(&mut i, &id);

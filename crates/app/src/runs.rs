@@ -301,6 +301,7 @@ fn detail(ui: &mut egui::Ui, lab: &mut Lab) {
         let s = &lab.desk.shelf;
         match r.state {
             State::Running | State::Waiting => {
+                if r.state == State::Waiting && ui.button("Start now").on_hover_text("As soon as the run before it is finished, even while the list is held").clicked() { s.proceed(&r.id); }
                 if ui.button("Pause").on_hover_text("Set it aside, keep what is finished, and go on later from there").clicked() { s.pause(&r.id); }
                 if ui.button("Stop").on_hover_text("End it. What is finished stays to look at").clicked() { s.stop(&r.id); }
             }
@@ -462,6 +463,12 @@ fn sweep(ui: &mut egui::Ui, lab: &mut Lab, r: &Record, other: Option<&Record>, v
     if let Some(b) = mine.iter().max_by(|a, b| a.2[0].total_cmp(&b.2[0])) { p.circle_stroke(pl.at(b.1, b.2[0]), 6., Stroke::new(1.5, GOOD)); p.text(egui::pos2(pl.r.right(), area.top() + 4.), Align2::RIGHT_TOP, format!("highest {} {unit} at {}", plain(b.2[0]), plain(b.1)), FontId::proportional(13.), GOOD); }
     if let Some(o) = other { let q = |k: usize, n: &str, hue| { p.text(egui::pos2(pl.r.left() + 10., pl.r.top() + 8. + 18. * k as f32), Align2::LEFT_TOP, n, FontId::proportional(13.), hue); }; q(0, &r.run.name, LINE); q(1, &o.run.name, COOL); }
     if let Some(k) = &lab.desk.point { if let Some(q) = mine.iter().find(|q| q.0 == *k) { p.circle_stroke(pl.at(q.1, q.2[0]), 9., Stroke::new(2., Color32::WHITE)); } }
+    // Points without an answer are marked on the axis, so that a gap is never mistaken for a smooth stretch.
+    for (st, part) in r.found() { if part.trouble.is_some() {
+        let c = pl.at(st.at[0], y0) - egui::vec2(0., 9.);
+        for d in [egui::vec2(4., 4.), egui::vec2(4., -4.)] { p.line_segment([c - d, c + d], Stroke::new(2., WARN)); }
+        if resp.hover_pos().is_some_and(|h| h.distance(c) < 12.) { if resp.clicked() { lab.desk.point = Some(st.key.clone()); } resp.on_hover_text(format!("{}\nno answer: {}", st.label, part.trouble.as_deref().unwrap_or(""))); return }
+    } }
     if let Some(at) = resp.hover_pos() {
         let q = mine.iter().min_by(|a, b| (pl.at(a.1, 0.).x - at.x).abs().total_cmp(&(pl.at(b.1, 0.).x - at.x).abs())).unwrap();
         if resp.clicked() { lab.desk.point = Some(q.0.clone()); }
