@@ -147,8 +147,11 @@ fn mouse(mut shot: ResMut<Shot>, lab: Res<Lab>, window: Single<Entity, With<Prim
     moved.write(m.clone());
     all.write(WindowEvent::CursorMoved(m));
     let press = |state| WindowEvent::MouseButtonInput(MouseButtonInput { button: MouseButton::Left, state, window: *window });
+    let shape = |when: &str| { let c = lab.now.spec().shape; println!("{when} the drag: exit area ratio {:.3}, nozzle {:?}", c.expansion, c.nozzle); };
+    if k == 9 { shape("before"); }
     if k == 10 { all.write(press(ButtonState::Pressed)); }
-    if k == 60 { all.write(press(ButtonState::Released)); shot.drag = None; }
+    if k == 75 { shape("after"); shot.drag = None; }
+    if k == 60 { all.write(press(ButtonState::Released)); }
 }
 fn shoot(mut shot: ResMut<Shot>, lab: Res<Lab>, time: Res<Time>, mut commands: Commands) {
     let Some(p) = shot.path.clone() else { return };

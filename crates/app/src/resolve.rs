@@ -16,6 +16,8 @@ pub struct Task {
     pub theta: Vec<(f64, f64)>,
     /// Wall temperature along the engine.
     pub wall_t: Vec<(f64, f64)>,
+    /// Heat the coolant returns, per kilogram of propellant [J/kg].
+    pub returned: f64,
 }
 #[derive(Clone, Debug)]
 pub struct Resolved {
@@ -60,7 +62,7 @@ fn work(rx: mpsc::Receiver<Task>, shared: Arc<Mutex<Shared>>) {
         let Some(mut t) = next.take().or_else(|| rx.recv().ok()) else { return };
         while let Ok(n) = rx.try_recv() { t = n; }
         let clock = Instant::now();
-        let want = Want { nr: t.nr, p_air: t.p_air, theta: t.theta.clone(), wall_t: t.wall_t.clone() };
+        let want = Want { nr: t.nr, p_air: t.p_air, theta: t.theta.clone(), wall_t: t.wall_t.clone(), returned: t.returned };
         let made = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| engine(&gpu, &t.spec, &want, &mut |part, took| {
             if let Ok(n) = rx.try_recv() { next = Some(n); return false }
             if t.share < 0.98 { thread::sleep(took.mul_f64((1. - t.share) / t.share)); }

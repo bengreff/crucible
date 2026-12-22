@@ -90,6 +90,8 @@ pub struct Live {
     fz: wgpu::Buffer,
     /// Propellant fed into each ring when the face is at its design pressure [kg/s].
     feed: Vec<f64>,
+    /// Its enthalpy, on the solver's own zero [J/kg].
+    feed_h: Vec<f64>,
     clock: wgpu::Buffer,
     back: wgpu::Buffer,
     /// Steps sent at once, tuned so that one batch keeps the chip busy for about `slice`.
@@ -242,6 +244,7 @@ impl Live {
         let aux = init("aux", bytemuck::cast_slice(&aux), st);
         let turn = if case.planar { 2. } else { 2. * PI };
         let feed = (0..nr).map(|j| (0..nz).map(|i| src[i * nr + j][0] as f64).sum::<f64>() * turn).collect();
+        let feed_h = (0..nr).map(|j| src[j][2] as f64).collect();
         let src = init("src", bytemuck::cast_slice(&src), st);
         let back = blank("back", 48 * nz * nr + 16 + 32 * nr, wgpu::BufferUsages::MAP_READ | wgpu::BufferUsages::COPY_DST);
         // Safe without the compiler's own range checks: every index is built from the grid's sizes, and `entry` functions return outside them.
@@ -259,7 +262,7 @@ impl Live {
             par_buf.push(pb);
         }
         let exit_area = (0..nr).map(|j| if case.planar { 2. * grid.rw[nz] * (s[j + 1] - s[j]) } else { PI * grid.rw[nz].powi(2) * (s[j + 1] * s[j + 1] - s[j] * s[j]) }).collect();
-        Self { gpu, grid, s, case, shift: gas.shift, exit_area, pipes, groups, par, par_buf, w, u, fz, feed, clock, back, batch: 2, slice: Duration::from_millis(30), steps: 0 }
+        Self { gpu, grid, s, case, shift: gas.shift, exit_area, pipes, groups, par, par_buf, w, u, fz, feed, feed_h, clock, back, batch: 2, slice: Duration::from_millis(30), steps: 0 }
     }
     pub fn cells(&self) -> usize { self.grid.nz * self.grid.nr }
 
@@ -341,6 +344,14 @@ impl Live {
         }
         let pc = (0..nr).map(|j| s.cells[j][3] as f64 * (self.s[j + 1].powi(2) - self.s[j].powi(2))).sum();
         (f, m, pc)
+    }
+    /// Heat into the wall [W]: what the propellant brought in less what the gas carries out, per kilogram so that a small
+    /// imbalance of mass does not count as heat. Only meaningful for a flow at rest with no outside air in it.
+    pub fn lost(&self, s: &Snapshot) -> f64 {
+        let turn = if self.case.planar { 2. } else { 2. * PI };
+        let (m, e) = s.exit.iter().fold((0., 0.), |(m, e), x| (m + x[0] as f64 * turn, e + x[3] as f64 * turn));
+        let (mi, hi) = self.feed.iter().zip(&self.feed_h).fold((0., 0.), |(m, h), (a, b)| (m + a, h + a * b));
+        m * (hi / mi - e / m)
     }
     /// Propellant entering now [kg/s]: each ring answers to the pressure at the face.
     pub fn fed(&self, s: &Snapshot) -> f64 {

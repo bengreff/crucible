@@ -9,6 +9,8 @@ pub struct Want {
     /// Momentum thickness of the wall layer against z, for the grid at the wall.
     pub theta: Vec<(f64, f64)>,
     pub wall_t: Vec<(f64, f64)>,
+    /// Heat the coolant brings back to the injector, per kilogram of propellant [J/kg].
+    pub returned: f64,
 }
 pub struct Settled {
     pub live: Live,
@@ -22,6 +24,8 @@ pub struct Settled {
     pub wander: f64,
     pub settled: bool,
     pub wall_p: Vec<(f64, f64)>,
+    /// Heat into the wall [W], from the energy that does not reach the exit.
+    pub heat: f64,
     /// Cell-steps spent, for judging the chip's pace.
     pub work: f64,
 }
@@ -78,10 +82,11 @@ pub fn run(build: &mut dyn FnMut(usize) -> Live, nr: usize, watch: &mut dyn FnMu
             let w = &walls[walls.len().saturating_sub(12)..];
             let wall_p = (0..w[0].len()).map(|i| (w[0][i].0, w.iter().map(|v| v[i].1).sum::<f64>() / w.len() as f64)).collect();
             let (thrust, flow, fed) = (mean(0), mean(1), mean(3));
+            let heat = l.lost(&q);
             let wander = 0.5 * (b - a) / thrust.abs();
             // A separated flow may keep swaying; it has settled if its mean conserves mass and it sways little.
             let settled = (flow / fed - 1.).abs() < 5e-3 && wander < 1e-2;
-            return Ok(Some(Settled { live: l, last: q, thrust, flow, fed, face: mean(2), wander, settled, wall_p, work }))
+            return Ok(Some(Settled { live: l, last: q, thrust, flow, fed, face: mean(2), wander, settled, wall_p, heat, work }))
         }
         done += cost[k];
     }
@@ -97,6 +102,7 @@ pub fn engine(gpu: &Arc<Gpu>, spec: &Spec, w: &Want, watch: &mut dyn FnMut(f32, 
     run(&mut |n| {
         let mut c = s.case.clone();
         if !w.wall_t.is_empty() { c.wall_t = w.wall_t.clone(); }
+        for r in &mut c.rings { r.h += w.returned; }
         c.wall_cell = if thin < 1. { (thin * n as f64).clamp(0.02, 0.9) } else { 0.2 };
         (c.nr, c.p_air, c.local_time, c.ramp, c.start, c.air_from) = (n, w.p_air.max(20.), true, 0., Start::Running, from);
         s.start(gpu.clone(), c)

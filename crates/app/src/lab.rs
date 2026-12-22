@@ -155,7 +155,8 @@ impl Lab {
         let Some(g) = &self.got else { return };
         let o = &g.out;
         let theta = o.wall_p.iter().zip(&o.layer).map(|(w, l)| (w.0, l.theta)).collect();
-        let t = Task { id: 0, spec: self.now.spec(), nr, p_air: self.p_air(), share: self.compute.gpu_share, theta, wall_t: o.walls.as_ref().map_or(vec![], |w| w.sites.iter().map(|s| (s.z, s.t_hot)).collect()) };
+        let returned = match &o.walls { Some(w) => w.circuits.iter().map(|k| k.dh * k.mdot).sum::<f64>() / o.mdot, None if self.now.regen && self.now.cool.kind == 0 => o.heat / o.mdot, None => 0. };
+        let t = Task { id: 0, spec: self.now.spec(), nr, p_air: self.p_air(), share: self.compute.gpu_share, theta, wall_t: o.walls.as_ref().map_or(vec![], |w| w.sites.iter().map(|s| (s.z, s.t_hot)).collect()), returned };
         if self.asked.contains(&t) { return }
         // A new engine or altitude forgets what was asked before.
         self.asked.retain(|a| a.spec == t.spec && a.p_air == t.p_air);

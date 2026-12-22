@@ -10,13 +10,13 @@ fn main() {
     let gpu = Gpu::open().unwrap();
     let theta: Vec<(f64, f64)> = o.wall_p.iter().zip(&o.layer).map(|(w, l)| (w.0, l.theta)).collect();
     let mix = spec.burn().map_or(1., |b| b.isp_efficiency[0] / b.vaporization_efficiency);
-    println!("steady: thrust {:.2} kN, flow {:.3} kg/s, Isp without chemistry loss {:.2} s, exit wall pressure {:.1} kPa", o.thrust_vac / 1e3, o.mdot, o.isp_vac / o.kinetic_factor * mix, o.wall_p.last().unwrap().1 / 1e3);
+    println!("steady: thrust {:.2} kN, flow {:.3} kg/s, Isp without chemistry loss {:.2} s, exit wall pressure {:.1} kPa, heat into the wall {:.2} MW", o.thrust_vac / 1e3, o.mdot, o.isp_vac / o.kinetic_factor * mix, o.wall_p.last().unwrap().1 / 1e3, o.heat / 1e6);
     for p in a[3].split(',') {
         let p_air: f64 = p.parse().unwrap();
         let t = std::time::Instant::now();
-        let w = Want { nr, p_air, theta: theta.clone(), wall_t: vec![] };
+        let w = Want { nr, p_air, theta: theta.clone(), wall_t: vec![], returned: if std::env::var("LOSE").is_ok() { 0. } else { o.heat / o.mdot } };
         match engine(&gpu, &spec, &w, &mut |_, _| true) {
-            Ok(Some(s)) => println!("air {:6.1} kPa: thrust {:.2} kN, flow {:.3}, Isp {:.2} s, mass balance {:+.2}%, sways {:.2}%, settled {}, leaves {:?}; {} planes, {:.0} planes of steps, {:.0} s", p_air / 1e3, s.thrust / 1e3, s.flow, s.thrust / s.flow / 9.80665, 100. * s.balance(), 100. * s.wander, s.settled, leaves(&s.live.case.contour, &s.wall_p), s.live.grid.nz, s.live.steps as f64 / s.live.grid.nz as f64, t.elapsed().as_secs_f64()),
+            Ok(Some(s)) => println!("air {:6.1} kPa: thrust {:.2} kN, flow {:.3}, Isp {:.2} s, heat {:.2} MW, mass balance {:+.2}%, sways {:.2}%, settled {}, leaves {:?}; {} planes, {:.0} planes of steps, {:.0} s", p_air / 1e3, s.thrust / 1e3, s.flow, s.thrust / s.flow / 9.80665, s.heat / 1e6, 100. * s.balance(), 100. * s.wander, s.settled, leaves(&s.live.case.contour, &s.wall_p), s.live.grid.nz, s.live.steps as f64 / s.live.grid.nz as f64, t.elapsed().as_secs_f64()),
             Ok(None) => println!("stopped"),
             Err(e) => println!("air {:6.1} kPa: {e}", p_air / 1e3),
         }

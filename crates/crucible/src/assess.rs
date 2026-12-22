@@ -1,5 +1,5 @@
 //! From a specification to a result someone may rely on: central values, a named band, and what the models do not cover.
-use crate::{boundary::Options, engine::*, ledger::*, plan::Plan, spec::Spec, G0};
+use crate::{boundary::Options, cooling::Cooling, engine::*, ledger::*, plan::Plan, spec::Spec, G0};
 use rayon::prelude::*;
 use serde::{Deserialize, Serialize};
 use std::{collections::BTreeMap, hash::{DefaultHasher, Hash, Hasher}, path::{Path, PathBuf}};
@@ -123,7 +123,7 @@ pub fn warnings(spec: &Spec, o: &Outcome) -> Vec<String> {
     let mut w = vec![];
     let mut say = |s: String| w.push(s);
     if separated(o) {
-        say("At sea level the flow would separate from the wall inside this nozzle, which no model here covers, so no sea-level numbers are given.".into());
+        say("At sea level the flow would separate from the wall inside this nozzle, which the steady solver does not cover, so it gives no sea-level numbers. The resolved flow in the window can work it out.".into());
     }
     let throat = (0..o.field.nz).min_by(|a, b| o.field.rw[*a].total_cmp(&o.field.rw[*b])).unwrap_or(0);
     if let Some(l) = o.layer.get(throat) {
@@ -144,7 +144,12 @@ pub fn warnings(spec: &Spec, o: &Outcome) -> Vec<String> {
     }
     if let Some(x) = &o.wall_trouble { say(format!("The cooling could not be worked out ({x}); the typed wall temperature was used.")); }
     if let Some(x) = &o.walls { for x in &x.warnings { say(x.clone()); } }
-    if let Some(b) = spec.burn() { for x in b.notes { say(x); } }
+    if let Some(x) = spec.wall.cooling.as_ref().and_then(untested) { say(format!("Not yet tested against engines: {x}. The cooling model has been checked only for hydrogen in channels, at 3 to 8 MPa.")); }
+    if let Some(b) = spec.burn() {
+        // Against 96 firings: 2.6 points RMS where 90% or more burned, 8 to 12 below that.
+        if b.efficiency[0] < 0.9 { say(format!("The injector is computed to burn only {:.0}% of ideal. Below 90% the model has been wrong by 8 to 12 points in tests, so take this as a rough guess.", 100. * b.efficiency[0])); }
+        for x in b.notes { say(x); }
+    }
     if o.chamber.t > 5000. {
         say("Above 5,000 K ionization matters, and this gas model has none.".into());
     }
@@ -152,4 +157,16 @@ pub fn warnings(spec: &Spec, o: &Outcome) -> Vec<String> {
         say("Above 30 MPa the gas is no longer close to ideal, and the model assumes it is.".into());
     }
     w
+}
+
+/// What in this cooling has never been compared with a measured engine.
+fn untested(c: &Cooling) -> Option<String> {
+    match c {
+        Cooling::Fixed { .. } => None,
+        Cooling::Regenerative(r) => (!r.coolant.starts_with("H2(") && r.coolant != "H2").then(|| format!("cooling with {}", r.coolant)),
+        Cooling::Film(_) => Some("a cooling film".into()),
+        Cooling::Radiative { .. } => Some("a wall cooled by its own glow".into()),
+        Cooling::Ablative { .. } => Some("an ablative wall".into()),
+        Cooling::Regions(v) => v.iter().find_map(|r| untested(&r.cooling)),
+    }
 }
