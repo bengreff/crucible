@@ -374,9 +374,9 @@ impl<'a> Flow<'a> {
                 let t = self.totals();
                 let still = (t.thrust / last.thrust - 1.).abs().max((t.mdot / last.mdot - 1.).abs());
                 change = still.max((t.mdot / t.mdot_in - 1.).abs());
-                // At rest, yet mass does not balance: the step's two stages cancel each other in some cell without either being zero.
-                // Only a flow truly at rest survives a shorter step.
-                if still < 0.01 * tol && change >= tol && cut > 0.2 { cut *= 0.7; }
+                // Two ways of never settling, both cured by a shorter step: at rest without mass balancing (the step's two stages cancel
+                // each other in some cell without either being zero), and a small endless wobble. Both come from very cold cells.
+                if change >= tol && cut > 0.15 && (still < 0.01 * tol || (s >= 8000 && s % 4000 == 0)) { cut *= 0.6; }
                 if std::env::var_os("CRUCIBLE_TRACE").is_some() && s > 3000 && s % 1000 == 0 {
                     eprintln!("  nr {} step {s}: thrust {:+.1e}, flow {:+.1e}, out over in {:+.1e}", self.grid.nr, t.thrust / last.thrust - 1., t.mdot / last.mdot - 1., t.mdot / t.mdot_in - 1.);
                 }
