@@ -1,8 +1,11 @@
 //! CRUCIBLE: one basis for comparing rocket engines of very different kinds.
 //! SI units throughout. Energies are absolute (they include heats of formation at 298.15 K, NASA's convention).
 pub mod assess;
+pub mod assume;
+pub mod away;
 pub mod boundary;
 pub mod coils;
+pub mod compare;
 pub mod contour;
 pub mod coolant;
 pub mod cooling;
@@ -16,6 +19,7 @@ pub mod ledger;
 pub mod particles;
 pub mod plan;
 pub mod rocket1d;
+pub mod runs;
 pub mod spec;
 pub mod table;
 pub mod thermo;
