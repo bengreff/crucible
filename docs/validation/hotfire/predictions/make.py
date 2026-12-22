@@ -107,12 +107,15 @@ def power():
     t = subprocess.run(["pmset", "-g", "batt"], capture_output=True, text=True).stdout
     return 100 if "AC Power" in t else int(re.search(r"(\d+)%", t).group(1))
 
+F = os.path.join(HERE, "failures.txt")
+FAILED = [n for n in E if os.path.exists(F) and f"\n{n}: exit" in "\n" + open(F).read()]
+
 def run(binary):
     """One simulator at a time, low priority. Runs already saved are skipped; failures are recorded as printed."""
     os.makedirs(RUNS, exist_ok=True)
-    for n in E:
-        if saved(n): continue
-        if power() < 45: sys.exit("stopped: battery below 45%")
+    for n in sorted(E, key=lambda n: not n.startswith("ref")):  # the short reference runs first
+        if saved(n) or n in FAILED: continue
+        if power() < 38: sys.exit("stopped: battery below 38%")
         r = subprocess.run(["nice", "-n", "15", binary, "run", os.path.join("engines", fname(n)), "--out", "results"], cwd=HERE, capture_output=True, text=True)
         if r.returncode or not saved(n):
             with open(os.path.join(HERE, "failures.txt"), "a") as f: f.write(f"{n}: exit {r.returncode}: {r.stderr.strip()[:600]}\n")

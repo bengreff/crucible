@@ -2,12 +2,15 @@
 import json, math, os
 import make
 G0 = 9.80665
-FAIL = os.path.join(make.HERE, "failures.txt")
 MARK = "<!-- tables below are written by table.py -->"
 
 def load(n):
     f = make.saved(n)
     return json.load(open(f)) if f else None
+def why(n):
+    """The tool's closing message. Solver crashes print a long trace first and always close with the gas-model message."""
+    t = open(make.F).read().split(f"{n}: exit")[1].split(": exit")[0]
+    return "the flow did not settle for this shape" if "did not settle" in t.split("\n")[0] else "outside what the gas model covers"
 def burn_of(a): return (1 + a["ledger"]["unmixed"] / a["ledger"]["jet"]) ** -0.5
 def ends(b, skip=()):
     lo = hi = b["central"]
@@ -102,7 +105,7 @@ def main():
     o += ["Check with a 25 degree converging part instead of 8.7 (no input ranges in the band; wall 600 K):", ""]
     for r in ("28", "33"):
         q, p = row(f"c4 {r} converge25", "c4" if r == "28" else "c4hi"), peak(f"c4 {r} converge25")
-        o += [f"- run {r}: " + ("none" if not q else f"c\\* {cell(q['c*'], 0)} m/s, efficiency {cell(q['eff'], 1)}%, peak heat flux {p:.1f} MW/m2")]
+        o += [f"- run {r}: " + ("none" if not q else f"c\\* {cell(q['c*'], 0)} m/s, efficiency {cell(q.get('eff'), 1)}%, peak heat flux {p:.1f} MW/m2")]
     o += ["", f"Wall-temperature effect used for the flux band: {span[0]:.3f} times at 400 K, {span[1]:.3f} times at 800 K (mean of runs 28 and 33: {ratio}).", ""] if span else [""]
 
     o += ["## Case 7: film-cooled gaseous hydrogen/oxygen thruster", ""]
@@ -113,7 +116,7 @@ def main():
     o += table("nominal pressure kPa, mixture", [(f"{pc}, {of}", row(f"c7 p{pc} of{of} film60", f"c7 p{pc}", make.GAS_LIQUID)) for pc in make.OF7 for of in make.OF7[pc]], ["Isp", "thrust", "c*", "eff"])
 
     missing = [n for n in make.E if not make.saved(n)]
-    o += ["## Points without a result", ""] + [f"- {n}: the tool stopped: \"engines/{make.fname(n)}: outside what the gas model covers\"" if os.path.exists(FAIL) and f"\n{n}: exit" in "\n" + open(FAIL).read() else f"- {n}: not run" for n in missing] + ([] if missing else ["None."]) + [""]
+    o += ["## Points without a result", ""] + [f"- {n}: the tool stopped: \"engines/{make.fname(n)}: {why(n)}\"" if n in make.FAILED else f"- {n}: not run" for n in missing] + ([] if missing else ["None."]) + [""]
     o += ["## Warnings the tool printed", ""]
     seen = {}
     for n in make.E:
