@@ -76,7 +76,7 @@ fn dock(ui: &mut egui::Ui, lab: &mut Lab) {
         for (d, n) in [(Dock::Shape, "Shape"), (Dock::Wall, "Along the engine"), (Dock::Vary, "Vary one input")] { ui.selectable_value(&mut lab.dock, d, n); }
         ui.separator();
         match lab.dock {
-            Dock::Shape => { ui.add(egui::Label::new(egui::RichText::new(if lab.now.gas().is_some() { "Drag the dots to reshape the wall." } else { "Drag the dots to move the coils." }).color(DIM)).truncate()); }
+            Dock::Shape => { ui.add(egui::Label::new(egui::RichText::new(if lab.now.gas().is_some() { "Drag the dots to reshape the wall." } else if shape::coils(&mut lab.now).is_some() { "Drag the dots to move the coils." } else { "" }).color(DIM)).truncate()); }
             Dock::Wall => {
                 let names: Vec<&'static str> = lab.got.iter().flat_map(|g| &g.out.curves).map(|c| c.name).collect();
                 ui.selectable_value(&mut lab.curve, None, "all");

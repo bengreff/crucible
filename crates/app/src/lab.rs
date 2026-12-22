@@ -125,7 +125,7 @@ impl Lab {
     /// The input to vary and its values, kept to what the engine on the controls has.
     pub fn vary_now(&mut self) -> Vary {
         let s = &self.now;
-        if self.vary.as_ref().and_then(|v| s.input(&v.input)).is_none() { self.vary = s.input("expansion").or_else(|| s.inputs().next()).and_then(|i| Vary::new(i, s, 11)); }
+        if self.vary.as_ref().and_then(|v| s.input(&v.input)).is_none() { self.vary = s.input("expansion").or_else(|| s.input("field_t")).or_else(|| s.inputs().next()).and_then(|i| Vary::new(i, s, 11)); }
         self.vary.clone().unwrap()
     }
     /// Put a sweep around the engine on the controls onto the list of runs, and start it.

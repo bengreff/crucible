@@ -1,8 +1,8 @@
 //! The left side: everything that can be set about the engine, written straight into the engine format. What a file holds that has no
 //! control here stays as it is.
-use crate::{case, feed, lab::*, panels::DIM, shape};
+use crate::{case::{self, plain}, feed, lab::*, panels::DIM, shape};
 use bevy_egui::egui::{self, SliderClamping};
-use crucible::{beam::BeamField, case::{plain, Assumptions, Case, Family, Input}, coils::Coil, coolant::Coolant, cooling::*, injector::{Burning, Element, GasSide, Injector}, magnetic::GASES, spec::*};
+use crucible::{beam::BeamField, case::{Assumptions, Case, Family, Input}, coils::Coil, coolant::Coolant, cooling::*, injector::{Burning, Element, GasSide, Injector}, magnetic::GASES, spec::*};
 use std::ops::RangeInclusive;
 
 const LABEL: f32 = 122.;
@@ -25,7 +25,7 @@ pub fn number(ui: &mut egui::Ui, v: &mut f64, span: (f64, f64, bool), limits: Ra
     if ui.add(egui::Slider::new(&mut s, span.0..=span.1).logarithmic(span.2).show_value(false).clamping(SliderClamping::Never)).changed() { let d = 10f64.powf(s.abs().max(1e-9).log10().floor() - 2.); *v = (s / d).round() * d; }
     *v != was
 }
-fn short(i: &Input) -> &str { match i.key { "chamber_length" => "Chamber length", "nozzle_half_angle" => "Half angle", "spike_length" => "Spike kept", "spike_tilt" => "Throat tilt", "drop_oxidizer" => "Oxidizer drop", "drop_fuel" => "Fuel drop", "elements" => "Elements", "bell_start" => "Start angle", "bell_end" => "End angle", "temperature_ev" => "Plasma temperature", "plasma_radius_mm" => "Plasma radius", "coil_radius_mm" => "Coil radius", _ => i.name } }
+fn short(i: &Input) -> &str { match i.key { "chamber_length" => "Chamber length", "nozzle_half_angle" => "Half angle", "spike_length" => "Spike kept", "spike_tilt" => "Throat tilt", "drop_oxidizer" => "Oxidizer drop", "drop_fuel" => "Fuel drop", "elements" => "Elements", "bell_start" => "Start angle", "bell_end" => "End angle", "temperature_ev" => "Plasma temperature", "plasma_radius_mm" => "Plasma radius", "coil_radius_mm" => "Coil radius", "field_t" => "Peak field on axis", _ => i.name } }
 /// One input of the engine, with its give-or-take.
 pub fn input(ui: &mut egui::Ui, c: &mut Case, key: &str) {
     let Some((i, v)) = c.input(key).and_then(|i| Some((i, i.get(c)?))) else { return };

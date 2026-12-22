@@ -183,8 +183,8 @@ fn settings(ui: &mut egui::Ui, lab: &mut Lab, r: &Record, run: &mut Run) {
     ui.strong("What to do");
     let here = run.kind.name();
     let pick = |ui: &mut egui::Ui, name: &str, run: &mut Run, make: &dyn Fn(&Run) -> Option<Kind>| if ui.selectable_label(here == name, name).clicked() && here != name { if let Some(k) = make(run) { run.kind = k; } };
-    // A sweep starts with the expansion ratio, or whatever a family lists first; a map with its first two inputs.
-    let of = |s: &Case, n: usize| s.input("expansion").or_else(|| s.inputs().next()).and_then(|i| Vary::new(i, s, n));
+    // A sweep starts with the expansion ratio or the magnetic field, or whatever a family lists first; a map with its first two inputs.
+    let of = |s: &Case, n: usize| s.input("expansion").or_else(|| s.input("field_t")).or_else(|| s.inputs().next()).and_then(|i| Vary::new(i, s, n));
     let two = |s: &Case| { let mut v = s.inputs().filter_map(|i| Vary::new(i, s, 9)); Some((v.next()?, v.next()?)) };
     egui::ComboBox::from_id_salt("what").width(230.).selected_text(here).show_ui(ui, |ui| {
         pick(ui, "one engine", run, &|_| Some(Kind::Engine { band: true }));
@@ -393,7 +393,9 @@ fn sweep_lines(r: &Record, other: Option<&Record>, v: &Vary, q: &Quantity, picke
     let mine = points(r, q);
     if mine.is_empty() { return None }
     let of = |r: &Record, p: Vec<(String, f64, [f64; 3])>, hue| Curve { name: r.run.name.clone(), hue, band: matches!(r.run.kind, Kind::Sweep { band: true, .. }), dots: true, at: p.into_iter().map(|p| (p.1, p.2)).collect() };
-    let best = mine.iter().max_by(|a, b| a.2[0].total_cmp(&b.2[0])).map(|b| (b.1, b.2[0], format!("highest {} {} at {}", plain(b.2[0]), q.shown.1, plain(b.1))));
+    let least = mine.iter().map(|p| p.2[0]).fold(f64::MAX, f64::min);
+    // A flat curve has no best point.
+    let best = mine.iter().max_by(|a, b| a.2[0].total_cmp(&b.2[0])).filter(|b| b.2[0] - least > 1e-5 * b.2[0].abs()).map(|b| (b.1, b.2[0], format!("highest {} {} at {}", plain(b.2[0]), q.shown.1, plain(b.1))));
     let picked = picked.and_then(|k| mine.iter().find(|m| m.0 == k)).map(|m| (m.1, m.2[0]));
     let curves = std::iter::once(of(r, mine, Hue::First)).chain(other.map(|o| of(o, points(o, q), Hue::Second)).filter(|c| !c.at.is_empty())).collect();
     Some(Lines { x: label(&r.run.engine, &v.input), y: if q.shown.1.is_empty() { q.name.into() } else { format!("{} ({})", q.name, q.shown.1) }, curves, best, gaps: r.found().iter().filter(|f| f.1.trouble.is_some()).map(|f| f.0.at[0]).collect(), picked, span: Some((v.from, v.to)), ..Default::default() })
