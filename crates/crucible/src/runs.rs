@@ -396,7 +396,7 @@ impl Shelf {
     pub fn open(folder: &Path) -> io::Result<Self> {
         fs::create_dir_all(folder)?;
         let s = Self { folder: folder.into(), inner: Arc::new(Mutex::new(Inner { records: vec![], live: BTreeMap::new(), read: BTreeMap::new(), problems: vec![], turn: 0 })), held: Arc::new(AtomicBool::new(false)) };
-        s.refresh();
+        s.take_in();
         let mut left = false;
         let mut i = s.inner.lock().unwrap();
         for r in i.records.iter_mut().filter(|r| !claimed(folder, &r.id)) {
@@ -418,8 +418,17 @@ impl Shelf {
             Err(e) => i.problems.push(format!("could not save {}: {e}", r.run.name)),
         }
     }
-    /// Take in what other programs have added, changed or deleted.
+    /// Take in what other programs have added, changed or deleted, and set aside the runs of those that are gone.
     pub fn refresh(&self) {
+        self.take_in();
+        let mut i = self.inner.lock().unwrap();
+        let lost: Vec<String> = i.records.iter().filter(|r| r.state == State::Running && !i.live.contains_key(&r.id) && !claimed(&self.folder, &r.id)).map(|r| r.id.clone()).collect();
+        for id in lost {
+            if let Some(r) = i.records.iter_mut().find(|r| r.id == id) { r.state = State::Paused; }
+            self.save(&mut i, &id);
+        }
+    }
+    fn take_in(&self) {
         let mut i = self.inner.lock().unwrap();
         let mut here = vec![];
         for f in fs::read_dir(&self.folder).into_iter().flatten().flatten().map(|f| f.path()).filter(|f| f.extension().is_some_and(|e| e == "json")) {
@@ -483,7 +492,7 @@ impl Shelf {
     }
     fn halt(&self, id: &str, to: State) {
         let mut i = self.inner.lock().unwrap();
-        if let Some(l) = i.live.get(id) { l.stop.store(true, Ordering::Relaxed); }
+        if let Some(l) = i.live.get(id) { l.stop.store(true, Ordering::Relaxed); } else if claimed(&self.folder, id) { i.problems.push("Another program, perhaps the command line, is working on this run; stop it there.".into()); return }
         if let Some(r) = i.records.iter_mut().find(|r| r.id == id && r.state != State::Done) { r.state = to; }
         self.save(&mut i, id);
     }
@@ -498,6 +507,7 @@ impl Shelf {
         });
     }
     pub fn delete(&self, id: &str) -> io::Result<()> {
+        if claimed(&self.folder, id) { return Err(io::Error::other("another program is working on this run; stop it there first")) }
         self.halt(id, State::Stopped);
         let mut i = self.inner.lock().unwrap();
         i.records.retain(|r| r.id != id);

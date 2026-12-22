@@ -57,6 +57,28 @@ fn a_crash_leaves_the_run_waiting() {
     assert!(!s.busy(), "a held list starts nothing");
 }
 
+/// Two programs on one folder: each leaves the other's runs alone, and takes over only when the other is gone.
+#[test]
+fn two_programs_share_a_folder() {
+    let f = folder("two");
+    std::fs::create_dir_all(&f).unwrap();
+    let r = Record { state: State::Running, ..Record::new(sweep(3)) };
+    std::fs::write(f.join(format!("{}.json", r.id)), serde_json::to_string(&r).unwrap()).unwrap();
+    // The other program is a sleeping one, still alive.
+    let mut other = std::process::Command::new("sleep").arg("60").spawn().unwrap();
+    std::fs::write(f.join(format!("{}.busy", r.id)), other.id().to_string()).unwrap();
+    let s = Shelf::open(&f).unwrap();
+    s.tick();
+    s.refresh();
+    s.pause(&r.id);
+    assert_eq!((s.read(|v| v[0].state), s.busy()), (State::Running, false));
+    assert!(s.delete(&r.id).is_err() && s.take_problems().len() == 1);
+    other.kill().unwrap();
+    other.wait().unwrap();
+    s.refresh();
+    assert_eq!(s.read(|v| v[0].state), State::Paused);
+}
+
 #[test]
 fn the_list_can_be_rearranged() {
     let f = folder("order");
@@ -182,4 +204,49 @@ fn inputs_read_back() {
     }
     println!("{n} inputs");
     assert!(n >= 10);
+}
+
+/// The other computer's side: it works on a file in place, going on from the parts already there. And the table has a row for each point.
+#[test]
+fn a_file_is_worked_on_in_place() {
+    let f = folder("file");
+    std::fs::create_dir_all(&f).unwrap();
+    let whole = { let s = Shelf::open(&f.join("whole")).unwrap(); s.add(Record::new(sweep(3))); s.finish(&mut |_| {}); s.read(|v| v[0].clone()) };
+    let mut half = Record { state: State::Running, ..whole.clone() };
+    let first = half.parts.keys().next().unwrap().clone();
+    half.parts.retain(|k, _| *k == first);
+    let file = f.join("half.json");
+    std::fs::write(&file, serde_json::to_string(&half).unwrap()).unwrap();
+    work_file(&file).unwrap();
+    let text = std::fs::read_to_string(&file).unwrap();
+    assert!(text.contains("\n  \"state\": \"done\""), "tools/backhouse_runs.sh looks for exactly this line");
+    let done: Record = serde_json::from_str(&text).unwrap();
+    for (k, p) in &whole.parts { assert!((p.central("isp_vac").unwrap() / done.parts[k].central("isp_vac").unwrap() - 1.).abs() < 1e-14); }
+    let csv = whole.csv();
+    println!("{csv}");
+    let rows: Vec<&str> = csv.lines().collect();
+    assert_eq!(rows.len(), 4);
+    assert!(rows.iter().all(|r| r.matches(',').count() == rows[0].matches(',').count()));
+}
+
+/// Pause and go on with a run on backhouse. Needs it to be reachable and up to date: cargo test --release -p crucible --test runs -- --ignored
+#[test]
+#[ignore]
+fn a_run_on_backhouse_can_be_paused() {
+    let s = Shelf::open(&folder("far")).unwrap();
+    let r = Record::new(Run { machine: Machine::Backhouse, cores: 2, ..sweep(5) });
+    let id = r.id.clone();
+    s.add(r);
+    s.tick();
+    let t = std::time::Instant::now();
+    let wait = |what: &str, f: &dyn Fn() -> bool| while !f() { assert!(t.elapsed().as_secs() < 400, "waited too long for {what}"); std::thread::sleep(Duration::from_millis(200)); };
+    wait("the first point", &|| s.read(|v| !v[0].parts.is_empty()));
+    s.pause(&id);
+    wait("the pause", &|| !s.busy());
+    let had = s.read(|v| (v[0].parts.len(), v[0].state));
+    println!("paused with {had:?} after {:?}", t.elapsed());
+    s.proceed(&id);
+    s.finish(&mut |_| {});
+    println!("done after {:?}", t.elapsed());
+    s.read(|v| { assert_eq!((v[0].state, v[0].parts.len()), (State::Done, 5)); assert!(v[0].trouble.is_none()); });
 }
