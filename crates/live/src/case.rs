@@ -23,7 +23,11 @@ impl Setup {
         let at = PI * rt * rt;
         let mdot = isen.flux * at * 0.99;
         let z = match &spec.feed { Feed::Burned { mixture_ratio, .. } => 1. / (1. + mixture_ratio), Feed::Heated { .. } => 0.5 };
-        let zs = if matches!(spec.feed, Feed::Heated { .. }) { vec![0., 1.] } else { vec![z * 0.98, z, z * 1.02] };
+        // Rings of different mixture from the injector, and the gas tabulated over their whole range.
+        let burning = spec.burn();
+        let tubes: Vec<(f64, f64)> = burning.as_ref().map_or(vec![(1., z)], |b| b.tubes.iter().map(|t| (t.mass, 1. / (1. + t.ratio))).collect());
+        let (z_lo, z_hi) = tubes.iter().fold((f64::MAX, f64::MIN), |(a, b), t| (a.min(t.1), b.max(t.1)));
+        let zs = if matches!(spec.feed, Feed::Heated { .. }) { vec![0., 1.] } else if z_hi - z_lo < 0.02 * z { vec![z * 0.98, z, z * 1.02] } else { (0..=12).map(|k| z_lo * 0.98 + (z_hi * 1.02 - z_lo * 0.98).min(1. - z_lo) * k as f64 / 12.).map(|v| v.min(0.995)).collect() };
         let line = |z: f64| match &spec.feed {
             Feed::Burned { .. } => { let mut s = spec.clone(); if let Feed::Burned { mixture_ratio, .. } = &mut s.feed { *mixture_ratio = 1. / z - 1.; } s.supply() }
             Feed::Heated { .. } => sup.clone(),
@@ -31,11 +35,12 @@ impl Setup {
         let gas = GasTable::build(&line, zs, (one.exit.rho * 0.01, one.chamber.rho * 3.), (one.chamber.t * 1.4).min(5900.));
         let (z0, zi) = (contour.inlet().0, zt - (contour.contraction().sqrt() - 1.) * rt);
         let end = z0 + 0.7 * (zi - z0);
-        let release = smooth(z0, end);
+        let release = burning.as_ref().map_or_else(|| smooth(z0, end), |b| { let last = b.release.last().map_or(1., |r| r.1).max(1e-6); b.release.iter().map(|r| (r.0, r.1 / last)).collect() });
+        let rings = tubes.iter().map(|t| Ring { share: t.0, z: t.1, h: if tubes.len() == 1 { sup.h0 } else { line(t.1).h0 } }).collect();
         let case = Case {
             contour: contour.clone(), planar: false, nr: 64, aspect: 1.5, wall_cell: 0.6, mdot, p_design: p0, dp_inj: 0.2 * p0,
-            rings: vec![Ring { share: 1., z, h: sup.h0 }], release, ramp: 2e-4, p_air: 101_325., t_air: 293., wall_t: vec![(0., spec.wall.temperature_k)],
-            friction: true, turbulence: true, local_time: false, cfl: 0.8, start: Start::Ignition,
+            rings, release, ramp: 2e-4, p_air: 101_325., t_air: 293., wall_t: vec![(0., spec.wall.temperature_k)],
+            friction: true, turbulence: true, local_time: false, cfl: 0.8, start: Start::Ignition, air_from: None,
         };
         Self { case, gas, isen, zt, at, contour }
     }
@@ -45,6 +50,13 @@ impl Setup {
         let p = self.isen.p_at_area(a.max(1.0001), z > self.zt);
         let (rho, u, t, _) = self.isen.at(p);
         (rho, u, t)
+    }
+    /// Where to start a nozzle too large for the outside pressure full of air: well before the flow is expected to leave the wall.
+    pub fn detached_from(&self, p_air: f64) -> Option<f64> {
+        let ze = self.contour.exit().0;
+        let p = |z: f64| self.isen.p_at_area((PI * self.contour.radius(z).powi(2) / self.at).max(1.0001), true);
+        if p(ze) > 0.45 * p_air { return None }
+        (1..=400).map(|k| self.zt + (ze - self.zt) * k as f64 / 400.).find(|z| p(*z) < 0.8 * p_air)
     }
     pub fn start(&self, gpu: Arc<Gpu>, case: Case) -> Live {
         Live::new(gpu, case, &self.gas, &|z| self.running(z))

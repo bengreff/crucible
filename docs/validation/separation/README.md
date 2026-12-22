@@ -11,6 +11,11 @@ Outcomes (`../hotfire/SEALED_outcomes.md` and the reports' graphs) unread when t
 **Note added with the hot prediction, before opening the outcomes:** the hot runs hold on until the wall pressure is 0.14 to 0.20 of ambient. Schmucker's published correlation (recalled) gives about 0.33 at these
 Mach numbers, so I expect the hot prediction to separate too late. It is committed as computed.
 
+## WITHDRAWN, 21 December 2026, 19:50: the last column below
+
+The "wall layer resolved" numbers came from a solver with a fault: beside a value of exactly zero, a ratio overflowed single precision and froze that cell for good. The hot run was also still drifting when
+it was averaged (5.08, 5.58, 6.05). Agreement with the tests is therefore **not shown**. The blind predictions were made with the same faulty solver; they stay on record as they were. A rerun is under way.
+
 ## Result (outcomes opened after 278ca4a)
 
 | | Measured | Blind prediction | With the wall layer resolved (not blind) |

@@ -90,12 +90,9 @@ struct Cell { a: vec4f, b: vec4f };
 fn exit_ghost(c: Cell, j: i32) -> Cell {
   let k = at(i32(P.nz) - 1, j);
   let s = W[3u * k + 2u];
-  let m = abs(c.a.y) / s.y;
-  // Near the lip a turbulent layer lets outside air in once its pressure passes what the layer can stand (1 + M/2 times the wall's).
-  let near_lip = src[k].w < 0.06 && P.p_air > c.a.w * (1.0 + 0.5 * m);
-  if (c.a.y >= s.y && !near_lip) { return c; }
+  if (c.a.y >= s.y) { return c; }
   var o = c;
-  if (c.a.y > 0.0 && !near_lip) {
+  if (c.a.y > 0.0) {
     // Subsonic outflow: outside pressure, the gas's own entropy.
     let r = pow(max(P.p_air, 1.0) / c.a.w, c.a.w / (c.a.x * s.y * s.y));
     o.a.x = c.a.x * r; o.a.w = max(P.p_air, 1.0);
@@ -144,9 +141,11 @@ fn weno(a: vec4f, b: vec4f, c: vec4f, d: vec4f, e: vec4f) -> vec4f {
   let s2 = 1.0833333 * pow2(c - 2.0 * d + e) + 0.25 * pow2(3.0 * c - 4.0 * d + e);
   let eps = 1e-9 * c * c + vec4f(1e-20);
   let tau = abs(s0 - s2);
-  let w0 = 0.1 * (1.0 + pow2(tau / (s0 + eps)));
-  let w1 = 0.6 * (1.0 + pow2(tau / (s1 + eps)));
-  let w2 = 0.3 * (1.0 + pow2(tau / (s2 + eps)));
+  // Beside a value of exactly zero the ratio passes what single precision can square; far below that it already decides alone.
+  let most = vec4f(1e9);
+  let w0 = 0.1 * (1.0 + pow2(min(tau / (s0 + eps), most)));
+  let w1 = 0.6 * (1.0 + pow2(min(tau / (s1 + eps), most)));
+  let w2 = 0.3 * (1.0 + pow2(min(tau / (s2 + eps), most)));
   return (w0 * (2.0 * a - 7.0 * b + 11.0 * c) + w1 * (-b + 5.0 * c + 2.0 * d) + w2 * (2.0 * c + 5.0 * d - e)) / (6.0 * (w0 + w1 + w2));
 }
 fn pow2(x: vec4f) -> vec4f { return x * x; }
@@ -342,7 +341,17 @@ fn advance(@builtin(global_invocation_id) id: vec3u) {
   }
   if ((P.flags & 2u) != 0u) { db.z += vol * turbulence(i, j); }
   var dt = clock.dt;
-  if ((P.flags & 4u) != 0u) { dt = P.cfl / rate(i, j, W[3u * c], W[3u * c + 2u], W[3u * c + 1u].w); }
+  if ((P.flags & 4u) != 0u) {
+    // Its own pace, but never faster than its fastest neighbor allows: still air beside a jet is filled at the jet's speed.
+    var m = 0.0;
+    for (var k = 0; k < 5; k++) {
+      let ni = clamp(i + select(0, 2 * k - 1, k < 2), 0, i32(P.nz) - 1);
+      let nj = clamp(j + select(0, 2 * k - 5, k == 2 || k == 3), 0, i32(P.nr) - 1);
+      let n = at(ni, nj);
+      m = max(m, rate(i, j, W[3u * n], W[3u * n + 2u], W[3u * n + 1u].w));
+    }
+    dt = P.cfl / m;
+  }
   let k = dt / vol;
   if (P.stage == 0u) { Uold[2u * c] = U[2u * c]; Uold[2u * c + 1u] = U[2u * c + 1u]; }
   let old_a = Uold[2u * c]; let old_b = Uold[2u * c + 1u];

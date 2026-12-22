@@ -2,6 +2,7 @@
 //! burns along the chamber, and leaves through the exit plane into whatever pressure surrounds the engine.
 pub mod case;
 pub mod gas;
+pub mod settle;
 use bytemuck::{Pod, Zeroable};
 use crucible::{contour::Contour, euler::Grid};
 use gas::{GasTable, NT};
@@ -50,6 +51,8 @@ pub struct Case {
     pub local_time: bool,
     pub cfl: f64,
     pub start: Start,
+    /// `Start::Running` only: from here on the nozzle starts full of outside air, so a separated flow is approached as in a real start.
+    pub air_from: Option<f64>,
 }
 
 #[repr(C)]
@@ -84,6 +87,9 @@ pub struct Live {
     par_buf: Vec<wgpu::Buffer>,
     w: wgpu::Buffer,
     u: wgpu::Buffer,
+    fz: wgpu::Buffer,
+    /// Propellant fed into each ring when the face is at its design pressure [kg/s].
+    feed: Vec<f64>,
     clock: wgpu::Buffer,
     back: wgpu::Buffer,
     /// Steps sent at once, tuned so that one batch keeps the chip busy for about `slice`.
@@ -102,6 +108,8 @@ pub struct Snapshot {
     pub steps: u64,
     /// [density, axial speed, radial speed, pressure] [energy density, fuel share, air share, working viscosity] [T, sound speed, viscosity, enthalpy]
     pub cells: Vec<[f32; 12]>,
+    /// What crosses each exit face per radian: [mass, axial momentum, radial momentum, energy] [fuel, air, viscosity, pressure].
+    pub exit: Vec<[f32; 8]>,
 }
 
 /// Outer cell `w` times as thin as an even one, by an exponential stretch.
@@ -210,6 +218,7 @@ impl Live {
                 let sc = 0.5 * (s[j] + s[j + 1]);
                 let (rho, u, t, e, z, phi) = match case.start {
                     Start::Ignition => { let rho = case.p_air.max(20.) / (gas.r_air * case.t_air); (rho, 0., case.t_air, air_e, gas.z[0], 1.) }
+                    Start::Running if case.air_from.is_some_and(|a| zc > a) => { let rho = case.p_air.max(20.) / (gas.r_air * case.t_air); (rho, 0., case.t_air, air_e, gas.z[0], 1.) }
                     Start::Running => { let (rho, u, t) = running(zc); let z = src[c][1] as f64; (rho, u, t, look(z, rho, t), z, 0.) }
                 };
                 let v = u * slope * sc;
@@ -226,13 +235,15 @@ impl Live {
         let w = init("W", bytemuck::cast_slice(&w0), st | wgpu::BufferUsages::COPY_SRC | wgpu::BufferUsages::COPY_DST);
         let clock = blank("clock", 4 * 68, st | wgpu::BufferUsages::COPY_SRC);
         let old = blank("Uold", 32 * nz * nr, st);
-        let fz = blank("Fz", 32 * (nz + 1) * nr, st);
+        let fz = blank("Fz", 32 * (nz + 1) * nr, st | wgpu::BufferUsages::COPY_SRC);
         let fr = blank("Fr", 32 * nz * (nr + 1), st);
         let geo = init("geo", bytemuck::cast_slice(&geo), st);
         let eos = init("eos", bytemuck::cast_slice(&gas.node), st);
         let aux = init("aux", bytemuck::cast_slice(&aux), st);
+        let turn = if case.planar { 2. } else { 2. * PI };
+        let feed = (0..nr).map(|j| (0..nz).map(|i| src[i * nr + j][0] as f64).sum::<f64>() * turn).collect();
         let src = init("src", bytemuck::cast_slice(&src), st);
-        let back = blank("back", 48 * nz * nr + 16, wgpu::BufferUsages::MAP_READ | wgpu::BufferUsages::COPY_DST);
+        let back = blank("back", 48 * nz * nr + 16 + 32 * nr, wgpu::BufferUsages::MAP_READ | wgpu::BufferUsages::COPY_DST);
         // Safe without the compiler's own range checks: every index is built from the grid's sizes, and `entry` functions return outside them.
         let module = unsafe { d.create_shader_module_trusted(wgpu::ShaderModuleDescriptor { label: Some("flow"), source: wgpu::ShaderSource::Wgsl(include_str!("solver.wgsl").into()) }, wgpu::ShaderRuntimeChecks::unchecked()) };
         let entry = |b: u32, ty| wgpu::BindGroupLayoutEntry { binding: b, visibility: wgpu::ShaderStages::COMPUTE, ty: wgpu::BindingType::Buffer { ty, has_dynamic_offset: false, min_binding_size: None }, count: None };
@@ -248,7 +259,7 @@ impl Live {
             par_buf.push(pb);
         }
         let exit_area = (0..nr).map(|j| if case.planar { 2. * grid.rw[nz] * (s[j + 1] - s[j]) } else { PI * grid.rw[nz].powi(2) * (s[j + 1] * s[j + 1] - s[j] * s[j]) }).collect();
-        Self { gpu, grid, s, case, shift: gas.shift, exit_area, pipes, groups, par, par_buf, w, u, clock, back, batch: 2, slice: Duration::from_millis(30), steps: 0 }
+        Self { gpu, grid, s, case, shift: gas.shift, exit_area, pipes, groups, par, par_buf, w, u, fz, feed, clock, back, batch: 2, slice: Duration::from_millis(30), steps: 0 }
     }
     pub fn cells(&self) -> usize { self.grid.nz * self.grid.nr }
 
@@ -299,36 +310,61 @@ impl Live {
         let mut enc = self.gpu.device.create_command_encoder(&Default::default());
         enc.copy_buffer_to_buffer(&self.w, 0, &self.back, 0, size);
         enc.copy_buffer_to_buffer(&self.clock, 0, &self.back, size, 16);
+        let row = 32 * self.grid.nr as u64;
+        enc.copy_buffer_to_buffer(&self.fz, row * self.grid.nz as u64, &self.back, size + 16, row);
         self.gpu.queue.submit([enc.finish()]);
         self.back.slice(..).map_async(wgpu::MapMode::Read, |_| {});
         let _ = self.gpu.device.poll(wgpu::PollType::wait_indefinitely());
-        let (cells, clock);
+        let (cells, clock, exit);
         {
             let v = self.back.slice(..).get_mapped_range();
             cells = bytemuck::cast_slice::<u8, [f32; 12]>(&v[..size as usize]).to_vec();
-            let c: &[f32] = bytemuck::cast_slice(&v[size as usize..]);
+            let c: &[f32] = bytemuck::cast_slice(&v[size as usize..size as usize + 16]);
+            exit = bytemuck::cast_slice::<u8, [f32; 8]>(&v[size as usize + 16..]).to_vec();
             clock = [c[0], c[1]];
         }
         self.back.unmap();
-        Snapshot { nz: self.grid.nz, nr: self.grid.nr, time: clock[1] as f64, dt: clock[0] as f64, steps: self.steps, cells }
+        Snapshot { nz: self.grid.nz, nr: self.grid.nr, time: clock[1] as f64, dt: clock[0] as f64, steps: self.steps, cells, exit }
     }
     pub fn healthy(&self, s: &Snapshot) -> bool {
         s.cells.iter().all(|c| c[0].is_finite() && c[3].is_finite() && c[0] > 0.)
     }
     /// Vacuum thrust [N] and mass flow [kg/s] through the exit plane, and the chamber pressure at the injector face [Pa].
     pub fn sums(&self, s: &Snapshot) -> (f64, f64, f64) {
-        let (nz, nr) = (s.nz, s.nr);
+        let nr = s.nr;
+        // The solver's own flux through the exit, so that what is counted is what left.
+        let turn = if self.case.planar { 2. } else { 2. * PI };
         let (mut f, mut m) = (0., 0.);
-        for j in 0..nr {
-            // The exit face sees the last two cells' straight-line continuation.
-            let (a, b) = (&s.cells[(nz - 1) * nr + j], &s.cells[(nz - 2) * nr + j]);
-            let v = |k: usize| 1.5 * a[k] as f64 - 0.5 * b[k] as f64;
-            let (rho, u, p) = (v(0), v(1), v(3));
-            m += rho * u * self.exit_area[j];
-            f += (rho * u * u + p) * self.exit_area[j];
+        for (e, a) in s.exit.iter().zip(&self.exit_area) {
+            m += e[0] as f64 * turn;
+            f += e[1] as f64 * turn + e[7] as f64 * a;
         }
         let pc = (0..nr).map(|j| s.cells[j][3] as f64 * (self.s[j + 1].powi(2) - self.s[j].powi(2))).sum();
         (f, m, pc)
+    }
+    /// Propellant entering now [kg/s]: each ring answers to the pressure at the face.
+    pub fn fed(&self, s: &Snapshot) -> f64 {
+        self.feed.iter().zip(&s.cells).map(|(m, c)| m * ((self.par.p_feed - c[3]).max(0.) as f64 / self.case.dp_inj).sqrt()).sum()
+    }
+    /// Start from the flow another grid arrived at for the same engine.
+    pub fn carry(&mut self, old: &Live, q: &Snapshot) {
+        let mid = |v: &[f64]| -> Vec<f64> { v.windows(2).map(|w| 0.5 * (w[0] + w[1])).collect() };
+        let (oz, os, nz, ns) = (mid(&old.grid.z), mid(&old.s), mid(&self.grid.z), mid(&self.s));
+        let place = |v: &[f64], x: f64| { let i = v.partition_point(|a| *a <= x).clamp(1, v.len() - 1) - 1; (i, (((x - v[i]) / (v[i + 1] - v[i])).clamp(0., 1.)) as f32) };
+        let across: Vec<_> = ns.iter().map(|s| place(&os, *s)).collect();
+        let (mut u, mut w) = (Vec::with_capacity(2 * nz.len() * ns.len()), Vec::with_capacity(3 * nz.len() * ns.len()));
+        for z in &nz {
+            let (i, a) = place(&oz, *z);
+            for (j, b) in &across {
+                let at = |i: usize, j: usize, k: usize| q.cells[i * q.nr + j][k];
+                let c: [f32; 12] = std::array::from_fn(|k| (1. - a) * ((1. - b) * at(i, *j, k) + b * at(i, j + 1, k)) + a * ((1. - b) * at(i + 1, *j, k) + b * at(i + 1, j + 1, k)));
+                u.push([c[0], c[0] * c[1], c[0] * c[2], c[4] + 0.5 * c[0] * (c[1] * c[1] + c[2] * c[2])]);
+                u.push([c[0] * c[5], c[0] * c[6], c[0] * c[7], 0.]);
+                w.extend([[0f32; 4], [0.; 4], [c[8], 0., 0., 0.]]);
+            }
+        }
+        self.gpu.queue.write_buffer(&self.u, 0, bytemuck::cast_slice(&u));
+        self.gpu.queue.write_buffer(&self.w, 0, bytemuck::cast_slice(&w));
     }
     /// Overwrite the state on the chip with a snapshot's (same grid).
     pub fn load(&mut self, u: &[[f32; 4]]) {

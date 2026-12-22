@@ -34,33 +34,24 @@ fn go(gpu: &std::sync::Arc<Gpu>, r: &Run) -> (Live, Vec<(f64, f64)>, f64, f64) {
     let gas = GasTable::build(&|_| r.sup.clone(), vec![0., 1.], (ch.rho * 1e-4, ch.rho * 3.), (ch.t * 1.4).max(900.));
     let (z0, zt, rt) = (r.contour.inlet().0, r.contour.throat().0, r.contour.throat().1);
     let at = if r.planar { 2. * rt } else { PI * rt * rt };
-    let case = Case {
-        contour: r.contour.clone(), planar: r.planar, nr: r.nr, aspect: 1.5, wall_cell: std::env::var("WALLCELL").map_or(0.35, |v| v.parse().unwrap()), mdot: isen.flux * at * 0.99, p_design: r.p0, dp_inj: 0.3 * r.p0,
-        rings: vec![Ring { share: 1., z: 0.5, h: r.sup.h0 }], release: smooth(z0, z0 + 0.35 * (zt - z0)), ramp: 0., p_air: r.p_air, t_air: 294.,
-        wall_t: vec![(0., r.wall)], friction: true, turbulence: r.turbulence, local_time: true, cfl: 0.8, start: Start::Ignition,
+    let wall: f64 = std::env::var("WALLCELL").map_or(0.1, |v| v.parse().unwrap());
+    let mut build = |n: usize| {
+        let case = Case {
+            contour: r.contour.clone(), planar: r.planar, nr: n, aspect: 1.5, wall_cell: (wall * n as f64 / r.nr as f64).min(0.95), mdot: isen.flux * at * 0.99, p_design: r.p0, dp_inj: 0.3 * r.p0,
+            rings: vec![Ring { share: 1., z: 0.5, h: r.sup.h0 }], release: smooth(z0, z0 + 0.35 * (zt - z0)), ramp: 0., p_air: r.p_air, t_air: 294.,
+            wall_t: vec![(0., r.wall)], friction: true, turbulence: r.turbulence, local_time: true, cfl: 0.8, start: Start::Ignition, air_from: None,
+        };
+        Live::new(gpu.clone(), case, &gas, &|_| (0., 0., 0.))
     };
-    let mut l = Live::new(gpu.clone(), case, &gas, &|_| (0., 0., 0.));
-    // Every cell at its own pace: settle for a number of steps set by the grid's length, then average a stretch of the same size.
-    let steps = std::env::var("STEPS").map_or(60, |v| v.parse().unwrap()) * l.grid.nz as u64;
-    let (mut mean, mut n, mut face, mut next) = (vec![0.; l.grid.nz], 0., 0., steps);
-    loop {
-        l.advance();
-        if l.steps < next { continue }
-        let q = l.read();
-        assert!(l.healthy(&q), "broke at step {}", l.steps);
-        for (m, w) in mean.iter_mut().zip(l.wall_pressure(&q)) { *m += w.1; }
-        let i = (0..l.grid.nz).find(|i| l.grid.z[*i] > z0 + 0.4 * (zt - z0)).unwrap();
-        let c = q.cells[i * q.nr + q.nr / 3].map(|v| v as f64);
-        let (m2, k) = ((c[1] * c[1] + c[2] * c[2]) / (c[9] * c[9]), c[0] * c[9] * c[9] / c[3]);
-        face += c[3] * (1. + 0.5 * (k - 1.) * m2).powf(k / (k - 1.));
-        n += 1.;
-        if std::env::var("TRACE").is_ok() { let w = l.wall_pressure(&q); eprintln!("  step {:7} separation {:?}", l.steps, separated_at(&w, 0., r.p_air).map(|s| s.0 / r.contour.throat().1)); }
-        next += steps / 20;
-        if l.steps > 2 * steps { break }
-    }
-    let end = l.steps as f64;
-    let wall = (0..l.grid.nz).map(|i| (0.5 * (l.grid.z[i] + l.grid.z[i + 1]), mean[i] / n)).collect();
-    (l, wall, face / n, end)
+    let s = settle::run(&mut build, r.nr, &mut |_, _| true).unwrap().unwrap();
+    eprintln!("  mass balance {:+.2}%, sways {:.2}%, settled {}, {:.0} planes of steps", 100. * s.balance(), 100. * s.wander, s.settled, s.live.steps as f64 / s.live.grid.nz as f64);
+    let (l, q) = (s.live, s.last);
+    // Total pressure of the core ahead of the throat, which the tests call the chamber's.
+    let i = (0..l.grid.nz).find(|i| l.grid.z[*i] > z0 + 0.4 * (zt - z0)).unwrap();
+    let c = q.cells[i * q.nr + q.nr / 3].map(|v| v as f64);
+    let (m2, k) = ((c[1] * c[1] + c[2] * c[2]) / (c[9] * c[9]), c[0] * c[9] * c[9] / c[3]);
+    let face = c[3] * (1. + 0.5 * (k - 1.) * m2).powf(k / (k - 1.));
+    (l, s.wall_p, face, 0.)
 }
 /// Separation: where the wall pressure, past its lowest point downstream of the throat, starts to climb (halfway to the outside pressure's first rise).
 fn separated_at(w: &[(f64, f64)], zt: f64, p_air: f64) -> Option<(f64, f64)> {

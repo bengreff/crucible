@@ -1,0 +1,119 @@
+//! Run an engine until it has truly settled: coarse grids first, each handing its flow to the next, and no answer counts as
+//! settled unless as much gas leaves as enters.
+use crate::{case::Setup, *};
+use crucible::spec::Spec;
+
+pub struct Want {
+    pub nr: usize,
+    pub p_air: f64,
+    /// Momentum thickness of the wall layer against z, for the grid at the wall.
+    pub theta: Vec<(f64, f64)>,
+    pub wall_t: Vec<(f64, f64)>,
+}
+pub struct Settled {
+    pub live: Live,
+    pub last: Snapshot,
+    /// Vacuum thrust, mass flow out, mass flow fed in and face pressure, averaged over the last stretch.
+    pub thrust: f64,
+    pub flow: f64,
+    pub fed: f64,
+    pub face: f64,
+    /// Half the range the thrust moved over in that stretch, as a share of it.
+    pub wander: f64,
+    pub settled: bool,
+    pub wall_p: Vec<(f64, f64)>,
+    /// Cell-steps spent, for judging the chip's pace.
+    pub work: f64,
+}
+impl Settled {
+    /// Gas leaving over gas fed, less one.
+    pub fn balance(&self) -> f64 { self.flow / self.fed - 1. }
+}
+/// Halve the grid down to about 24 cells across.
+pub fn levels(nr: usize) -> Vec<usize> {
+    let mut v = vec![nr];
+    while v[0] >= 48 { v.insert(0, v[0] / 2); }
+    v
+}
+/// Steps a grid may take, in planes: the finest gets longest.
+const LONGEST: [u64; 2] = [80, 120];
+
+/// `build` makes the case on a grid of the given fineness; `watch` hears the progress and stops the run by returning false.
+pub fn run(build: &mut dyn FnMut(usize) -> Live, nr: usize, watch: &mut dyn FnMut(f32, Duration) -> bool) -> Result<Option<Settled>, String> {
+    let all = levels(nr);
+    let cost: Vec<f64> = all.iter().map(|n| (*n as f64).powi(3)).collect();
+    let total: f64 = cost.iter().sum();
+    let (mut done, mut work) = (0., 0.);
+    let mut before: Option<(Live, Snapshot)> = None;
+    for (k, n) in all.iter().enumerate() {
+        let finest = k + 1 == all.len();
+        let mut l = build(*n);
+        if let Some((old, q)) = &before { l.carry(old, q); }
+        let nz = l.grid.nz as u64;
+        let every = 2 * nz;
+        let mut look = every;
+        let mut seen: Vec<[f64; 4]> = vec![];
+        let mut walls: Vec<Vec<(f64, f64)>> = vec![];
+        loop {
+            let (_, took) = l.advance();
+            let part = (l.steps as f64 / (60 * nz) as f64).min(0.98);
+            if !watch(((done + part * cost[k]) / total) as f32, took) { return Ok(None) }
+            if l.steps < look { continue }
+            look += every;
+            let q = l.read();
+            if !l.healthy(&q) { return Err(format!("the flow broke down on {n} cells across after {} steps", l.steps)) }
+            let (f, m, pc) = l.sums(&q);
+            seen.push([f, m, pc, l.fed(&q)]);
+            walls.push(l.wall_pressure(&q));
+            let calm = |count: usize, tol: f64| seen.len() >= count && (0..3).all(|c| { let (a, b) = seen[seen.len() - count..].iter().fold((f64::MAX, f64::MIN), |(a, b), s| (a.min(s[c]), b.max(s[c]))); b - a < tol * b.abs() });
+            let s = seen[seen.len() - 1];
+            let even = (s[1] / s[3] - 1.).abs();
+            let quiet = if finest { calm(8, 5e-4) && even < 3e-3 } else { calm(5, 2e-3) && even < 1e-2 };
+            if !quiet && l.steps < LONGEST[finest as usize] * nz { continue }
+            work += l.steps as f64 * l.cells() as f64;
+            if !finest { before = Some((l, q)); break }
+            let t = &seen[seen.len().saturating_sub(12)..];
+            let mean = |c: usize| t.iter().map(|s| s[c]).sum::<f64>() / t.len() as f64;
+            let (a, b) = t.iter().fold((f64::MAX, f64::MIN), |(a, b), s| (a.min(s[0]), b.max(s[0])));
+            let w = &walls[walls.len().saturating_sub(12)..];
+            let wall_p = (0..w[0].len()).map(|i| (w[0][i].0, w.iter().map(|v| v[i].1).sum::<f64>() / w.len() as f64)).collect();
+            let (thrust, flow, fed) = (mean(0), mean(1), mean(3));
+            let wander = 0.5 * (b - a) / thrust.abs();
+            // A separated flow may keep swaying; it has settled if its mean conserves mass and it sways little.
+            let settled = (flow / fed - 1.).abs() < 5e-3 && wander < 1e-2;
+            return Ok(Some(Settled { live: l, last: q, thrust, flow, fed, face: mean(2), wander, settled, wall_p, work }))
+        }
+        done += cost[k];
+    }
+    unreachable!()
+}
+
+/// An engine from its specification.
+pub fn engine(gpu: &Arc<Gpu>, spec: &Spec, w: &Want, watch: &mut dyn FnMut(f32, Duration) -> bool) -> Result<Option<Settled>, String> {
+    let s = Setup::new(spec);
+    // The wall cell is a quarter of the layer's momentum thickness where that is hardest to reach.
+    let thin = w.theta.iter().filter(|q| q.0 > 0.).map(|q| 0.25 * q.1 / s.case.contour.radius(q.0)).fold(f64::MAX, f64::min);
+    let from = s.detached_from(w.p_air);
+    run(&mut |n| {
+        let mut c = s.case.clone();
+        if !w.wall_t.is_empty() { c.wall_t = w.wall_t.clone(); }
+        c.wall_cell = if thin < 1. { (thin * n as f64).clamp(0.02, 0.9) } else { 0.2 };
+        (c.nr, c.p_air, c.local_time, c.ramp, c.start, c.air_from) = (n, w.p_air.max(20.), true, 0., Start::Running, from);
+        s.start(gpu.clone(), c)
+    }, w.nr, watch)
+}
+
+/// Where the flow leaves the wall, as an area ratio: the lowest wall pressure before it has climbed by a third. A rise within
+/// the last few hundredths of the nozzle is the lip's own and does not count.
+pub fn leaves(contour: &Contour, wall: &[(f64, f64)]) -> Option<f64> {
+    let rt = contour.throat().1;
+    let mut low = (0., f64::MAX);
+    for (z, p) in wall.iter().filter(|q| q.0 > 0.5 * rt) {
+        if *p < low.1 { low = (*z, *p); }
+        if *p > 1.35 * low.1 {
+            let e = (contour.radius(low.0) / rt).powi(2);
+            return (e < 0.95 * contour.expansion()).then_some(e)
+        }
+    }
+    None
+}
