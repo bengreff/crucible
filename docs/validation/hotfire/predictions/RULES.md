@@ -114,6 +114,6 @@ Only one result had been computed when these were written (case 1, reading 112).
    - Case 3: mixture 1.4, 1.8 and 2.2. Values between come from a parabola through the three.
    - Case 7: five mixtures at 370 kPa; 4, 6 and 8 at 255 and 500 kPa.
    - No c\* efficiency for case 2: its comparison list has c\* and flow only.
-3. **Battery stop.** The batch was set to stop at a low charge (45%, then 38% to let the short reference runs finish). It stopped with 11 of the 22 case 7 runs done.
-   The other 11 can be run later with the same files and build.
+3. **Battery stop.** The batch was set to stop at a low charge (45%, then 38% to let the short reference runs finish). It stopped with 12 of the 22 case 7 runs done.
+   The other 10 can be run later with the same files and build.
 4. The output folder is called `results`, because git ignores folders called `runs`.

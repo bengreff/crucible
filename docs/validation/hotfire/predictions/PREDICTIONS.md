@@ -30,7 +30,7 @@ carbon-layer constant was taken from this case's own report. No number below use
 
 ## Not predicted
 - Four readings of case 1 (116, 117, 123, 124): the tool crashed. No input was changed to get around it.
-- Eleven of 22 runs of case 7: the laptop was on battery and the batch stopped itself at 37%. To finish, on mains power and before case 7 is opened: `python3 make.py run BINARY`, then `python3 make.py table`.
+- Ten of 22 runs of case 7 (mixtures 7 and 8 at 370 kPa, everything at 500 kPa): the laptop was on battery and the batch stopped itself at 37%. To finish, on mains power and before case 7 is opened: `python3 make.py run BINARY`, then `python3 make.py table`.
 - Wall pressure and heat flux along the nozzle (cases 1, 2, 4) and wall temperature (case 7): the saved runs do not hold them.
 - Case 8: inputs too weak, see `RULES.md`.
 
