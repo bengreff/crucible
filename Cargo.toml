@@ -1,6 +1,6 @@
 [workspace]
 resolver = "2"
-members = ["crates/crucible", "crates/cli", "crates/app"]
+members = ["crates/crucible", "crates/live", "crates/cli", "crates/app"]
 default-members = ["crates/crucible", "crates/cli"]
 exclude = ["archive", "checker", "prototypes"]
 
@@ -12,6 +12,7 @@ rust-version = "1.98"
 
 [workspace.dependencies]
 crucible = { path = "crates/crucible" }
+crucible-live = { path = "crates/live" }
 rayon = "1.12"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"

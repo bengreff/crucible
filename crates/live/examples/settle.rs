@@ -9,7 +9,7 @@ fn main() {
     let o = run(&spec.engine(), &Settings { nr: 16, ..Default::default() });
     let gpu = Gpu::open().unwrap();
     let theta: Vec<(f64, f64)> = o.wall_p.iter().zip(&o.layer).map(|(w, l)| (w.0, l.theta)).collect();
-    let mix = spec.burn().map_or(1., |b| b.mixing_efficiency);
+    let mix = spec.burn().map_or(1., |b| b.isp_efficiency[0] / b.vaporization_efficiency);
     println!("steady: thrust {:.2} kN, flow {:.3} kg/s, Isp without chemistry loss {:.2} s, exit wall pressure {:.1} kPa", o.thrust_vac / 1e3, o.mdot, o.isp_vac / o.kinetic_factor * mix, o.wall_p.last().unwrap().1 / 1e3);
     for p in a[3].split(',') {
         let p_air: f64 = p.parse().unwrap();

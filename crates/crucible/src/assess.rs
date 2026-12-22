@@ -1,5 +1,5 @@
 //! From a specification to a result someone may rely on: central values, a named band, and what the models do not cover.
-use crate::{boundary::Options, engine::*, ledger::*, spec::Spec, G0};
+use crate::{boundary::Options, engine::*, ledger::*, plan::Plan, spec::Spec, G0};
 use rayon::prelude::*;
 use serde::{Deserialize, Serialize};
 use std::{collections::BTreeMap, hash::{DefaultHasher, Hash, Hasher}, path::{Path, PathBuf}};
@@ -10,6 +10,9 @@ pub const QUANTITIES: [(&str, &str); 7] = [("isp_vac", "s"), ("isp_sea_level", "
 pub struct Assessment {
     pub version: String,
     pub cells_across: usize,
+    /// How the compute was spent.
+    pub plan: Plan,
+    pub seconds: f64,
     pub spec: Spec,
     pub bands: BTreeMap<String, Band>,
     pub ledger: Ledger,
@@ -47,26 +50,48 @@ impl Assessment {
     }
 }
 
-/// Solve the engine at two grids and at both ends of every model and input range; the runs share the machine's cores.
-/// The central outcome comes back too, for drawing.
+/// `assess_with` at one resolution throughout, on every core.
 pub fn assess(spec: &Spec, nr: usize) -> Result<(Assessment, Outcome), String> {
+    assess_with(spec, &Plan { nr, band_nr: nr, cores: rayon::current_num_threads(), seconds: 0. })
+}
+
+/// Solve the engine at two grids and at both ends of every model and input range, as `plan` says.
+/// The central outcome comes back too, for drawing.
+pub fn assess_with(spec: &Spec, plan: &Plan) -> Result<(Assessment, Outcome), String> {
+    let clock = std::time::Instant::now();
+    let (nr, m) = (plan.nr, plan.band_nr);
     let set = Settings { nr, ..Default::default() };
+    let small = Settings { nr: m, ..set };
     let e = spec.engine();
     let burn = spec.burning_range();
-    let layer = |k| Settings { layer: Options { eddy_scale: k, ..Default::default() }, ..set };
-    let rate = |k| Settings { rate_scale: k, ..set };
-    let mut names = vec![("friction and heat at the wall".to_string(), "model"), ("chemical reaction rates".to_string(), "model")];
-    let mut jobs = vec![(e.clone(), set), (e.clone(), Settings { nr: nr / 2, ..set }), (e.clone(), layer(0.8)), (e.clone(), layer(1.2)), (e.clone(), rate(1. / 3.)), (e.clone(), rate(3.))];
-    for (k, d) in &spec.uncertain {
-        names.push((k.replace('_', " "), "input"));
-        jobs.push((spec.shifted(k, -d)?.engine(), set));
-        jobs.push((spec.shifted(k, *d)?.engine(), set));
+    let mut names = vec![];
+    // The central answer, its coarser twin, then the error runs with a center of their own.
+    let mut jobs = vec![(e.clone(), set), (e.clone(), Settings { nr: nr / 2, ..set })];
+    // Burning of each run: an injector answers to pressure and mixture too.
+    let mut burned: Vec<(usize, f64)> = vec![];
+    let own = m > 0 && m != nr;
+    if own { jobs.push((e.clone(), small)); }
+    let first = jobs.len();
+    if m > 0 {
+        names = vec![("friction and heat at the wall".to_string(), "model"), ("chemical reaction rates".to_string(), "model")];
+        for k in [0.8, 1.2] { jobs.push((e.clone(), Settings { layer: Options { eddy_scale: k, ..Default::default() }, ..small })); }
+        for k in [1. / 3., 3.] { jobs.push((e.clone(), Settings { rate_scale: k, ..small })); }
+        for (k, d) in &spec.uncertain {
+            names.push((k.replace('_', " "), "input"));
+            for by in [-d, *d] {
+                let s = spec.shifted(k, by)?;
+                if spec.injector.is_some() { burned.push((jobs.len(), s.burning_range()[0])); }
+                jobs.push((s.engine(), small));
+            }
+        }
     }
-    let outs: Vec<Outcome> = jobs.par_iter().map(|(e, s)| std::panic::catch_unwind(|| run(e, s)).map_err(|_| "outside what the gas model covers".to_string())).collect::<Result<_, _>>()?;
+    let pool = rayon::ThreadPoolBuilder::new().num_threads(plan.cores.max(1)).build().map_err(|e| e.to_string())?;
+    let outs: Vec<Outcome> = pool.install(|| jobs.par_iter().with_max_len(1).map(|(e, s)| std::panic::catch_unwind(|| run(e, s)).map_err(|_| "outside what the gas model covers".to_string())).collect::<Result<_, _>>())?;
     if outs.iter().any(|o| !o.converged || !o.isp_vac.is_finite()) {
         return Err("the flow did not settle for this shape".into());
     }
-    let n: Vec<[f64; 7]> = outs.iter().map(|o| numbers(o, burn[0])).collect();
+    let n: Vec<[f64; 7]> = outs.iter().enumerate().map(|(k, o)| numbers(o, burned.iter().find(|b| b.0 == k).map_or(burn[0], |b| b.1))).collect();
+    let base = if own { n[2] } else { n[0] };
     let skip = outs.iter().any(separated);
     let bands = QUANTITIES.iter().enumerate().filter(|(_, q)| !(skip && q.0.ends_with("sea_level"))).map(|(q, (name, _))| {
         // The error shrinks in proportion to the cell size, so half the last change is a fair range about the extrapolated value.
@@ -75,13 +100,13 @@ pub fn assess(spec: &Spec, nr: usize) -> Result<(Assessment, Outcome), String> {
         let mix: Vec<f64> = burn[1..].iter().map(|k| numbers(&outs[0], *k)[q] - n[0][q]).collect();
         b.sources.push(Source { name: "mixing and burning".into(), class: "model".into(), low_end: mix[0], high_end: mix[1] });
         for (k, (name, class)) in names.iter().enumerate() {
-            b.sources.push(Source { name: name.clone(), class: (*class).into(), low_end: n[2 + 2 * k][q] - n[0][q], high_end: n[3 + 2 * k][q] - n[0][q] });
+            b.sources.push(Source { name: name.clone(), class: (*class).into(), low_end: n[first + 2 * k][q] - base[q], high_end: n[first + 1 + 2 * k][q] - base[q] });
         }
         (name.to_string(), b)
     }).collect();
     let o = outs.into_iter().next().unwrap();
     let a = Assessment {
-        version: format!("crucible {}", env!("CARGO_PKG_VERSION")), cells_across: nr, spec: spec.clone(), bands, ledger: ledger(&o, burn[0]), ideal_isp: o.ideal_isp, chamber_temperature: o.chamber.t,
+        version: format!("crucible {}", env!("CARGO_PKG_VERSION")), cells_across: nr, plan: *plan, seconds: clock.elapsed().as_secs_f64(), spec: spec.clone(), bands, ledger: ledger(&o, burn[0]), ideal_isp: o.ideal_isp, chamber_temperature: o.chamber.t,
         wall_heat_w: o.heat, peak_heat_flux: o.layer.iter().map(|l| l.q).fold(0., f64::max), warnings: warnings(spec, &o),
     };
     Ok((a, o))
@@ -117,6 +142,9 @@ pub fn warnings(spec: &Spec, o: &Outcome) -> Vec<String> {
             break;
         }
     }
+    if let Some(x) = &o.wall_trouble { say(format!("The cooling could not be worked out ({x}); the typed wall temperature was used.")); }
+    if let Some(x) = &o.walls { for x in &x.warnings { say(x.clone()); } }
+    if let Some(b) = spec.burn() { for x in b.notes { say(x); } }
     if o.chamber.t > 5000. {
         say("Above 5,000 K ionization matters, and this gas model has none.".into());
     }

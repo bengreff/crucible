@@ -6,6 +6,7 @@
 use crate::{
     boundary::{march, Edge, LayerTable, Options, Station, Wall},
     contour::{Chamber, Contour},
+    cooling::{self, Cooling, Hot, Site, Walls},
     equilibrium::{Mixture, State},
     euler::{Flow, Grid},
     kinetics::{impulse, Chemistry},
@@ -44,10 +45,14 @@ pub struct Engine {
     pub wall_t: Vec<(f64, f64)>,
     /// Heat into the wall goes back into the propellant (regenerative cooling).
     pub regenerative: bool,
+    /// How the wall is cooled, when that is to be computed: replaces `wall_t` and `regenerative`.
+    pub cooling: Option<Cooling>,
+    /// The propellants' shares of the total flow, by name, for the coolant.
+    pub flows: Vec<(String, f64)>,
 }
 impl Engine {
     pub fn chamber(supply: Supply, p0: f64, c: &Chamber, wall_t: Option<f64>, regenerative: bool) -> Self {
-        Self { supply, p0, contour: c.contour(), wall_t: wall_t.map(|t| (0., t)).into_iter().collect(), regenerative }
+        Self { supply, p0, contour: c.contour(), wall_t: wall_t.map(|t| (0., t)).into_iter().collect(), regenerative, cooling: None, flows: vec![] }
     }
 }
 
@@ -91,6 +96,10 @@ pub struct Outcome {
     pub wall_p: Vec<(f64, f64)>,
     pub throat_area: f64,
     pub exit_area: f64,
+    /// The cooled wall, station by station, when cooling was computed.
+    pub walls: Option<Walls>,
+    /// Why the cooling could not be computed, if it could not.
+    pub wall_trouble: Option<String>,
 }
 impl Outcome {
     pub fn thrust_at(&self, ambient: f64) -> f64 {
@@ -155,11 +164,30 @@ pub fn edges(f: &Flow, isen: &Isentrope) -> Vec<Edge> {
         .collect()
 }
 
-fn wall_states(e: &Engine, g: &Grid, ed: &[Edge], lt: &LayerTable) -> Vec<Wall> {
+fn wall_states(wall_t: &[(f64, f64)], g: &Grid, ed: &[Edge], lt: &LayerTable) -> Vec<Wall> {
     ed.iter()
         .enumerate()
-        .map(|(i, q)| if e.wall_t.is_empty() { Wall::Adiabatic } else { Wall::Enthalpy(lt.h_at_t(q.p, interpolate(&e.wall_t, 0.5 * (g.z[i] + g.z[i + 1])))) })
+        .map(|(i, q)| if wall_t.is_empty() { Wall::Adiabatic } else { Wall::Enthalpy(lt.h_at_t(q.p, interpolate(wall_t, 0.5 * (g.z[i] + g.z[i + 1])))) })
         .collect()
+}
+
+/// The wall the cooling leads to on this flow, and the heat it returns to the propellants [J per kg of engine flow].
+fn cooled(c: &Cooling, e: &Engine, gas: &Gas, g: &Grid, ed: &[Edge], lt: &LayerTable, mdot: f64, opt: Options, band: bool) -> Result<(Walls, f64), String> {
+    let q = cooling::flux_table(lt, ed, &[300., 700., 1200., 2000.], opt);
+    let of = |n: &str| gas.mix.species.iter().position(|s| s.name == n);
+    let (h2o, co2) = (of("H2O"), of("CO2"));
+    // Eighty stations describe the wall well enough; the finest grids have many more.
+    let step = (ed.len() / 80).max(1);
+    let mut st = gas.chamber.clone();
+    let sites = (0..ed.len()).filter(|i| i % step == 0 || *i + 1 == ed.len()).map(|i| {
+        st = gas.mix.at_p(ed[i].p, gas.isen.s0, false, &st);
+        let x = |k: Option<usize>| k.map_or(0., |k| st.n[k] / st.n_tot);
+        Site { z: 0.5 * (g.z[i] + g.z[i + 1]), r: ed[i].r, q: q[i].clone(), gas: cooling::Gas { t: st.t, p: ed[i].p, u: ed[i].u, rho: st.rho, cp: st.cp, h2o: x(h2o), co2: x(co2) } }
+    }).collect();
+    let hot = Hot { sites, mdot, p0: e.p0, flows: e.flows.iter().map(|(n, y)| (n.clone(), y * mdot)).collect(), soot: e.flows.iter().any(|f| f.0.starts_with("RP-1") || f.0.starts_with("Jet")) };
+    let w = if band { cooling::assess(c, &hot)? } else { cooling::solve(c, &hot)? };
+    let back = w.circuits.iter().filter(|k| e.flows.iter().any(|f| f.0 == k.coolant)).map(|k| k.dh * k.mdot).sum::<f64>() / mdot;
+    Ok((w, back))
 }
 
 pub fn run(e: &Engine, s: &Settings) -> Outcome {
@@ -216,16 +244,24 @@ pub fn run(e: &Engine, s: &Settings) -> Outcome {
     let gas2;
     let mut layer: Vec<Station> = vec![];
     let (mut heat, mut used) = (0., &gas);
+    let (mut wall_t, mut walls, mut wall_trouble) = (e.wall_t.clone(), None, None);
     let (mut thrust, mut mdot) = (first.thrust, first.mdot);
     if s.friction {
         let q_total = |l: &[Station], ed: &[Edge]| -> f64 { (1..l.len()).map(|k| 0.5 * (l[k].q + l[k - 1].q) * 2. * PI * 0.5 * (ed[k].r + ed[k - 1].r) * (ed[k].x - ed[k - 1].x)).sum() };
         let p_lo = one.exit.p * 0.1;
         let lt = LayerTable::build(&gas.mix, &gas.chamber, p_lo);
         let ed = edges(&flow, &gas.isen);
-        layer = march(&lt, &ed, &wall_states(e, &flow.grid, &ed, &lt), s.layer);
+        let mut back = None;
+        if let Some(c) = &e.cooling {
+            match cooled(c, e, &gas, &flow.grid, &ed, &lt, first.mdot, s.layer, false) {
+                Ok((w, b)) => { wall_t = w.sites.iter().map(|q| (q.z, q.t_hot)).collect(); back = Some(b); }
+                Err(x) => wall_trouble = Some(x),
+            }
+        }
+        layer = march(&lt, &ed, &wall_states(&wall_t, &flow.grid, &ed, &lt), s.layer);
         heat = q_total(&layer, &ed);
         // Second pass: displaced wall, and regenerative heat back in the chamber.
-        let h1 = e.supply.h0 + if e.regenerative { heat / first.mdot } else { 0. };
+        let h1 = e.supply.h0 + back.unwrap_or(if e.regenerative { heat / first.mdot } else { 0. });
         gas2 = prepare(&e.supply, e.p0, h1, eps).0;
         used = &gas2;
         let zs: Vec<f64> = (0..flow.grid.nz).map(|i| flow.grid.center(i, 0).0).collect();
@@ -244,7 +280,13 @@ pub fn run(e: &Engine, s: &Settings) -> Outcome {
         ok &= r.2;
         let lt = LayerTable::build(&gas2.mix, &gas2.chamber, p_lo);
         let ed = edges(&flow, &gas2.isen);
-        layer = march(&lt, &ed, &wall_states(e, &flow.grid, &ed, &lt), s.layer);
+        if let (Some(c), None) = (&e.cooling, &wall_trouble) {
+            match cooled(c, e, &gas2, &flow.grid, &ed, &lt, flow.totals().mdot, s.layer, true) {
+                Ok((w, _)) => { wall_t = w.sites.iter().map(|q| (q.z, q.t_hot)).collect(); walls = Some(w); }
+                Err(x) => wall_trouble = Some(x),
+            }
+        }
+        layer = march(&lt, &ed, &wall_states(&wall_t, &flow.grid, &ed, &lt), s.layer);
         heat = q_total(&layer, &ed);
         let t = flow.totals();
         let (l, q) = (layer.last().unwrap(), ed.last().unwrap());
@@ -332,5 +374,7 @@ pub fn run(e: &Engine, s: &Settings) -> Outcome {
         wall_p: (0..g.nz).map(|i| (0.5 * (g.z[i] + g.z[i + 1]), flow.pressure(i, nr - 1))).collect(),
         throat_area: at,
         exit_area: PI * c.exit().1.powi(2),
+        walls,
+        wall_trouble,
     }
 }

@@ -14,6 +14,7 @@ pub mod injector;
 pub mod kinetics;
 pub mod ledger;
 pub mod particles;
+pub mod plan;
 pub mod rocket1d;
 pub mod spec;
 pub mod table;

@@ -279,6 +279,8 @@ fn shelf() -> &'static Shelf {
     static S: OnceLock<Shelf> = OnceLock::new();
     S.get_or_init(|| serde_json::from_str(include_str!("../../../data/materials.json")).expect("data/materials.json"))
 }
+/// Names of the ablative liners there is data for.
+pub fn ablators() -> Vec<String> { shelf().ablatives.iter().map(|a| a.name.clone()).collect() }
 pub fn metals() -> impl Iterator<Item = &'static Metal> {
     shelf().metals.iter()
 }
