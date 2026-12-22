@@ -37,12 +37,13 @@ Cases 3, 4 and 7 are read from graphs by eye (about 0.5 points, 2 s and 3 MW/m2)
 6. **A cooling film mixes with the core far more than assumed.** The model lets the film take up only its own mass of hot gas (a guess). In case 7 the miss grows with mixture ratio and with the film's share, from 4% to 20%,
    as it would if too much hydrogen were left unburned at the wall. That thruster is tiny (110 N), so the size of the error may not carry over to larger engines.
 
-## What was changed because of it (none of these moves a central value)
+## What was changed because of it (only the film mixing moves a central value)
 - The error band reaches the laminar answer where momentum Reynolds number over Mach number falls below 300, and the answer with a calmed layer where the throat Reynolds number is below published limits.
 - Calming the wall layer by default was tried and **rejected** by a rule written beforehand: it helped case 1 but made the JPL nozzle's wall heat worse (RMS 16.1% against 12.4%). See `README.md`, last section.
+- **Cooling film mixing** comes from measurements in a firing chamber (NASA CR-135052) instead of a guess, accepted by a rule written beforehand. This one does move central values: case 7 is now at RMS 1.7% (60% film) and 6.1% (75%), not blind.
 - The hydrogen burning range now reaches 100%, as case 2 measured.
 - The injector model's band is never narrower than its own scatter in calibration (2.5 points).
-- Still to do: a better account of the wall layer in small nozzles, and the cause of case 2's high heat flux; burning classes recalibrated with cases 1 to 3, judged on engines not used; film mixing
-  from a published correlation instead of the guess.
+- Still to do: a better account of the wall layer in small nozzles, and the cause of case 2's high heat flux; burning classes recalibrated with cases 1 to 3, judged on engines not used; a blind
+  test of the new film mixing on another film-cooled engine.
 
 **Consequence for the blind engine test (24 of 24 in band):** 22 of those 24 values are ratings. Against real measurements of small hydrogen engines the tool was 3 to 4% low. Do not quote the engine test as its accuracy.

@@ -328,6 +328,15 @@ struct Drop { begin: f64, d2: f64, v: f64, t: f64, d0: f64, share: f64, mass: f6
 struct Stream { liquid: Option<Liquid>, begin: f64, flow: f64, median: f64, spread: f64, boost: f64, speed: f64, t: f64 }
 struct March { z: Vec<f64>, burned: Vec<f64>, left: [f64; 2], p0: Vec<f64>, p: Vec<f64> }
 
+/// Core gas a gaseous cooling film takes up, per unit of wall area, as a fraction of the core's mass flux: for a film as fast as the
+/// core, 0.8 and 1.25 times as fast. Lines of Fig. 29 of Rousar and Ewen, NASA CR-135052 (1976), hydrogen, helium and nitrogen films
+/// in a firing hydrogen/oxygen chamber, against the core's mixture ratio (2 to 8; held at the ends beyond).
+pub fn film_uptake(core_ratio: f64) -> [f64; 3] {
+    let x = (core_ratio.clamp(2., 8.) - 2.) / 6.;
+    let line = |a: f64, b: f64| a + (b - a) * x;
+    [line(0.0213, 0.0150), line(0.0180, 0.0120), line(0.0290, 0.0210)]
+}
+
 const CLASSES: usize = 11;
 /// Follow both sprays from the face to the throat. `streams` are oxidizer and fuel, flows as shares of the total.
 /// `jet`: for coaxial elements, the width of the ring [m] and how many there are; their spray burns inside a jet that is narrower
@@ -589,8 +598,22 @@ pub fn burn_with(inj: &Injector, prop: &Propellants, gas: &Gas, pc: f64, mdot: f
     // Rupe: 1 - E = mean |y - Y| / (2 Y (1 - Y)).
     let mean_off = |scale: f64| 2. * flow[0] * flow[1] * (1. - mix) * fade * scale;
 
-    // Tubes: a five-point normal spread of oxidizer share, and the wall film with an equal mass of core gas mixed in (guessed).
+    // Tubes: a five-point normal spread of oxidizer share, and the wall film with the core gas it takes up on its way to the throat.
     let film_mass = inj.film * flow[1];
+    // Mass of core gas per mass of film: central, least, most. A gas film takes it up at a measured rate per wall area; for a liquid
+    // film the old guess stands.
+    let taken: [f64; 3] = if film_mass > 0. && is_gas[1] {
+        let core_ratio = flow[0] / (flow[1] - film_mass);
+        if !(2. ..=8.).contains(&core_ratio) { notes.push(format!("the core burns at a mixture ratio of {core_ratio:.0}; the mixing of cooling films was measured between 2 and 8")); }
+        // Wall area over flow area, injector to throat.
+        let (a, n) = (c.inlet().0, 400);
+        let reach: f64 = (0..n).map(|i| {
+            let (z0, z1) = (a * (1. - i as f64 / n as f64), a * (1. - (i + 1) as f64 / n as f64));
+            let (r0, r1) = (c.radius(z0), c.radius(z1));
+            4. * (z1 - z0).hypot(r1 - r0) / (r0 + r1)
+        }).sum();
+        film_uptake(core_ratio).map(|k| (k * reach).min(0.9 * (1. - film_mass)) / film_mass)
+    } else { [1., 0., 3.] };
     let tubes = |scale: f64, entrain: f64| -> Vec<(f64, f64, bool)> {
         let core = 1. - film_mass * (1. + entrain);
         let y0 = flow[0] / (1. - film_mass);
@@ -609,14 +632,14 @@ pub fn burn_with(inj: &Injector, prop: &Propellants, gas: &Gas, pc: f64, mdot: f
     let m = run(1.);
     let ideal = gas.at(flow[0]);
     let done = [1. - m.left[0], 1. - m.left[1]];
-    let t = tubes(1., 1.);
+    let t = tubes(1., taken[0]);
     let eff = |f: [f64; 2], t: &[(f64, f64, bool)]| [0, 1].map(|j| (speed_of(f, t, j) / ideal[j]).min(1.));
     let central = eff(done, &t);
-    // Band: the scatter of the hot-fire fit in drop size, of measured mixing levels, and the guessed film entrainment.
+    // Band: the scatter of the hot-fire fit in drop size, of measured mixing levels, and the range of film mixing.
     let (fine, coarse) = if band { (run(1. / DROP_SCATTER).left, run(DROP_SCATTER).left) } else { (m.left, m.left) };
     let mut lo = [0.; 2];
     let mut hi = [0.; 2];
-    let ends = [(eff([1. - coarse[0], 1. - coarse[1]], &t), eff([1. - fine[0], 1. - fine[1]], &t)), (eff(done, &tubes(1. + MIX_SCATTER, 1.)), eff(done, &tubes(1. - MIX_SCATTER, 1.))), (eff(done, &tubes(1., 0.)), eff(done, &tubes(1., 3.)))];
+    let ends = [(eff([1. - coarse[0], 1. - coarse[1]], &t), eff([1. - fine[0], 1. - fine[1]], &t)), (eff(done, &tubes(1. + MIX_SCATTER, taken[0])), eff(done, &tubes(1. - MIX_SCATTER, taken[0]))), (eff(done, &tubes(1., taken[1])), eff(done, &tubes(1., taken[2])))];
     for (a, b) in ends {
         for j in 0..2 {
             lo[j] += (central[j] - a[j].min(b[j])).max(0.).powi(2);

@@ -39,3 +39,13 @@ miss of 45 to 68% in case 2, so calming does not explain it.
   Film speed is not an input, so the line for equal speeds is the central value (guessed) and the other two lines are the band. Core mixture ratios outside 2 to 8 use the nearest end; case 7's cores (10 to 32) are all outside.
 - **Applies to** gaseous fuel films. Liquid films keep the old guess and its wide band.
 - **Accepted if** case 7's Isp RMS improves for both film shares (8.7% and 16.6% now). Otherwise it only sets the band.
+
+**Result (21 December 2026, about 22:10): accepted.** Vacuum Isp of case 7, predicted against measured, no longer blind:
+
+| | before | now |
+|---|---|---|
+| 60% of the fuel as film | mean -7.9%, RMS 8.7% | mean +0.3%, RMS 1.7% |
+| 75% as film | mean -15.7%, RMS 16.6% | mean -5.2%, RMS 6.1%, worst -10.1% |
+
+Computed from the burning factor alone; two full runs agree within 0.03 s. **Read with care:** the cores burn at mixture ratios of 10 to 32, outside the 2 to 8 of the source, and this tiny thruster's wall layer may be laminar, which would add Isp.
+Part of the agreement may be two errors cancelling. It needs a blind test on another film-cooled engine.

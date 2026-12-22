@@ -26,7 +26,7 @@ backhouse. Later the same evening: the website shot was "just illustrative of th
 **Runs on backhouse:** `tools/backhouse_install.sh` builds the committed core in `~/crucible-app`; the window's "numbers on: backhouse" asks `tools/backhouse_serve.sh` there, which runs each engine as a `bh-job`. Validation batches use `~/crucible-core`.
 
 **Next**
-1. Film mixing: case 7 (blind, scored) read 8 to 16% low because the film is assumed to mix with only its own mass of core gas. Replace that guess with a published correlation (`injector.rs`, the `entrain` argument of `tubes`).
+1. Film mixing now follows NASA CR-135052 (`film_uptake` in `injector.rs`); case 7 went from 8.7 and 16.6% RMS to 1.7 and 6.1%, not blind and outside the source's mixture range. Find another film-cooled engine and predict it blind.
 2. **The wall layer is the weakest part of the performance numbers.** It is turbulent everywhere. Calming it by throat Reynolds number (`Options.calmed`, limits from NASA TM-100917) was tried on 21 December and rejected by the rule set
    beforehand: case 1 better, JPL nozzle worse. It only widens the band. Next idea: a transport equation for the turbulence, so that calming and recovery along the wall are computed. Case 2's high heat flux is unexplained: its layer should be turbulent.
 3. Recalibrate the burning classes with cases 1 to 3; judge on engines not used.
