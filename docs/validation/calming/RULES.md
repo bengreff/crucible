@@ -19,3 +19,11 @@ Both models' predictions are committed before `SEALED_outcomes.md` is opened.
 **Amendment, before any outcome was read.** The candidate as first written passed the constant-density plate (worst 3.7%) and failed the high-speed one (9% low at Mach 2, 21% low at Mach 5). That is a
 published defect of these two equations when density varies across the layer. The published cure is added: turbulent diffusion acts on density times energy, and on density to the power 3/2 times
 dissipation (Catris and Aupoix, Aerospace Science and Technology 4, 2000). It follows from the log law and has no constant to choose. The rule above is unchanged.
+
+**First result on the open tests (22 December, outcomes still unread).** Carried turbulence passes the plates (3.7% and 5.4%) but fails the JPL nozzle: RMS 33.8%, mean 31% low, and finer steps change nothing. It
+cannot become the default. Its blind predictions are still made and scored.
+
+**Second candidate, added before any outcome was read:** the STAN5 mixing-length model (Crawford and Kays, NASA CR-2742, 1976, p. 12 to 24): the damping near the wall answers to a pressure gradient that lags
+the local one over 4000 wall units (1200 when the local one is the larger), the outer length is 0.085 of the thickness with its low-Reynolds-number form, and the turbulent Prandtl number varies. Constants
+as printed. Same tests, same limits. If both candidates qualified, the one with the lower blind error would win. Note: STAN5's constants came from Stanford's own accelerated-wall
+experiments, so test 4 is blind to me but not independent of the model; test 3 is both.
