@@ -198,6 +198,8 @@ fn settings(ui: &mut egui::Ui, lab: &mut Lab, r: &Record, run: &mut Run) {
         Kind::Engine { band } => { ui.checkbox(band, "with its error band"); }
         Kind::Sweep { vary: v, band } => { vary(ui, "sweep", v, &s, 200); ui.checkbox(band, "with an error band at every point (several times the work)"); }
         Kind::Map { x, y } => { ui.colored_label(DIM, "across"); vary(ui, "x", x, &s, 50); ui.colored_label(DIM, "upward"); vary(ui, "y", y, &s, 50); }
+        Kind::Rank { others, .. } => { ui.colored_label(DIM, format!("This engine and {} others, best first.", others.len())); }
+        Kind::Search { over, tries, .. } => { ui.colored_label(DIM, format!("Up to {tries} tries over {} inputs.", over.len())); }
         Kind::Audit => { ui.colored_label(DIM, "Starts from the textbook case and puts the real effects back one by one, then swaps each assumption alone."); }
         Kind::Compare { with, with_assume, one_injector } => {
             ui.label("against");
@@ -369,6 +371,8 @@ fn center(ui: &mut egui::Ui, lab: &mut Lab) {
     match &r.run.kind {
         Kind::Sweep { vary, band } => sweep(ui, lab, &r, other.as_deref(), vary, *band),
         Kind::Map { x, y } => map(ui, lab, &r, x, y),
+        Kind::Rank { .. } => for (n, p) in r.ranking().iter().enumerate() { ui.label(format!("{}{} {}  {}", n + 1, if p.tie { " =" } else { "" }, p.name, p.value.map_or("no answer".into(), |v| plain(v[0])))); },
+        Kind::Search { .. } => match r.comparison() { Some(Ok(c)) => versus(ui, lab, tag(&r), &c), Some(Err(e)) => { ui.colored_label(WARN, e); } None => { ui.label(format!("{} tries so far", r.climb().len())); } },
         Kind::Audit => audit(ui, lab, &r),
         Kind::Compare { .. } => match r.comparison() { Some(Ok(c)) => versus(ui, lab, tag(&r), &c), Some(Err(e)) => { ui.colored_label(WARN, e); } None => empty(ui, &r) },
         Kind::Engine { .. } => match r.parts.get("engine") { Some(p) => causes(ui, lab, &r, p), None => empty(ui, &r) },
