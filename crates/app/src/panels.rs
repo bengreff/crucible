@@ -2,13 +2,62 @@
 use crate::{lab::*, view::{self, Shown}};
 use bevy::prelude::{ResMut, Result};
 use bevy_egui::{egui, EguiContexts};
-use crucible::{assess::QUANTITIES, contour::Nozzle, design::rao_bell, engine::Outcome, injector::{Burning, Element, GasSide}};
+use crucible::{assess::QUANTITIES, contour::Nozzle, design::rao_bell, engine::Outcome, injector::{Burning, Element, GasSide}, spike::Profile};
 use egui::Color32;
 
 /// Secondary text: quieter than the labels but still easy to read.
 pub const DIM: Color32 = Color32::from_gray(165);
 pub const WARN: Color32 = Color32::from_rgb(240, 200, 110);
 pub const LINE: Color32 = Color32::from_rgb(245, 170, 80);
+
+/// A plug nozzle in profile, from the last one solved, with handles: chamber, lip, the dots on the spike, and where it is cut.
+fn spike_editor(ui: &mut egui::Ui, i: &mut Inputs, n: &view::Net, was: &Inputs) {
+    let (Some(k), Some(old)) = (i.spike, was.spike) else { return };
+    let (Some(lip), rt) = (n.solid[1].iter().rposition(|x| *x), was.rt_mm * 1e-3) else { return };
+    let inner: Vec<[f64; 2]> = (0..=n.nz).map(|i| n.node(i, 0)).collect();
+    let outer: Vec<[f64; 2]> = (0..=lip + 1).map(|i| n.node(i, n.nr)).collect();
+    let (za, ze) = (inner[0][0] / rt, inner[n.nz][0] / rt);
+    let (start, full) = (inner[lip + 1], (inner[n.nz][0] - inner[lip + 1][0]) / old.length);
+    // Room for the whole spike, so that a cut one can be pulled out again.
+    let far = (start[0] + full) / rt;
+    let top = outer.iter().map(|q| q[1]).fold(0., f64::max) / rt;
+    let (r, _) = ui.allocate_exact_size(egui::vec2(ui.available_width(), 118.), egui::Sense::hover());
+    let paint = ui.painter().clone();
+    let sc = ((r.width() - 24.) as f64 / (far - za)).min((r.height() - 14.) as f64 / (top * 1.05));
+    let x0 = r.center().x as f64 - 0.5 * sc * (far + za);
+    let at = |z: f64, q: f64| egui::pos2((x0 + sc * z) as f32, r.bottom() - 6. - (sc * q) as f32);
+    paint.line_segment([at(za, 0.), at(far, 0.)], (1., Color32::from_gray(70)));
+    for l in [&inner, &outer] { paint.add(egui::Shape::line(l.iter().map(|q| at(q[0] / rt, q[1] / rt)).collect(), egui::Stroke::new(2., Color32::from_rgb(205, 210, 220)))); }
+    paint.line_segment([at(ze, 0.), at(ze, inner[n.nz][1] / rt)], (2., Color32::from_rgb(205, 210, 220)));
+    let handle = |id: &str, z: f64, q: f64, tip: &str| -> Option<egui::Vec2> {
+        let p = at(z, q);
+        let h = ui.interact(egui::Rect::from_center_size(p, egui::vec2(18., 18.)), ui.id().with(id), egui::Sense::drag()).on_hover_text(tip);
+        let hot = h.hovered() || h.dragged();
+        paint.circle_filled(p, if hot { 6. } else { 4.5 }, if hot { Color32::from_rgb(255, 200, 120) } else { LINE });
+        h.dragged().then(|| h.drag_delta())
+    };
+    let mut k = k;
+    let edge = outer[lip + 1];
+    if let Some(d) = handle("lip", edge[0] / rt, edge[1] / rt, "Lip: up and down for the expansion ratio") {
+        i.expansion = (i.expansion.sqrt() - d.y as f64 / sc).max(1.).powi(2).clamp(4., 200.);
+    }
+    let bend = outer.iter().take(lip / 3).copied().fold([0., 0.], |a, q| if q[1] > a[1] { q } else { a });
+    if let Some(d) = handle("chamber", bend[0] / rt, bend[1] / rt, "Chamber: up and down for width") { i.contraction = (i.contraction * (1. - 0.02 * d.y as f64)).clamp(1.8, 10.); }
+    // Radius of the spike at a share of its full length, from the solved shape; a straight line to the tip past the cut.
+    let radius = |f: f64| { let z = start[0] + f * full; let m = inner.partition_point(|q| q[0] < z); if m <= n.nz && m > 0 { let (a, b) = (inner[m - 1], inner[m]); a[1] + (z - a[0]) / (b[0] - a[0]) * (b[1] - a[1]) } else { inner[n.nz][1] * (1. - f) / (1. - old.length).max(1e-6) } };
+    let now = if let Profile::Drawn { radii } = k.profile { radii } else { [0.2, 0.4, 0.6, 0.8].map(|f| radius(f) / start[1]) };
+    for m in 0..4 {
+        let f = 0.2 * (m + 1) as f64;
+        if f > k.length { continue }
+        if let Some(d) = handle(&format!("spike{m}"), (start[0] + f * full) / rt, now[m] * start[1] / rt, "Spike: drag up or down") {
+            let mut w = now;
+            w[m] = (w[m] - d.y as f64 / sc * rt / start[1]).clamp(0.02, 1.2);
+            k.profile = Profile::Drawn { radii: w };
+        }
+    }
+    if let Some(d) = handle("cut", (start[0] + k.length * full) / rt, 0.5 * inner[n.nz][1] / rt, "Cut: sideways for how much of the spike is kept") { k.length = (k.length + d.x as f64 / sc * rt / full).clamp(0.08, 1.); }
+    i.spike = Some(k);
+}
 
 /// The wall in profile, to scale, with handles: chamber corner, the four dots on the nozzle, and the exit.
 fn editor(ui: &mut egui::Ui, i: &mut Inputs) {
@@ -103,11 +152,23 @@ fn inputs(ui: &mut egui::Ui, lab: &mut Lab) {
         ui.add(egui::Slider::new(&mut i.chamber, 1.0..=12.).text("chamber length"));
         ui.add(egui::Slider::new(&mut i.expansion, 4.0..=200.).logarithmic(true).text("expansion"));
         ui.horizontal(|ui| {
-            if ui.selectable_label(i.drawn.is_none() && i.bell, "Bell").clicked() { (i.bell, i.drawn) = (true, None); }
-            if ui.selectable_label(i.drawn.is_none() && !i.bell, "Cone").clicked() { (i.bell, i.drawn) = (false, None); }
-            if ui.selectable_label(i.drawn.is_some(), "Drawn").clicked() { i.draw_by_hand(); }
+            let round = i.spike.is_none();
+            if ui.selectable_label(round && i.drawn.is_none() && i.bell, "Bell").clicked() { (i.bell, i.drawn, i.spike) = (true, None, None); }
+            if ui.selectable_label(round && i.drawn.is_none() && !i.bell, "Cone").clicked() { (i.bell, i.drawn, i.spike) = (false, None, None); }
+            if ui.selectable_label(round && i.drawn.is_some(), "Drawn").clicked() { i.spike = None; i.draw_by_hand(); }
+            if ui.selectable_label(!round, "Aerospike").on_hover_text("A ring-shaped throat around a spike. The outside air takes the place of the outer wall").clicked() && round { i.spike = Some(SpikeIn { length: 1., tilt: None, profile: Profile::Ideal }); }
         });
-        if i.drawn.is_some() {
+        if let Some(k) = &mut i.spike {
+            let mut p = k.length * 100.;
+            if ui.add(egui::Slider::new(&mut p, 8.0..=100.).text("% of spike kept")).changed() { k.length = p / 100.; }
+            maybe(ui, &mut k.tilt, 40., 0.0..=80., "throat tilt");
+            ui.horizontal(|ui| {
+                if ui.selectable_label(k.profile == Profile::Ideal, "Ideal").on_hover_text("The shape that turns the gas without wasting any of it, worked out for this gas").clicked() { k.profile = Profile::Ideal; }
+                if ui.selectable_label(matches!(k.profile, Profile::Cone { .. }), "Straight").clicked() { k.profile = Profile::Cone { half_deg: 25. }; }
+                if ui.selectable_label(matches!(k.profile, Profile::Drawn { .. }), "Drawn").on_hover_text("Drag the dots on the spike below").clicked() { k.profile = Profile::Drawn { radii: [0.72, 0.48, 0.28, 0.12] }; }
+            });
+            if let Profile::Cone { half_deg } = &mut k.profile { ui.add(egui::Slider::new(half_deg, 10.0..=45.).text("half angle")); }
+        } else if i.drawn.is_some() {
             ui.add(egui::Slider::new(&mut i.length, 0.4..=1.5).text("length"));
             ui.add(egui::Slider::new(&mut i.start, 5.0..=45.).text("start angle"));
         } else if i.bell {
@@ -165,6 +226,12 @@ fn injector(ui: &mut egui::Ui, i: &mut Inputs, b: Option<&Burning>) {
     }
 }
 fn cooling(ui: &mut egui::Ui, i: &mut Inputs) {
+    if i.spike.is_some() {
+        ui.colored_label(DIM, "Cooling channels are not worked out for a spike yet: its walls are held at one temperature.");
+        ui.add(egui::Slider::new(&mut i.wall_t, 300.0..=2200.).text("wall K"));
+        ui.checkbox(&mut i.regen, "heat returns to the propellant");
+        return;
+    }
     let c = &mut i.cool;
     egui::ComboBox::from_id_salt("cool").width(230.).selected_text(CoolIn::NAMES[c.kind]).show_ui(ui, |ui| for (k, n) in CoolIn::NAMES.iter().enumerate() { ui.selectable_value(&mut c.kind, k, *n); });
     if c.kind == 0 {
@@ -246,22 +313,15 @@ fn toolbar(ui: &mut egui::Ui, lab: &mut Lab) {
         // What the picture is, so that a coarse one is never taken for the final one.
         if lab.desk.on && lab.desk.opened.is_some() { return }
         if let Some(p) = lab.progress { ui.add(egui::ProgressBar::new(p).desired_width(90.).text("resolving")); }
-        match lab.fine_now() { Some(f) => ui.colored_label(DIM, format!("resolved, {} across{}", f.nr, if f.settled { "" } else { ", NOT settled" })), None => ui.colored_label(DIM, "quick flow, no friction yet") };
+        match lab.fine_now() { Some(f) => ui.colored_label(DIM, format!("resolved, {} across{}", f.nr, if f.settled { "" } else { ", NOT settled" })), None if lab.now.spike.is_some() => ui.colored_label(DIM, format!("{} cells", lab.frame().map_or(0, |f| f.nr()))), None => ui.colored_label(DIM, "quick look").on_hover_text("A coarse flow without friction, until the resolved one is ready") };
     });
 }
 
 /// The gas under the cursor.
 fn probe(ctx: &egui::Context, lab: &Lab) {
     let (Some((z, r)), Some(f), Some(at)) = (lab.probe, lab.frame(), ctx.pointer_hover_pos()) else { return };
-    let n = &f.net;
-    let (nz, nr) = (f.nz(), f.nr());
-    if z < n.z[0] || z > n.z[nz] { return }
-    let i = n.z.partition_point(|v| *v <= z).clamp(1, nz) - 1;
-    let t = (z - n.z[i]) / (n.z[i + 1] - n.z[i]);
-    let s = r / (n.rw[i] + t * (n.rw[i + 1] - n.rw[i]));
-    if s > 1. { return }
-    let j = n.s.partition_point(|v| *v <= s).clamp(1, nr) - 1;
-    let c = &f.cells[i * nr + j];
+    let Some((i, j)) = f.net.find(z, r) else { return };
+    let c = &f.cells[i * f.nr() + j];
     let v = c[1].hypot(c[2]);
     egui::Area::new("probe".into()).fixed_pos(at + egui::vec2(16., 14.)).order(egui::Order::Tooltip).interactable(false).show(ctx, |ui| egui::Frame::popup(ui.style()).show(ui, |ui| {
         ui.set_max_width(210.);
@@ -333,8 +393,8 @@ fn steady_result(ui: &mut egui::Ui, lab: &mut Lab) {
             row(n, k * c.values[q], p.map(|p| k * p.values[q]), c.bands.map(|b| (k * b[q].0, k * b[q].1)), d, u);
         }
         // Attached: the steady solver's thrust less the air's push. Separated: only the resolved flow knows.
-        let attached = o.wall_p.last().is_some_and(|w| w.1 > 0.35 * lab.p_air());
-        let f = match lab.fine_now() { Some(r) if r.settled && (r.leaves.is_some() || !attached) => Some((r.thrust - lab.p_air() * o.exit_area) * o.kinetic_factor), r if attached && r.is_none_or(|r| r.settled && r.leaves.is_none() || !r.settled) => Some(c.values[2] - lab.p_air() * o.exit_area), _ => None };
+        let attached = o.feels_air() || o.wall_p.last().is_some_and(|w| w.1 > 0.35 * lab.p_air());
+        let f = match lab.fine_now() { Some(r) if r.settled && (r.leaves.is_some() || !attached) => Some((r.thrust - lab.p_air() * o.exit_area) * o.kinetic_factor), r if attached && r.is_none_or(|r| r.settled && r.leaves.is_none() || !r.settled) => (!o.feels_air() || (s.felt - lab.p_air()).abs() < 1.).then(|| c.values[2] - o.thrust_vac + o.thrust_at(lab.p_air())), _ => None };
         if let (Some(f), true) = (f, lab.p_air() > 1.) {
             row("Thrust at this altitude", f / 1e3, None, None, 2, "kN");
             row("Isp at this altitude", f / c.values[4] / 9.80665, None, None, 1, "s");
@@ -364,9 +424,10 @@ fn steady_result(ui: &mut egui::Ui, lab: &mut Lab) {
             let isp = r.thrust / r.flow / 9.80665;
             if r.leaves.is_none() { ui.colored_label(DIM, format!("Cross-check: the resolved flow alone gives {isp:.1} s before {} and chemistry losses; the same from the steady solver is {:.1} s.", if s.burn.is_some() { "evaporation" } else { "burning" }, o.isp_vac / o.kinetic_factor * s.burn.as_ref().map_or(1., |b| b.isp_efficiency[0] / b.vaporization_efficiency))); }
         }
-        None if o.wall_p.last().is_some_and(|w| w.1 <= 0.35 * lab.p_air()) => { ui.colored_label(WARN, "The flow would leave the wall at this altitude. The resolved flow is working out where."); }
+        None if !o.feels_air() && o.wall_p.last().is_some_and(|w| w.1 <= 0.35 * lab.p_air()) => { ui.colored_label(WARN, "The flow would leave the wall at this altitude. The resolved flow is working out where."); }
         _ => {}
     }
+    if let Some(b) = &o.base { ui.colored_label(DIM, format!("The flat end of the cut spike pushes with {:.2} kN in vacuum.", b.force / 1e3)); }
     if s.burn.is_some() && lab.fine_now().is_some() { ui.colored_label(DIM, "Uneven mixing is drawn as rings, fuel-rich in the middle. A real injector scatters it in small streaks, so read the size of the unevenness from the picture, not its place."); }
     if let Some(t) = &lab.trouble { ui.colored_label(WARN, t); }
     if let Some(t) = &lab.band_error { ui.colored_label(WARN, format!("No error band: {t}. The numbers are the quick look's.")); }
@@ -389,7 +450,7 @@ fn steady_result(ui: &mut egui::Ui, lab: &mut Lab) {
         plot(ui, &format!("Wall temperature, gas side, peak {:.0} K", w.sites.iter().map(|s| s.t_peak).fold(0., f64::max)), &z, &w.sites.iter().map(|s| s.t_peak).collect::<Vec<_>>(), Some((0., "throat")), None);
     }
     let x: Vec<f64> = o.wall_p.iter().map(|w| w.0).collect();
-    plot(ui, &format!("Heat flux along the wall, peak {:.1} MW/m2", o.layer.iter().map(|l| l.q).fold(0., f64::max) / 1e6), &x, &o.layer.iter().map(|l| l.q).collect::<Vec<_>>(), Some((0., "throat")), None);
+    plot(ui, &format!("Heat flux along the wall, peak {:.1} MW/m2", o.peak_heat() / 1e6), &x, &o.layer.iter().map(|l| l.q).collect::<Vec<_>>(), Some((0., "throat")), None);
     plot(ui, &format!("Pressure along the wall, from {:.1} bar", o.wall_p[0].1 / 1e5), &x, &o.wall_p.iter().map(|w| w.1).collect::<Vec<_>>(), Some((0., "throat")), None);
 }
 
@@ -406,7 +467,7 @@ pub fn all(ctx: &egui::Context, lab: &mut Lab) {
     let right = egui::Panel::right("results").resizable(false).exact_size(370.).show(&mut root, |ui| { egui::ScrollArea::vertical().show(ui, |ui| { ui.add_space(6.); steady_result(ui, lab); ui.separator(); sweep(ui, lab); }); }).response.rect.width();
     let bottom = egui::Panel::bottom("shape").resizable(false).exact_size(146.).show(&mut root, |ui| {
         ui.colored_label(DIM, "Drag the dots to reshape the wall. In the picture: point to read values, drag to move, scroll to zoom, right-click to reset.");
-        editor(ui, &mut lab.now);
+        if lab.now.spike.is_none() { editor(ui, &mut lab.now) } else if let Some(g) = &lab.got { spike_editor(ui, &mut lab.now, &g.frame.net, &g.inputs) }
     }).response.rect.height();
     egui::Panel::top("tools").resizable(false).show(&mut root, |ui| toolbar(ui, lab));
     if (lab.now, lab.km, lab.vacuum) != before { lab.touch(); }

@@ -1,12 +1,15 @@
 //! What the user has set up, and the solver runs it leads to.
 use crate::{resolve::*, runs::Desk, view::{Frame, Shown}};
 use bevy::prelude::Resource;
-use crucible::{assess::*, contour::Nozzle, cooling::{Cooling, Film, Place, Region, Regenerative, Size}, engine::*, injector::{Burning, Element, GasSide, Injector}, ledger::Ledger, plan::*, spec::*};
+use crucible::{assess::*, contour::Nozzle, cooling::{Cooling, Film, Place, Region, Regenerative, Size}, engine::*, injector::{Burning, Element, GasSide, Injector}, ledger::Ledger, plan::*, spec::*, spike::Profile};
 use serde::{Deserialize, Serialize};
 use std::{collections::BTreeMap, path::PathBuf, sync::{atomic::{AtomicBool, Ordering}, mpsc, Mutex}, time::Instant};
 
 #[derive(Clone, Copy, PartialEq, Serialize, Deserialize)]
-pub struct Inputs { pub kind: usize, pub ratio: f64, pub t_core: f64, pub p_mpa: f64, pub rt_mm: f64, pub contraction: f64, pub expansion: f64, pub chamber: f64, pub bell: bool, pub length: f64, pub start: f64, pub end: f64, pub half: f64, pub chart: bool, pub drawn: Option<[f64; 4]>, pub wall_t: f64, pub regen: bool, pub inj: Option<InjectorIn>, pub cool: CoolIn }
+pub struct Inputs { pub kind: usize, pub ratio: f64, pub t_core: f64, pub p_mpa: f64, pub rt_mm: f64, pub contraction: f64, pub expansion: f64, pub chamber: f64, pub bell: bool, pub length: f64, pub start: f64, pub end: f64, pub half: f64, pub chart: bool, pub drawn: Option<[f64; 4]>, pub wall_t: f64, pub regen: bool, pub inj: Option<InjectorIn>, pub cool: CoolIn, #[serde(default)] pub spike: Option<SpikeIn> }
+/// A plug nozzle: share of the full spike kept, tilt of the throat [deg] if set by hand, and its profile if not the ideal one.
+#[derive(Clone, Copy, PartialEq, Serialize, Deserialize)]
+pub struct SpikeIn { pub length: f64, pub tilt: Option<f64>, pub profile: Profile }
 #[derive(Clone, Copy, PartialEq, Serialize, Deserialize)]
 pub struct InjectorIn { pub element: Element, pub elements: Option<usize>, pub drop_ox: f64, pub drop_fuel: f64, pub gas: GasSide, pub recessed: bool }
 /// How the wall is cooled: 0 held at a temperature, 1 channels, 2 channels then a glowing skirt, 3 glowing, 4 ablative.
@@ -39,18 +42,18 @@ pub const KINDS: [(&str, &str, &str, f64); 6] = [
     ("Nuclear thermal (hot hydrogen)", "", "", 0.),
 ];
 impl Default for Inputs {
-    fn default() -> Self { Self { kind: 0, ratio: 5.5, t_core: 2700., p_mpa: 7., rt_mm: 60., contraction: 3.5, expansion: 20., chamber: 4., bell: true, length: 0.8, start: 28.8, end: 9., half: 15., chart: true, drawn: None, wall_t: 700., regen: true, inj: None, cool: CoolIn { kind: 1, metal: usize::MAX, channels: None, width: None, height: None, wall: None, inlet_mpa: None, film: 0., skirt: 10., burn_s: 100. } } }
+    fn default() -> Self { Self { kind: 0, ratio: 5.5, t_core: 2700., p_mpa: 7., rt_mm: 60., contraction: 3.5, expansion: 20., chamber: 4., bell: true, length: 0.8, start: 28.8, end: 9., half: 15., chart: true, drawn: None, wall_t: 700., regen: true, inj: None, cool: CoolIn { kind: 1, metal: usize::MAX, channels: None, width: None, height: None, wall: None, inlet_mpa: None, film: 0., skirt: 10., burn_s: 100. }, spike: None } }
 }
 impl Inputs {
     pub fn nuclear(&self) -> bool { self.kind == KINDS.len() - 1 }
     pub fn spec(&self) -> Spec {
         let k = KINDS[self.kind];
         let feed = if self.nuclear() { Feed::Heated { gas: "H2".into(), temperature_k: self.t_core } } else { Feed::Burned { oxidizer: k.1.into(), fuel: BTreeMap::from([(k.2.into(), 1.)]), mixture_ratio: self.ratio } };
-        let nozzle = if let Some(radii) = self.drawn { NozzleSpec::Drawn { start_deg: self.start, length: self.length, radii } } else if !self.bell { NozzleSpec::Cone { half_deg: self.half } } else if self.chart { NozzleSpec::RaoBell { length: self.length } } else { NozzleSpec::Bell { start_deg: self.start, end_deg: self.end, length: self.length } };
+        let nozzle = if let Some(k) = self.spike { NozzleSpec::Spike { length: k.length, tilt_deg: k.tilt, profile: k.profile } } else if let Some(radii) = self.drawn { NozzleSpec::Drawn { start_deg: self.start, length: self.length, radii } } else if !self.bell { NozzleSpec::Cone { half_deg: self.half } } else if self.chart { NozzleSpec::RaoBell { length: self.length } } else { NozzleSpec::Bell { start_deg: self.start, end_deg: self.end, length: self.length } };
         Spec {
             name: k.0.into(), feed, pressure_mpa: self.p_mpa, burning: None, uncertain: BTreeMap::new(),
             shape: Shape { throat_radius_mm: self.rt_mm, contraction: self.contraction, expansion: self.expansion, cylinder: self.chamber, converge_deg: 30., upstream_radius: 1.5, downstream_radius: 0.382, nozzle },
-            wall: WallSpec { temperature_k: self.wall_t, regenerative: self.regen && self.cool.kind == 0, cooling: self.cool.build(if self.nuclear() { "H2(L)" } else { k.2 }) },
+            wall: WallSpec { temperature_k: self.wall_t, regenerative: self.regen && (self.cool.kind == 0 || self.spike.is_some()), cooling: self.cool.build(if self.nuclear() { "H2(L)" } else { k.2 }).filter(|_| self.spike.is_none()) },
             injector: self.inj.filter(|_| !self.nuclear()).map(|j| Injector { elements: j.elements, drop_oxidizer: j.drop_ox, drop_fuel: j.drop_fuel, recessed: j.recessed, film: self.cool.film, ..Injector::new(j.element, j.gas) }),
         }
     }
@@ -86,7 +89,7 @@ impl Card {
         Card { values: b.map(|b| b.map_or(f64::NAN, |b| b.central)), bands: Some(b.map(|b| b.map_or((f64::NAN, f64::NAN), |b| (b.lo(), b.hi())))), t: a.chamber_temperature, heat: a.wall_heat_w, ideal: a.ideal_isp, ledger: a.ledger }
     }
 }
-pub struct Solved { pub inputs: Inputs, pub out: Outcome, pub frame: Frame, pub seconds: f64, pub card: Card, pub full: Option<Assessment>, pub notes: Vec<String>, pub burn: Option<Burning> }
+pub struct Solved { pub inputs: Inputs, pub out: Outcome, pub frame: Frame, pub seconds: f64, pub card: Card, pub full: Option<Assessment>, pub notes: Vec<String>, pub burn: Option<Burning>, /** Outside pressure the picture is for: 0 unless the inside feels it. */ pub felt: f64 }
 pub type Wait<T> = Option<Mutex<mpsc::Receiver<T>>>;
 
 /// The compute the user allows, and what is done with it.
@@ -106,10 +109,10 @@ pub struct Compute {
 pub enum Knob { Ratio, Pressure, Expansion, Contraction, Chamber, Throat, Length }
 impl Knob {
     pub const ALL: [Knob; 7] = [Knob::Ratio, Knob::Pressure, Knob::Expansion, Knob::Contraction, Knob::Chamber, Knob::Throat, Knob::Length];
-    pub fn name(self) -> &'static str { match self { Knob::Ratio => "Mixture ratio", Knob::Pressure => "Chamber pressure (MPa)", Knob::Expansion => "Expansion ratio", Knob::Contraction => "Contraction ratio", Knob::Chamber => "Chamber length (throat radii)", Knob::Throat => "Throat radius (mm)", Knob::Length => "Nozzle length (% of a cone)" } }
-    fn get(self, i: &Inputs) -> f64 { match self { Knob::Ratio => i.ratio, Knob::Pressure => i.p_mpa, Knob::Expansion => i.expansion, Knob::Contraction => i.contraction, Knob::Chamber => i.chamber, Knob::Throat => i.rt_mm, Knob::Length => i.length * 100. } }
-    fn set(self, i: &mut Inputs, v: f64) { match self { Knob::Ratio => i.ratio = v, Knob::Pressure => i.p_mpa = v, Knob::Expansion => { i.expansion = v; if i.bell && i.chart && i.drawn.is_none() { if let Nozzle::Bell { start_deg, end_deg, .. } = crucible::design::rao_bell(v, 0.8) { (i.start, i.end) = (start_deg, end_deg); } } } Knob::Contraction => i.contraction = v, Knob::Chamber => i.chamber = v, Knob::Throat => i.rt_mm = v, Knob::Length => { i.length = v / 100.; i.chart = false; } } }
-    fn range(self, i: &Inputs) -> (f64, f64) { let v = self.get(i); match self { Knob::Ratio => (0.6 * v, 1.5 * v), Knob::Length => (55., 110.), Knob::Contraction => (1.8, 8.), Knob::Chamber => (1., 10.), Knob::Expansion => ((0.3 * v).max(4.), (3. * v).min(200.)), _ => (0.35 * v, (2.5 * v).min(if self == Knob::Pressure { 25. } else { 500. })) } }
+    pub fn name(self) -> &'static str { match self { Knob::Ratio => "Mixture ratio", Knob::Pressure => "Chamber pressure (MPa)", Knob::Expansion => "Expansion ratio", Knob::Contraction => "Contraction ratio", Knob::Chamber => "Chamber length (throat radii)", Knob::Throat => "Throat radius (mm)", Knob::Length => "Nozzle length (% of a cone, or of the full spike)" } }
+    fn get(self, i: &Inputs) -> f64 { match self { Knob::Ratio => i.ratio, Knob::Pressure => i.p_mpa, Knob::Expansion => i.expansion, Knob::Contraction => i.contraction, Knob::Chamber => i.chamber, Knob::Throat => i.rt_mm, Knob::Length => i.spike.map_or(i.length, |k| k.length) * 100. } }
+    fn set(self, i: &mut Inputs, v: f64) { match self { Knob::Ratio => i.ratio = v, Knob::Pressure => i.p_mpa = v, Knob::Expansion => { i.expansion = v; if i.bell && i.chart && i.drawn.is_none() { if let Nozzle::Bell { start_deg, end_deg, .. } = crucible::design::rao_bell(v, 0.8) { (i.start, i.end) = (start_deg, end_deg); } } } Knob::Contraction => i.contraction = v, Knob::Chamber => i.chamber = v, Knob::Throat => i.rt_mm = v, Knob::Length => if let Some(k) = &mut i.spike { k.length = v / 100. } else { i.length = v / 100.; i.chart = false; } } }
+    fn range(self, i: &Inputs) -> (f64, f64) { let v = self.get(i); match self { Knob::Ratio => (0.6 * v, 1.5 * v), Knob::Length => if i.spike.is_some() { (10., 100.) } else { (55., 110.) }, Knob::Contraction => (1.8, 8.), Knob::Chamber => (1., 10.), Knob::Expansion => ((0.3 * v).max(4.), (3. * v).min(200.)), _ => (0.35 * v, (2.5 * v).min(if self == Knob::Pressure { 25. } else { 500. })) } }
 }
 /// One point of a sweep: the setting, vacuum Isp, Isp at the chosen altitude (none if the flow would separate), thrust, peak heat flux.
 pub type Point = (f64, f64, Option<f64>, f64, f64);
@@ -119,7 +122,7 @@ pub struct Sweep { pub base: Inputs, pub points: Vec<Point> }
 #[derive(Resource)]
 pub struct Lab {
     pub now: Inputs, pub compute: Compute, pub flat: bool, pub shown: Shown, pub tracers: bool, pub km: f64, pub vacuum: bool,
-    sent: Option<Inputs>, pub job: Wait<Result<Solved, String>>, pub band: Wait<(Inputs, Result<(Assessment, Option<Outcome>), String>)>, stop: &'static AtomicBool, pub band_error: Option<String>, band_for: Option<(Inputs, Compute)>, moved: Instant, pub plan: Option<Plan>, pilot: Option<f64>,
+    sent: Option<(Inputs, f64)>, pub job: Wait<Result<Solved, String>>, pub band: Wait<(Inputs, Result<(Assessment, Option<Outcome>), String>)>, stop: &'static AtomicBool, pub band_error: Option<String>, band_for: Option<(Inputs, Compute)>, moved: Instant, pub plan: Option<Plan>, pilot: Option<f64>,
     pub got: Option<Solved>, pub pinned: Option<Card>, pub error: Option<String>, pub saved: Option<PathBuf>,
     /// The resolved flow: the chip's worker, what it was asked for, and its newest answer for the engine on show.
     chip: Mutex<Chip>, asked: Vec<Task>, pub fine: Option<Resolved>, fine_for: Option<Inputs>, pub progress: Option<f32>, pub trouble: Option<String>, pub chip_name: String, next_id: u64, pace: f64,
@@ -189,10 +192,10 @@ impl Lab {
                 let mut i = base;
                 knob.set(&mut i, v);
                 let spec = i.spec();
-                let o = std::panic::catch_unwind(|| run(&spec.engine(), &Settings { nr: 12, ..Default::default() })).ok().filter(|o| o.converged)?;
+                let o = std::panic::catch_unwind(|| run(&spec.engine(), &Settings { nr: 12, outside: air_for(p_air), ..Default::default() })).ok().filter(|o| o.converged)?;
                 let n = numbers(&o, spec.burning_range()[0]);
-                let here = (o.wall_p.last()?.1 > 0.35 * p_air).then(|| (n[2] - p_air * o.exit_area) / n[4] / 9.80665);
-                Some((v, n[0], here, n[2], o.layer.iter().map(|l| l.q).fold(0., f64::max)))
+                let here = (o.feels_air() || o.wall_p.last()?.1 > 0.35 * p_air).then(|| o.thrust_at(p_air) / n[4] / 9.80665);
+                Some((v, n[0], here, n[2], o.peak_heat()))
             }).collect());
             let _ = tx.send(Sweep { base, points });
         });
@@ -218,24 +221,28 @@ impl Lab {
         if let Some(r) = done {
             self.job = None;
             match r {
-                Ok(s) => { self.pilot = Some(s.seconds / (12f64.powi(3))); self.got = Some(s); self.error = None; self.dirty = true; }
+                Ok(mut s) => {
+                    self.pilot = Some(s.seconds / (12f64.powi(3)));
+                    // Only the altitude changed: the numbers in vacuum and at sea level, and their bands, still stand.
+                    if let Some(old) = self.got.take().filter(|o| o.inputs == s.inputs && o.full.is_some()) { (s.card, s.full, s.notes) = (old.card, old.full, old.notes); }
+                    self.got = Some(s); self.error = None; self.dirty = true; }
                 Err(e) => self.error = Some(e),
             }
         }
-        if self.job.is_none() && self.sent != Some(self.now) {
+        if self.job.is_none() && self.sent != Some((self.now, self.felt())) {
             let (tx, rx) = mpsc::channel();
-            let i = self.now;
+            let (i, felt) = (self.now, self.felt());
             std::thread::spawn(move || {
                 let t = Instant::now();
                 let spec = i.spec();
-                let r = std::panic::catch_unwind(|| run(&spec.engine(), &Settings { nr: 12, ..Default::default() }));
+                let r = std::panic::catch_unwind(|| run(&spec.engine(), &Settings { nr: 12, outside: air_for(felt), ..Default::default() }));
                 let _ = tx.send(match r {
-                    Ok(o) if o.converged && o.isp_vac.is_finite() => Ok(Solved { inputs: i, seconds: t.elapsed().as_secs_f64(), card: Card::quick(&spec, &o), notes: warnings(&spec, &o), frame: Frame::steady(&o), burn: spec.burn(), out: o, full: None }),
+                    Ok(o) if o.converged && o.isp_vac.is_finite() => Ok(Solved { inputs: i, seconds: t.elapsed().as_secs_f64(), card: Card::quick(&spec, &o), notes: warnings(&spec, &o), frame: Frame::steady(&o, felt), burn: spec.burn(), out: o, full: None, felt }),
                     Ok(_) => Err("The flow did not settle for this shape. The picture shows the last engine that did.".into()),
                     Err(_) => Err("This combination is outside what the gas model covers. The picture shows the last engine that worked.".into()),
                 });
             });
-            (self.job, self.sent, self.moved, self.saved) = (Some(Mutex::new(rx)), Some(i), Instant::now(), None);
+            (self.job, self.sent, self.moved, self.saved) = (Some(Mutex::new(rx)), Some((i, felt)), Instant::now(), None);
         }
         // Once the shape has been left alone, spend the budget on it.
         let done = self.band.as_ref().and_then(|j| j.lock().unwrap().try_recv().ok());
@@ -244,7 +251,8 @@ impl Lab {
             match (&mut self.got, r) {
                 (Some(s), Ok((a, o))) if s.inputs == i => {
                     (s.card, s.notes) = (Card::assessed(&a), a.warnings.clone());
-                    if let Some(o) = o { (s.frame, s.out) = (Frame::steady(&o), o); }
+                    // A plug nozzle's picture stays the quick one unless this run knows the altitude on show.
+                    if let Some(o) = o.filter(|o| !o.feels_air() || o.outside.iter().any(|q| (q.0 - s.felt).abs() < 1.)) { (s.frame, s.out) = (Frame::steady(&o, s.felt), o); }
                     (s.full, self.band_error, self.dirty) = (Some(a), None, true);
                 }
                 (_, Err(e)) if i == self.now && e != "stopped" => self.band_error = Some(e),
@@ -253,7 +261,8 @@ impl Lab {
         }
         let want = (self.now, self.compute);
         let ready = self.got.as_ref().is_some_and(|s| s.inputs == self.now) && self.job.is_none();
-        if ready && self.moved.elapsed().as_secs_f64() > 0.8 {
+        // The resolved flow knows one wall around an axis, no spike.
+        if ready && self.now.spike.is_none() && self.moved.elapsed().as_secs_f64() > 0.8 {
             // First a coarse resolved flow within seconds, then the one the budget allows.
             let full = self.fine_nr();
             let have = self.fine.as_ref().filter(|f| self.fine_for == Some(self.now) && f.p_air == self.p_air()).map_or(0, |f| f.nr);
@@ -275,9 +284,13 @@ impl Lab {
             (self.band, self.band_for, self.plan, self.band_error) = (Some(Mutex::new(rx)), Some(want), (!c.away || !c.auto).then_some(p), None);
         }
     }
+    /// The outside pressure the engine's inside feels: a plug nozzle's jet is shaped by it, a full bell's is not.
+    pub fn felt(&self) -> f64 { if self.now.spike.is_some() { self.p_air() } else { 0. } }
     pub fn touch(&mut self) { self.moved = Instant::now(); }
     /// The resolved answer, if it is for the engine and altitude on show.
     pub fn fine_now(&self) -> Option<&Resolved> { self.fine.as_ref().filter(|f| self.fine_for == Some(self.now) && f.p_air == self.p_air()) }
 }
+/// Outside pressures to solve a plug nozzle at: sea level always, for its numbers, and the one on show.
+fn air_for(felt: f64) -> [f64; 4] { [101_325., if felt > 1. && (felt - 101_325.).abs() > 1. { felt } else { 0. }, 0., 0.] }
 /// Whether two compute settings lead to the same steady run (the live ones do not matter).
 fn same(a: &Compute, b: &Compute) -> bool { a.auto == b.auto && a.away == b.away && if a.auto { a.budget == b.budget } else { a.manual == b.manual } }

@@ -88,7 +88,7 @@ impl Desk {
         let (tx, rx) = mpsc::channel();
         std::thread::spawn(move || {
             let o = std::panic::catch_unwind(|| assume::solve(&s.engine, &s.assume, &Settings { nr, parallel: true, ..Default::default() }));
-            let _ = tx.send(match o { Ok(o) if o.converged => Ok(Opened { id, key, name, frame: Frame::steady(&o), nr, full }), _ => Err("The flow inside this engine could not be drawn.".into()) });
+            let _ = tx.send(match o { Ok(o) if o.converged => Ok(Opened { id, key, name, frame: Frame::steady(&o, 0.), nr, full }), _ => Err("The flow inside this engine could not be drawn.".into()) });
         });
         self.opening = Some(Mutex::new(rx));
     }
@@ -195,7 +195,7 @@ fn list(ui: &mut egui::Ui, lab: &mut Lab) {
 /// An engine in one line.
 fn engine(s: &Spec) -> String {
     let feed = match &s.feed { Feed::Burned { oxidizer, fuel, mixture_ratio } => format!("{} and {} at {mixture_ratio:.2}", oxidizer.replace("(L)", ""), fuel.keys().map(|k| k.replace("(L)", "")).collect::<Vec<_>>().join(" + ")), Feed::Heated { gas, temperature_k } => format!("{gas} heated to {temperature_k:.0} K") };
-    let n = match s.shape.nozzle { NozzleSpec::RaoBell { length } => format!("Rao bell, {:.0}% long", 100. * length), NozzleSpec::Bell { length, .. } => format!("bell, {:.0}% long", 100. * length), NozzleSpec::Cone { half_deg } => format!("{half_deg:.0} degree cone"), NozzleSpec::Drawn { .. } => "drawn wall".into(), #[allow(unreachable_patterns)] _ => "special nozzle".into() };
+    let n = match s.shape.nozzle { NozzleSpec::RaoBell { length } => format!("Rao bell, {:.0}% long", 100. * length), NozzleSpec::Bell { length, .. } => format!("bell, {:.0}% long", 100. * length), NozzleSpec::Cone { half_deg } => format!("{half_deg:.0} degree cone"), NozzleSpec::Drawn { .. } => "drawn wall".into(), NozzleSpec::Spike { length, .. } => format!("aerospike, {:.0}% of its spike", 100. * length) };
     format!("{feed}, {:.2} MPa, throat {:.1} mm, expansion {:.1}, {n}", s.pressure_mpa, s.shape.throat_radius_mm, s.shape.expansion)
 }
 

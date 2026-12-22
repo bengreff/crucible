@@ -91,6 +91,8 @@ pub struct Field {
     pub rw: Vec<f64>,
     /// Corners of the cells, (nz + 1) * (nr + 1) points as (z, r): the full shape, for engines that `z` and `rw` cannot describe.
     pub nodes: Vec<[f64; 2]>,
+    /// Whether the inner and the outer edge are metal, cell by cell from the injector on. The rest is axis or open.
+    pub solid: [Vec<bool>; 2],
     /// density, axial speed, radial speed, pressure, temperature, Mach number per cell (index i * nr + j).
     pub cells: Vec<[f64; 6]>,
 }
@@ -131,6 +133,8 @@ pub struct Outcome {
     pub outside: Vec<(f64, f64)>,
     /// The flat end of a cut-off plug.
     pub base: Option<Base>,
+    /// The inside of a plug nozzle at each of those pressures but vacuum, which is `field`.
+    pub skies: Vec<(f64, Field)>,
 }
 /// One wall from upstream to downstream.
 #[derive(Clone, Debug)]
@@ -146,6 +150,19 @@ pub struct WallLine {
 #[derive(Clone, Copy, Debug)]
 pub struct Base { pub area: f64, pub pressure: f64, pub force: f64, /** What the pressure would be if the wake were closed. */ pub closed: f64, /** Pressure and Mach number of the flow where the plug ends. */ pub end: [f64; 2] }
 impl Outcome {
+    /// Whether the outside pressure was solved for, and not only subtracted: plug nozzles.
+    pub fn feels_air(&self) -> bool { !self.outside.is_empty() }
+    /// Highest heat flux on any wall [W/m^2].
+    pub fn peak_heat(&self) -> f64 { self.lines.iter().flat_map(|l| &l.layer).map(|l| l.q).fold(0., f64::max) }
+    /// Mach number beside a wall, cell by cell.
+    pub fn mach_along(&self, side: Side) -> impl Iterator<Item = f64> + '_ {
+        let (nr, j) = (self.field.nr, if side == Side::Body { 0 } else { self.field.nr - 1 });
+        (0..self.field.nz).map(move |i| self.field.cells[i * nr + j][5])
+    }
+    /// The inside at the solved outside pressure nearest to this one.
+    pub fn picture(&self, ambient: f64) -> &Field {
+        self.skies.iter().map(|q| (q.0, &q.1)).chain([(0., &self.field)]).min_by(|a, b| (a.0 - ambient).abs().total_cmp(&(b.0 - ambient).abs())).unwrap().1
+    }
     /// Net thrust in surroundings at this pressure. For a plug nozzle it is interpolated between the solved pressures.
     pub fn thrust_at(&self, ambient: f64) -> f64 {
         if self.outside.len() < 2 { return self.thrust_vac - ambient * self.exit_area }
@@ -366,9 +383,20 @@ pub fn run(e: &Engine, s: &Settings) -> Outcome {
     let (mut wall_t, mut walls, mut wall_trouble) = (e.wall_t.clone(), None, None);
     let (mut thrust, mut mdot) = first;
     let mut lines: Vec<WallLine> = vec![];
-    let (mut outside, mut air) = (vec![], vec![]);
+    let (mut outside, mut air, mut skies) = (vec![], vec![], vec![]);
     let mut base = None;
     let broken = std::cell::Cell::new(false);
+    let picture = |f: &Gasflow| -> Field {
+        let (m, table) = (&f.mesh, f.medium.table);
+        let cells = f.w.iter().map(|w| {
+            let (p, a) = table.p_a(w[0], w[3]);
+            [w[0], w[1], w[2], p, table.t_s(w[0], w[3]).0, (w[1] * w[1] + w[2] * w[2]).sqrt() / a]
+        }).collect();
+        let rail = |i: usize| m.nodes[i * (m.nj + 1) + m.nj];
+        let mut solid = [vec![false; m.ni], vec![false; m.ni]];
+        for q in &m.faces { if let Side::Body | Side::Shell = q.side { solid[(q.side == Side::Shell) as usize][q.l as usize / m.nj] = true } }
+        Field { nz: m.ni, nr: m.nj, z: (0..=m.ni).map(|i| rail(i)[0]).collect(), rw: (0..=m.ni).map(|i| rail(i)[1]).collect(), nodes: m.nodes.clone(), solid, cells }
+    };
     // Wall layers on a settled flow, and the cooled wall they lead to.
     let layers = |f: &Gasflow, g: &Gas, lt: &LayerTable, wall_t: &[(f64, f64)]| -> Vec<WallLine> {
         walls_of.iter().map(|side| {
@@ -471,6 +499,7 @@ pub fn run(e: &Engine, s: &Settings) -> Outcome {
                 let (t, b) = pushed(&f, &place(&gas.isen, *p).region, &l, *p);
                 outside.push((*p, t));
                 air.push((*p, l, b));
+                skies.push((*p, picture(&f)));
             }
         }
     } else if e.plug.is_some() {
@@ -486,6 +515,7 @@ pub fn run(e: &Engine, s: &Settings) -> Outcome {
             let (t, b) = pushed(&f, &place(&gas.isen, *p).region, &[], *p);
             outside.push((*p, t));
             air.push((*p, vec![], b));
+            skies.push((*p, picture(&f)));
         }
     }
     if s.friction || e.plug.is_some() { ledger.book(thrust, mdot, |l| &mut l.friction) }
@@ -548,12 +578,6 @@ pub fn run(e: &Engine, s: &Settings) -> Outcome {
         thrust *= kinetic_factor;
     }
 
-    let m = &flow.mesh;
-    let cells = flow.w.iter().map(|w| {
-        let (p, a) = used.table.p_a(w[0], w[3]);
-        [w[0], w[1], w[2], p, used.table.t_s(w[0], w[3]).0, (w[1] * w[1] + w[2] * w[2]).sqrt() / a]
-    }).collect();
-    let rail = |i: usize| m.nodes[i * (m.nj + 1) + m.nj];
     let primary = |l: &[WallLine]| l.iter().find(|l| l.side == main).cloned();
     if lines.is_empty() {
         lines = walls_of.iter().map(|side| WallLine { side: *side, at: places(&flow, *side), p: edges(&flow, &used.isen, *side, throat_t).iter().map(|q| q.p).collect(), layer: vec![], heat: 0., lacking: vec![] }).collect();
@@ -570,7 +594,7 @@ pub fn run(e: &Engine, s: &Settings) -> Outcome {
         inviscid_isp,
         kinetic_factor,
         heat: lines.iter().map(|l| l.heat).sum(),
-        field: Field { nz: m.ni, nr: m.nj, z: (0..=m.ni).map(|i| rail(i)[0]).collect(), rw: (0..=m.ni).map(|i| rail(i)[1]).collect(), nodes: m.nodes.clone(), cells },
+        field: picture(&flow),
         steps,
         converged: ok && !broken.get() && thrust.is_finite(),
         wall_p: line.at.iter().zip(&line.p).map(|(x, p)| (x[0], *p)).collect(),
@@ -584,5 +608,6 @@ pub fn run(e: &Engine, s: &Settings) -> Outcome {
         outside,
         air,
         base,
+        skies,
     }
 }

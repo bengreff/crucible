@@ -39,6 +39,9 @@ fn main() {
     if let Some(v) = after("--engine") { lab.now.kind = v.parse().unwrap(); lab.now.ratio = lab::KINDS[lab.now.kind].3; }
     if let Some(v) = after("--film") { lab.now.cool.film = v.parse().unwrap(); }
     lab.now.expansion = after("--expansion").map_or(lab.now.expansion, |v| v.parse().unwrap());
+    // `--spike SHARE`: an aerospike with this share of its spike kept; `--km KM`: the altitude.
+    if let Some(v) = after("--spike") { lab.now.spike = Some(lab::SpikeIn { length: v.parse().unwrap(), tilt: None, profile: Default::default() }); }
+    if let Some(v) = after("--km") { lab.km = v.parse().unwrap(); }
     if let Some(v) = after("--show") { lab.shown = Shown::ALL[v.parse::<usize>().unwrap()]; }
     if has("--injector") { lab.now.inj = Some(lab::InjectorIn { element: crucible::injector::Element::ShearCoax, elements: Some(120), drop_ox: 0.2, drop_fuel: 0.2, gas: crucible::injector::GasSide::Fuel, recessed: false }); }
     if has("--away") { lab.compute.away = true; }
@@ -193,7 +196,7 @@ fn mouse(mut shot: ResMut<Shot>, lab: Res<Lab>, window: Single<Entity, With<Prim
 }
 fn shoot(mut shot: ResMut<Shot>, lab: Res<Lab>, time: Res<Time>, mut commands: Commands) {
     let Some(p) = shot.path.clone() else { return };
-    let ready = lab.got.as_ref().is_some_and(|s| s.full.is_some() && s.inputs == lab.now) && lab.fine_now().is_some() || shot.early && lab.got.is_some() || lab.desk.on && lab.desk.settled();
+    let ready = lab.got.as_ref().is_some_and(|s| s.full.is_some() && s.inputs == lab.now) && (lab.fine_now().is_some() || lab.now.spike.is_some()) || shot.early && lab.got.is_some() || lab.desk.on && lab.desk.settled();
     if shot.drag.is_some() || !ready || shot.frames > 0 { return }
     // Counted in seconds: off screen, frames go by as fast as they can be drawn.
     shot.wait -= time.delta_secs();

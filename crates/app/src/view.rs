@@ -3,20 +3,54 @@ use bevy::{asset::{embedded_asset, RenderAssetUsages}, mesh::{Indices, Primitive
 use crucible::engine::Outcome;
 use std::{f32::consts::PI, sync::Arc};
 
-/// The grid a picture lives on: planes, wall radius, and ring edges as a share of it.
+/// The grid a picture lives on: the corners of its cells as (z, r) in meters, `nr + 1` to a line across the flow, from the inner edge out.
 #[derive(Debug, Default, PartialEq)]
-pub struct Net { pub z: Vec<f64>, pub rw: Vec<f64>, pub s: Vec<f64> }
+pub struct Net { pub nz: usize, pub nr: usize, pub at: Vec<[f64; 2]>, /** Whether the inner and the outer edge are metal, cell by cell. */ pub solid: [Vec<bool>; 2] }
+impl Net {
+    /// One wall around an axis: planes, wall radius, and ring edges as a share of it.
+    pub fn round(z: &[f64], rw: &[f64], s: &[f64]) -> Self {
+        let nz = z.len() - 1;
+        Net { nz, nr: s.len() - 1, at: z.iter().zip(rw).flat_map(|(z, r)| s.iter().map(move |s| [*z, r * s])).collect(), solid: [vec![false; nz], vec![true; nz]] }
+    }
+    pub fn node(&self, i: usize, j: usize) -> [f64; 2] { self.at[i * (self.nr + 1) + j] }
+    /// A point of the grid by its place in it, counted in cells.
+    fn place(&self, x: f64, y: f64) -> [f64; 2] {
+        let (i, j) = ((x.max(0.) as usize).min(self.nz - 1), (y.max(0.) as usize).min(self.nr - 1));
+        let (f, g) = (x - i as f64, y - j as f64);
+        let c = [self.node(i, j), self.node(i + 1, j), self.node(i, j + 1), self.node(i + 1, j + 1)];
+        std::array::from_fn(|k| (1. - g) * ((1. - f) * c[0][k] + f * c[1][k]) + g * ((1. - f) * c[2][k] + f * c[3][k]))
+    }
+    /// How the place in the grid changes along z and r there: [di/dz, di/dr, dj/dz, dj/dr], from the corners `d` cells either side.
+    fn slopes(&self, i: usize, j: usize) -> [f64; 4] {
+        let (a, b, c, d) = (i.saturating_sub(1), (i + 1).min(self.nz), j.saturating_sub(1), (j + 1).min(self.nr));
+        let (l, r, u, v) = (self.node(a, j), self.node(b, j), self.node(i, c), self.node(i, d));
+        let along: [f64; 2] = std::array::from_fn(|k| (r[k] - l[k]) / (b - a) as f64);
+        let over: [f64; 2] = std::array::from_fn(|k| (v[k] - u[k]) / (d - c) as f64);
+        let det = along[0] * over[1] - along[1] * over[0];
+        [over[1] / det, -over[0] / det, -along[1] / det, along[0] / det]
+    }
+    /// The cell that holds a point.
+    pub fn find(&self, z: f64, r: f64) -> Option<(usize, usize)> {
+        (0..self.nz).flat_map(|i| (0..self.nr).map(move |j| (i, j))).find(|(i, j)| {
+            let c = [self.node(*i, *j), self.node(i + 1, *j), self.node(i + 1, j + 1), self.node(*i, j + 1)];
+            (0..4).all(|k| { let (a, b) = (c[k], c[(k + 1) % 4]); (b[0] - a[0]) * (r - a[1]) - (b[1] - a[1]) * (z - a[0]) >= 0. })
+        })
+    }
+    pub fn top(&self) -> f64 { self.at.iter().map(|q| q[1]).fold(0., f64::max) }
+    fn ends(&self) -> (f64, f64) { self.at.iter().fold((f64::MAX, f64::MIN), |(a, b), q| (a.min(q[0]), b.max(q[0]))) }
+}
 /// One picture of the flow, whichever solver made it. Cells as `crucible_live::Snapshot`.
 #[derive(Clone, Debug)]
 pub struct Frame { pub net: Arc<Net>, pub cells: Arc<Vec<[f32; 12]>> }
 impl Frame {
-    pub fn steady(o: &Outcome) -> Self {
-        let f = &o.field;
+    /// The steady solver's flow at this outside pressure [Pa], which only a plug nozzle's inside knows about.
+    pub fn steady(o: &Outcome, ambient: f64) -> Self {
+        let f = o.picture(ambient);
         let cells = f.cells.iter().map(|c| { let v = c[1].hypot(c[2]); [c[0], c[1], c[2], c[3], 0., 0., 0., 0., c[4], if c[5] > 0. { v / c[5] } else { 1. }, 0., 0.].map(|v| v as f32) }).collect();
-        Frame { net: Arc::new(Net { z: f.z.clone(), rw: f.rw.clone(), s: (0..=f.nr).map(|j| j as f64 / f.nr as f64).collect() }), cells: Arc::new(cells) }
+        Frame { net: Arc::new(Net { nz: f.nz, nr: f.nr, at: f.nodes.clone(), solid: f.solid.clone() }), cells: Arc::new(cells) }
     }
-    pub fn nz(&self) -> usize { self.net.z.len() - 1 }
-    pub fn nr(&self) -> usize { self.net.s.len() - 1 }
+    pub fn nz(&self) -> usize { self.net.nz }
+    pub fn nr(&self) -> usize { self.net.nr }
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -94,24 +128,23 @@ pub fn image(f: &Frame, shown: Shown) -> Image {
 pub fn gain(f: &Frame) -> f32 {
     let (nz, nr) = (f.nz(), f.nr());
     let step = (nz * nr / 20000).max(1);
-    let l = |k: usize| f.cells[k][0].max(1e-12).ln();
-    let mut v: Vec<f32> = (nr..(nz - 1) * nr).step_by(step).filter(|k| k % nr + 1 < nr && k % nr > 0).map(|k| {
-        let (i, j) = (k / nr, k % nr);
-        let (dz, dr) = (f.net.z[i + 1] - f.net.z[i], (f.net.s[j + 1] - f.net.s[j]) * f.net.rw[i]);
-        ((l(k + nr) - l(k - nr)) / (2. * dz as f32)).hypot((l(k + 1) - l(k - 1)) / (2. * dr as f32))
+    let l = |k: usize| f.cells[k][0].max(1e-12).ln() as f64;
+    let mut v: Vec<f64> = (nr..(nz - 1) * nr).step_by(step).filter(|k| k % nr + 1 < nr && k % nr > 0).map(|k| {
+        let m = f.net.slopes(k / nr, k % nr);
+        let (di, dj) = (0.5 * (l(k + nr) - l(k - nr)), 0.5 * (l(k + 1) - l(k - 1)));
+        (di * m[0] + dj * m[2]).hypot(di * m[1] + dj * m[3])
     }).filter(|v| v.is_finite()).collect();
     if v.is_empty() { return 1. }
-    v.sort_by(f32::total_cmp);
-    0.9 / v[v.len() * 85 / 100].max(1e-6)
+    v.sort_by(f64::total_cmp);
+    (0.9 / v[v.len() * 85 / 100].max(1e-6)) as f32
 }
 
 /// The opening faces the camera: this many radians of wall are removed, centered on +z.
 const CUT: f32 = 1.9;
 /// Scene units per meter, and the axial center, so every engine fills the view.
 pub fn scale(n: &Net) -> (f32, f64) {
-    let (a, b) = (n.z[0], n.z[n.z.len() - 1]);
-    let r = n.rw.iter().copied().fold(0., f64::max);
-    ((6. / (b - a).max(2.4 * r)) as f32, 0.5 * (a + b))
+    let (a, b) = n.ends();
+    ((6. / (b - a).max(2.4 * n.top())) as f32, 0.5 * (a + b))
 }
 fn on(a: f32, x: f32, r: f32) -> [f32; 3] { [x, r * a.cos(), r * a.sin()] }
 fn mesh(pos: Vec<[f32; 3]>, nor: Vec<[f32; 3]>, col: Vec<[f32; 4]>, idx: Vec<u32>) -> Mesh {
@@ -120,51 +153,71 @@ fn mesh(pos: Vec<[f32; 3]>, nor: Vec<[f32; 3]>, col: Vec<[f32; 4]>, idx: Vec<u32
 fn linear(c: [f32; 3]) -> [f32; 4] { let l = Color::srgb(c[0], c[1], c[2]).to_linear(); [l.red, l.green, l.blue, 1.] }
 /// Angles of the two cut faces: straight up and down when flat.
 fn faces(flat: bool) -> [f32; 2] { if flat { [0., PI] } else { [PI / 2. + CUT / 2., PI / 2. - CUT / 2.] } }
-fn thickness(n: &Net) -> f32 { 0.035 * n.rw.iter().copied().fold(0., f64::max) as f32 * scale(n).0 }
+fn thickness(n: &Net) -> f64 { 0.035 * n.top() }
 
-/// The wall: a shell with the front cut away, or just its two edges when flat.
+/// The metal: shells with the front cut away, or just their edges when flat, a filled spike if there is one, and the injector plate.
 pub fn wall(n: &Net, flat: bool) -> Mesh {
-    let nz = n.z.len() - 1;
     let (s, zc) = scale(n);
     let t = thickness(n);
-    let x = |i: usize| (n.z[i] - zc) as f32 * s;
+    let point = |a: f32, q: [f64; 2]| on(a, (q[0] - zc) as f32 * s, q[1] as f32 * s);
     let (mut p, mut q, mut c, mut ix) = (vec![], vec![], vec![], vec![]);
     let [a1, a0] = faces(flat);
+    let edge = linear([0.34, 0.36, 0.41]);
+    // Corners along an edge that is metal, and the direction out of the flow at each.
+    let line = |w: usize| -> Vec<([f64; 2], [f64; 2])> {
+        let Some(last) = n.solid[w].iter().rposition(|x| *x) else { return vec![] };
+        let first = n.solid[w].iter().position(|x| *x).unwrap();
+        let at = |i: usize| n.node(i, if w == 0 { 0 } else { n.nr });
+        (first..=last + 1).map(|i| {
+            let (a, b) = (at(i.max(first + 1) - 1), at((i + 1).min(last + 1)));
+            let l = (b[0] - a[0]).hypot(b[1] - a[1]);
+            let g = if w == 0 { -1. } else { 1. };
+            (at(i), [-(b[1] - a[1]) / l * g, (b[0] - a[0]) / l * g])
+        }).collect()
+    };
+    let (body, shell) = (line(0), line(1));
+    // Surfaces of revolution: the shell's two sides, and the spike's one.
     if !flat {
         let (a0, a1, m) = (a1, a0 + 2. * PI, 72);
-        for side in 0..2 {
+        for (v, off, g) in [(&shell, 0., -1.), (&shell, t, 1.), (&body, 0., -1.)] {
+            if v.is_empty() { continue }
             let base = p.len() as u32;
-            for i in 0..=nz {
-                let (a, b) = (i.saturating_sub(1), (i + 1).min(nz));
-                let slope = ((n.rw[b] - n.rw[a]) / (n.z[b] - n.z[a])) as f32;
-                let l = (1. + slope * slope).sqrt();
+            for (x, o) in v {
                 for k in 0..=m {
                     let a = a0 + (a1 - a0) * k as f32 / m as f32;
-                    let g = if side == 0 { -1. } else { 1. };
-                    p.push(on(a, x(i), n.rw[i] as f32 * s + side as f32 * t));
-                    q.push([-slope / l * g, a.cos() / l * g, a.sin() / l * g]);
+                    p.push(point(a, [x[0] + off * o[0], x[1] + off * o[1]]));
+                    q.push([(g * o[0]) as f32, a.cos() * (g * o[1]) as f32, a.sin() * (g * o[1]) as f32]);
                     c.push(linear([0.42, 0.44, 0.47]));
                 }
             }
             let w = m as u32 + 1;
-            for i in 0..nz as u32 { for k in 0..m as u32 { let v = base + i * w + k; ix.extend([v, v + 1, v + w, v + 1, v + w + 1, v + w]); } }
+            for i in 0..v.len() as u32 - 1 { for k in 0..m as u32 { let v = base + i * w + k; ix.extend([v, v + 1, v + w, v + 1, v + w + 1, v + w]); } }
         }
     }
     for a in [a0, a1] {
-        // The metal's cut edge, and the injector plate closing the front.
-        let base = p.len() as u32;
-        for i in 0..=nz { for k in 0..2 { p.push(on(a, x(i), n.rw[i] as f32 * s + k as f32 * t)); q.push([0., -a.sin(), a.cos()]); c.push(linear([0.34, 0.36, 0.41])); } }
-        for i in 0..nz as u32 { let v = base + 2 * i; ix.extend([v, v + 1, v + 2, v + 1, v + 3, v + 2]); }
-        let base = p.len() as u32;
-        for (xx, r) in [(x(0) - t, 0.), (x(0), 0.), (x(0) - t, n.rw[0] as f32 * s + t), (x(0), n.rw[0] as f32 * s + t)] { p.push(on(a, xx, r)); q.push([0., -a.sin(), a.cos()]); c.push(linear([0.34, 0.36, 0.41])); }
-        ix.extend([base, base + 1, base + 2, base + 1, base + 3, base + 2]);
+        let mut strip = |v: Vec<[[f64; 2]; 2]>| {
+            let base = p.len() as u32;
+            for i in 0..v.len() as u32 {
+                for x in v[i as usize] { p.push(point(a, x)); q.push([0., -a.sin(), a.cos()]); c.push(edge); }
+                if i > 0 { let v = base + 2 * (i - 1); ix.extend([v, v + 1, v + 2, v + 1, v + 3, v + 2]); }
+            }
+        };
+        // The shell's cut edge; the spike, solid down to the axis; the injector plate closing the front.
+        strip(shell.iter().map(|(x, o)| [*x, [x[0] + t * o[0], x[1] + t * o[1]]]).collect());
+        strip(body.iter().map(|(x, _)| [[x[0], 0.], *x]).collect());
+        let (low, high) = (n.node(0, 0), n.node(0, n.nr));
+        let l = (high[0] - low[0]).hypot(high[1] - low[1]);
+        let (up, back) = ([(high[0] - low[0]) / l * t, (high[1] - low[1]) / l * t], [-(high[1] - low[1]) / l * t, (high[0] - low[0]) / l * t]);
+        let foot = if body.is_empty() { low } else { [low[0], 0.] };
+        let top = [high[0] + up[0], high[1] + up[1]];
+        strip(vec![[foot, [foot[0] + back[0], foot[1] + back[1]]], [top, [top[0] + back[0], top[1] + back[1]]]]);
     }
     mesh(p, q, c, ix)
 }
 
 /// The two cut faces, carrying each point's place in the grid and the grid's local spacing.
 pub fn section(n: &Net, flat: bool) -> Mesh {
-    let (nz, nr) = (n.z.len() - 1, n.s.len() - 1);
+    let (nz, nr) = (n.nz, n.nr);
     let (s, zc) = scale(n);
     let (mut p, mut uv, mut m, mut nor, mut ix) = (vec![], vec![], vec![], vec![], vec![]);
     // Fewer rows than rings are enough: position and grid place are both nearly straight between them.
@@ -172,16 +225,13 @@ pub fn section(n: &Net, flat: bool) -> Mesh {
     for a in faces(flat) {
         let base = p.len() as u32;
         for i in 0..=nz {
-            let (l, h) = (i.saturating_sub(1), (i + 1).min(nz));
-            let dz = (n.z[h] - n.z[l]) / (h - l) as f64;
-            let slope = (n.rw[h] - n.rw[l]) / (n.z[h] - n.z[l]);
             for j in &rows {
-                let (k, g) = (j.saturating_sub(1), (j + 1).min(nr));
-                let ds = (n.s[g] - n.s[k]) / (g - k) as f64;
-                p.push(on(a, (n.z[i] - zc) as f32 * s, (n.rw[i] * n.s[*j]) as f32 * s));
+                let x = n.node(i, *j);
+                p.push(on(a, (x[0] - zc) as f32 * s, x[1] as f32 * s));
                 uv.push([i as f32, *j as f32]);
                 nor.push([0., 0., 1.]);
-                m.push([(1. / dz) as f32, (-n.s[*j] * slope / (n.rw[i] * ds)) as f32, (1. / (n.rw[i] * ds)) as f32, 0.]);
+                let d = n.slopes(i, *j);
+                m.push([d[0] as f32, d[2] as f32, d[3] as f32, d[1] as f32]);
             }
         }
         let w = rows.len() as u32;
@@ -190,36 +240,46 @@ pub fn section(n: &Net, flat: bool) -> Mesh {
     mesh(p, nor, m, ix).with_inserted_attribute(Mesh::ATTRIBUTE_UV_0, uv)
 }
 
-/// Tracers carried by the solved velocity on the cut faces.
+/// Tracers carried by the solved velocity on the cut faces: their places in the grid, counted in cells, and which face they are on.
 #[derive(Resource, Default)]
 pub struct Tracers { pub at: Vec<(f64, f64, bool)>, pub seed: u32 }
 impl Tracers {
     fn rand(&mut self) -> f64 { self.seed = self.seed.wrapping_mul(1664525).wrapping_add(1013904223); self.seed as f64 / u32::MAX as f64 }
+    /// A place across the flow at line `i`, even over the area.
+    fn across(&mut self, n: &Net, i: usize) -> f64 {
+        let r = |j: usize| n.node(i, j)[1].powi(2);
+        let want = r(0) + self.rand() * (r(n.nr) - r(0));
+        let j = (1..n.nr).find(|j| r(*j) > want).unwrap_or(n.nr);
+        j as f64 - 1. + ((want - r(j - 1)) / (r(j) - r(j - 1))).clamp(0., 1.)
+    }
     pub fn reset(&mut self, n: &Net) {
         self.seed = 7;
-        self.at = (0..260).map(|k| { let z = n.z[0] + (n.z[n.z.len() - 1] - n.z[0]) * self.rand(); (z, self.rand().sqrt(), k % 2 == 0) }).collect();
+        let mid = |i: usize| n.node(i, n.nr / 2)[0];
+        let (a, b) = (mid(0), mid(n.nz));
+        self.at = (0..260).map(|k| { let z = a + (b - a) * self.rand(); let i = (0..n.nz).position(|i| mid(i + 1) > z).unwrap_or(n.nz - 1); (i as f64 + self.rand(), self.across(n, i), k % 2 == 0) }).collect();
     }
     pub fn step(&mut self, f: &Frame, flat: bool, dt: f64, gizmos: &mut Gizmos) {
-        let n = &f.net;
-        let (nz, nr) = (f.nz(), f.nr());
-        let (s, zc) = scale(n);
-        let u_max = f.cells.iter().step_by(17).map(|c| c[1] as f64).fold(1., f64::max);
-        let length = n.z[nz] - n.z[0];
+        let n = f.net.clone();
+        let (s, zc) = scale(&n);
+        let u_max = f.cells.iter().step_by(17).map(|c| c[1].hypot(c[2]) as f64).fold(1., f64::max);
+        let (a, b) = n.ends();
         let ang = faces(flat);
         let lift = if flat { 0. } else { 0.012 };
         for k in 0..self.at.len() {
-            let (z, q, up) = self.at[k];
-            let i = n.z.partition_point(|x| *x <= z).clamp(1, nz) - 1;
-            let j = n.s.partition_point(|x| *x <= q).clamp(1, nr) - 1;
-            let u = f.cells[i * nr + j][1] as f64;
+            let (x, y, up) = self.at[k];
+            let (i, j) = ((x as usize).min(n.nz - 1), (y as usize).min(n.nr - 1));
+            let c = &f.cells[i * n.nr + j];
             // Shown at a fixed fraction of the exit speed: one crossing takes a few seconds, and relative speeds are true.
-            let next = z + u / u_max * length * 0.45 * dt;
-            let r = |z: f64| { let i = n.z.partition_point(|x| *x <= z).clamp(1, nz); let t = (z - n.z[i - 1]) / (n.z[i] - n.z[i - 1]); (n.rw[i - 1] + t * (n.rw[i] - n.rw[i - 1])) * q };
-            let a = if up { ang[0] - lift } else { ang[1] + lift };
-            let tail = (z - u / u_max * length * 0.02).clamp(n.z[0], n.z[nz]);
-            let e = |z: f64| { let mut v = Vec3::from(on(a, (z - zc) as f32 * s, r(z) as f32 * s)); if flat { v.z = 0.01; } v };
-            gizmos.line(e(tail), e(z), Color::srgba(1., 1., 1., 0.5));
-            self.at[k] = if next < n.z[nz] && next > n.z[0] { (next, q, up) } else { (n.z[0], self.rand().sqrt(), up) };
+            let v = [c[1] as f64 / u_max * (b - a), c[2] as f64 / u_max * (b - a)];
+            let m = n.slopes(i, j);
+            // At most two cells a frame, so that nothing jumps through a wall.
+            let go = |p: f64, q: f64| (0.45 * dt * (p * v[0] + q * v[1])).clamp(-2., 2.);
+            let next = (x + go(m[0], m[1]), (y + go(m[2], m[3])).clamp(0.02, n.nr as f64 - 0.02));
+            let here = n.place(x, y);
+            let tail = [here[0] - 0.02 * v[0], (here[1] - 0.02 * v[1]).max(0.)];
+            let e = |q: [f64; 2]| { let mut v = Vec3::from(on(if up { ang[0] - lift } else { ang[1] + lift }, (q[0] - zc) as f32 * s, q[1] as f32 * s)); if flat { v.z = 0.01; } v };
+            if x > 0.5 { gizmos.line(e(tail), e(here), Color::srgba(1., 1., 1., 0.5)); }
+            self.at[k] = if next.0 < n.nz as f64 && next.0 >= 0. { (next.0, next.1, up) } else { (0., self.across(&n, 0), up) };
         }
     }
 }

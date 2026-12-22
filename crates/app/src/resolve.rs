@@ -79,7 +79,7 @@ fn work(rx: mpsc::Receiver<Task>, shared: Arc<Mutex<Shared>>) {
             Ok(Err(e)) => { sh.trouble = Some(format!("The resolved flow failed: {e}. The quick solver's answer stands.")); continue }
             Err(_) => { sh.trouble = Some("This engine could not be set up for the resolved flow.".into()); continue }
         };
-        let net = Arc::new(Net { z: r.live.grid.z.clone(), rw: r.live.grid.rw.clone(), s: r.live.s.clone() });
+        let net = Arc::new(Net::round(&r.live.grid.z, &r.live.grid.rw, &r.live.s));
         sh.pace = r.work / clock.elapsed().as_secs_f64() / t.share;
         sh.trouble = (!r.settled).then(|| format!("The resolved flow has not settled ({:.1}% of the gas is unaccounted for, thrust swaying by {:.1}%), so no number is taken from it. Give it more time under Compute.", 100. * r.balance().abs(), 100. * r.wander));
         sh.done = Some(Resolved { id: t.id, nr: t.nr, p_air: t.p_air, thrust: r.thrust, flow: r.flow, wander: r.wander, settled: r.settled, leaves: leaves(&r.live.case.contour, &r.wall_p), frame: Frame { net, cells: Arc::new(r.last.cells) } });

@@ -10,7 +10,7 @@ struct Vertex {
   @builtin(instance_index) instance: u32,
   @location(0) position: vec3f,
   @location(2) uv: vec2f,        // place in the grid: plane index, ring index
-  @location(5) metric: vec4f,    // d(plane)/dz, d(ring)/dz, d(ring)/dr
+  @location(5) metric: vec4f,    // d(plane)/dz, d(ring)/dz, d(ring)/dr, d(plane)/dr
 };
 struct Out { @builtin(position) clip: vec4f, @location(0) uv: vec2f, @location(1) metric: vec4f };
 
@@ -50,7 +50,7 @@ fn fragment(o: Out) -> @location(0) vec4f {
     gi += sx[m] * wy[n] * c.y; gj += wx[m] * sy[n] * c.y;
   } }
   if (look.schlieren > 0.5) {
-    let g = vec2f(gi * o.metric.x + gj * o.metric.y, gj * o.metric.z);
+    let g = vec2f(gi * o.metric.x + gj * o.metric.y, gi * o.metric.w + gj * o.metric.z);
     return vec4f(linear(ice(1.0 - exp(-look.gain * length(g)))), 1.0);
   }
   return vec4f(linear(heat((v - look.lo) / max(look.hi - look.lo, 1e-9))), 1.0);

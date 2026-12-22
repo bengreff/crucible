@@ -1,5 +1,5 @@
 //! From a specification to a result someone may rely on: central values, a named band, and what the models do not cover.
-use crate::{assume::{self, Assumptions, Burning}, boundary::Options, cooling::Cooling, engine::*, thermo::T_FLOOR, ledger::*, plan::Plan, spec::{Feed, Spec}, G0};
+use crate::{assume::{self, Assumptions, Burning}, boundary::Options, cooling::Cooling, engine::*, thermo::T_FLOOR, ledger::*, plan::Plan, mesh::Side, spec::{Feed, NozzleSpec, Spec}, G0};
 use rayon::prelude::*;
 use serde::{Deserialize, Serialize};
 use std::{collections::BTreeMap, hash::{DefaultHasher, Hash, Hasher}, path::{Path, PathBuf}};
@@ -113,6 +113,12 @@ pub fn assess_here(spec: &Spec, assume: &Assumptions, plan: &Plan, watch: Watch)
             names.push(("chemical reaction rates".to_string(), "model"));
             for k in [1. / 3., 3.] { jobs.push((e.clone(), Settings { rate_scale: k, ..small })); }
         }
+        if let NozzleSpec::Spike { length, .. } = spec.shape.nozzle {
+            if length < 1. {
+                names.push(("pressure behind the cut-off spike".to_string(), "model"));
+                for wake in [CLOSED_WAKE[1], CLOSED_WAKE[2]] { jobs.push((e.clone(), Settings { wake, ..small })); }
+            }
+        }
         for (k, d) in &spec.uncertain {
             names.push((k.replace('_', " "), "input"));
             for by in [-d, *d] {
@@ -174,25 +180,30 @@ pub fn assess_here(spec: &Spec, assume: &Assumptions, plan: &Plan, watch: Watch)
     let contour = spec.chamber().contour();
     let a = Assessment {
         version: format!("crucible {} {}", env!("CARGO_PKG_VERSION"), option_env!("CRUCIBLE_BUILD").unwrap_or("(local build)")), cells_across: nr, plan: *plan, seconds: clock.elapsed().as_secs_f64(), spec: spec.clone(), assume: *assume, bands, moves, ledger: ledger(&o, burn[0]), ideal_isp: o.ideal_isp, chamber_temperature: o.chamber.t,
-        wall_heat_w: o.heat, peak_heat_flux: o.layer.iter().map(|l| l.q).fold(0., f64::max), warnings: said,
+        wall_heat_w: o.heat, peak_heat_flux: o.peak_heat(), warnings: said,
         // Area ratios of the metal wall, not of the flow inside its boundary layer: that is what tests and drawings give.
-        profile: { let rt = contour.throat().1; o.wall_p.iter().zip(&o.layer).map(|(w, l)| Station { z: w.0, area_ratio: (contour.radius(w.0) / rt).powi(2), pressure: w.1, heat_flux: l.q }).collect() },
+        // For a plug nozzle: the spike's own cross-section over the throat's.
+        profile: if o.feels_air() { let l = &o.lines[0]; l.at.iter().zip(&l.p).zip(&l.layer).map(|((x, p), l)| Station { z: x[0], area_ratio: std::f64::consts::PI * x[1] * x[1] / o.throat_area, pressure: *p, heat_flux: l.q }).collect() } else { let rt = contour.throat().1; o.wall_p.iter().zip(&o.layer).map(|(w, l)| Station { z: w.0, area_ratio: (contour.radius(w.0) / rt).powi(2), pressure: w.1, heat_flux: l.q }).collect() },
     };
     Ok((a, o))
 }
 
 /// Whether sea-level air would push the flow off the wall: exit wall pressure below 0.35 of ambient. A blind test on the J-2
 /// (321 s predicted, 200 s published) showed that a simple cut-off rule does not predict such nozzles.
+/// A plug nozzle's flow is solved with the air around it, and has no such wall.
 pub fn separated(o: &Outcome) -> bool {
-    o.wall_p.last().is_some_and(|p| p.1 < 0.35 * 101_325.)
+    !o.feels_air() && o.wall_p.last().is_some_and(|p| p.1 < 0.35 * 101_325.)
 }
 
 /// Where the wall layer is thinnest for its speed, if it is thin enough that it may be laminar there: momentum Reynolds number over
 /// edge Mach number, below about 300 for layers at supersonic speed (a common engineering criterion for transition, good to perhaps
 /// a factor of two). The friction model takes every layer as turbulent. Case 1 and 2 of docs/validation/hotfire fell between the two.
 pub fn doubtful_layer(o: &Outcome) -> Option<f64> {
-    let nr = o.field.nr;
-    let least = o.layer.iter().enumerate().filter(|(i, _)| o.field.z[*i] >= 0.).map(|(i, l)| l.re_theta / o.field.cells[i * nr + nr - 1][5].max(1.)).fold(f64::MAX, f64::min);
+    let least = if o.feels_air() {
+        o.lines.iter().flat_map(|l| l.layer.iter().zip(o.mach_along(l.side)).filter(|q| q.1 >= 1.).map(|(l, m)| l.re_theta / m)).fold(f64::MAX, f64::min)
+    } else {
+        o.layer.iter().zip(o.mach_along(Side::Shell)).enumerate().filter(|(i, _)| o.field.z[*i] >= 0.).map(|(_, (l, m))| l.re_theta / m.max(1.)).fold(f64::MAX, f64::min)
+    };
     (least < 300.).then_some(least)
 }
 
@@ -203,7 +214,11 @@ pub fn warnings(spec: &Spec, o: &Outcome) -> Vec<String> {
     if separated(o) {
         say("At sea level the flow would separate from the wall inside this nozzle, which the steady solver does not cover, so it gives no sea-level numbers. The resolved flow in the window can work it out.".into());
     }
-    let throat = (0..o.field.nz).min_by(|a, b| o.field.rw[*a].total_cmp(&o.field.rw[*b])).unwrap_or(0);
+    let main = if o.feels_air() { Side::Body } else { Side::Shell };
+    let throat = if o.feels_air() { o.mach_along(main).position(|m| m >= 1.).unwrap_or(0) } else { (0..o.field.nz).min_by(|a, b| o.field.rw[*a].total_cmp(&o.field.rw[*b])).unwrap_or(0) };
+    if o.feels_air() {
+        say(format!("Plug nozzles were tested blind on cold air only: thrust within 1.3% for four of them (RMS), wall pressure within 4% of chamber pressure near the lip. Hot exhaust is untested, and the jet's edge is taken as clean, without mixing into the air.{}", if o.base.is_some() { " The pressure behind the cut-off spike is the average of 13 measured ones." } else { "" }));
+    }
     if let Some(x) = doubtful_layer(o) {
         say(format!("The wall layer is so thin for its speed that it may be laminar in places (Reynolds over Mach number {x:.0}, below 300). Friction and wall heat are computed as fully turbulent and may be well too high; the band reaches to the laminar answer."));
     } else if let Some(l) = o.layer.get(throat).filter(|l| l.survives < 0.95) {
@@ -211,10 +226,10 @@ pub fn warnings(spec: &Spec, o: &Outcome) -> Vec<String> {
     }
     // A turbulent layer lets go when the wall pressure climbs by more than about 1 + M/2 (Zukoski's correlation, recalled, not checked).
     let (mut low, mut mach) = (f64::MAX, 0.);
-    for i in throat..o.field.nz.min(o.wall_p.len()) {
+    for (i, m) in o.mach_along(main).enumerate().take(o.wall_p.len()).skip(throat) {
         let p = o.wall_p[i].1;
         if p < low {
-            (low, mach) = (p, o.field.cells[i * o.field.nr + o.field.nr - 1][5]);
+            (low, mach) = (p, m);
         } else if p > low * (1. + 0.5 * mach) {
             say(format!("The wall pressure climbs {:.1} times behind a bump in the nozzle: the flow would probably leave the wall there, and the real loss would be larger.", p / low));
             break;
