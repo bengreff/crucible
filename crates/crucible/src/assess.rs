@@ -64,10 +64,12 @@ pub fn assess(spec: &Spec, nr: usize) -> Result<(Assessment, Outcome), String> {
 
 /// Solve the engine at two grids and at both ends of every model and input range, as `plan` says.
 /// The central outcome comes back too, for drawing.
-pub fn assess_with(spec: &Spec, plan: &Plan) -> Result<(Assessment, Outcome), String> {
+pub fn assess_with(spec: &Spec, plan: &Plan) -> Result<(Assessment, Outcome), String> { assess_until(spec, plan, None) }
+/// The same, given up as soon as `stop` is set.
+pub fn assess_until(spec: &Spec, plan: &Plan, stop: Option<&'static std::sync::atomic::AtomicBool>) -> Result<(Assessment, Outcome), String> {
     let clock = std::time::Instant::now();
     let (nr, m) = (plan.nr, plan.band_nr);
-    let set = Settings { nr, ..Default::default() };
+    let set = Settings { nr, stop, ..Default::default() };
     let small = Settings { nr: m, ..set };
     let e = spec.engine();
     let burn = spec.burning_range();
@@ -93,7 +95,8 @@ pub fn assess_with(spec: &Spec, plan: &Plan) -> Result<(Assessment, Outcome), St
         }
     }
     let pool = rayon::ThreadPoolBuilder::new().num_threads(plan.cores.max(1)).build().map_err(|e| e.to_string())?;
-    let outs: Vec<Outcome> = pool.install(|| jobs.par_iter().with_max_len(1).map(|(e, s)| std::panic::catch_unwind(|| run(e, s)).map_err(|_| "outside what the gas model covers".to_string())).collect::<Result<_, _>>())?;
+    let outs: Vec<Outcome> = pool.install(|| jobs.par_iter().with_max_len(1).map(|(e, s)| std::panic::catch_unwind(|| run(e, s)).map_err(|_| "outside what the gas model covers".to_string())).collect::<Result<_, _>>()).map_err(|e: String| if stop.is_some_and(|x| x.load(std::sync::atomic::Ordering::Relaxed)) { "stopped".into() } else { e })?;
+    if stop.is_some_and(|x| x.load(std::sync::atomic::Ordering::Relaxed)) { return Err("stopped".into()) }
     if let Some((k, o)) = outs.iter().enumerate().find(|(_, o)| !o.converged || !o.isp_vac.is_finite()) {
         return Err(format!("the flow did not settle for this shape (run {} of {}, {} steps, Isp {:.1} s)", k + 1, outs.len(), o.steps, o.isp_vac));
     }
@@ -113,7 +116,7 @@ pub fn assess_with(spec: &Spec, plan: &Plan) -> Result<(Assessment, Outcome), St
     }).collect();
     let o = outs.into_iter().next().unwrap();
     let a = Assessment {
-        version: format!("crucible {}", env!("CARGO_PKG_VERSION")), cells_across: nr, plan: *plan, seconds: clock.elapsed().as_secs_f64(), spec: spec.clone(), bands, ledger: ledger(&o, burn[0]), ideal_isp: o.ideal_isp, chamber_temperature: o.chamber.t,
+        version: format!("crucible {} {}", env!("CARGO_PKG_VERSION"), option_env!("CRUCIBLE_BUILD").unwrap_or("(local build)")), cells_across: nr, plan: *plan, seconds: clock.elapsed().as_secs_f64(), spec: spec.clone(), bands, ledger: ledger(&o, burn[0]), ideal_isp: o.ideal_isp, chamber_temperature: o.chamber.t,
         wall_heat_w: o.heat, peak_heat_flux: o.layer.iter().map(|l| l.q).fold(0., f64::max), warnings: warnings(spec, &o),
         profile: { let rt = o.field.rw.iter().copied().fold(f64::MAX, f64::min); o.wall_p.iter().zip(&o.layer).enumerate().map(|(i, (w, l))| Station { z: w.0, area_ratio: (0.5 * (o.field.rw[i] + o.field.rw[i + 1]) / rt).powi(2), pressure: w.1, heat_flux: l.q }).collect() },
     };

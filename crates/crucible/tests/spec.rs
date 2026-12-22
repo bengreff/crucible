@@ -66,3 +66,16 @@ fn burning_class_ignores_storage() {
     assert_eq!(class("O2", "CH4"), class("O2(L)", "CH4(L)"));
     assert_ne!(class("O2(L)", "H2"), class("N2O4(L)", "CH6N2(L)"));
 }
+
+/// A solve no longer wanted must let go of the processor at once, whatever its budget.
+#[test]
+fn a_long_solve_can_be_stopped() {
+    use std::{sync::atomic::{AtomicBool, Ordering}, time::{Duration, Instant}};
+    let spec: crucible::spec::Spec = serde_json::from_str(include_str!("../../../engines/hydrogen-oxygen.json")).unwrap();
+    let stop: &'static AtomicBool = Box::leak(Box::new(AtomicBool::new(false)));
+    std::thread::spawn(move || { std::thread::sleep(Duration::from_millis(800)); stop.store(true, Ordering::Relaxed); });
+    let t = Instant::now();
+    let r = crucible::assess::assess_until(&spec, &crucible::plan::Plan { nr: 64, band_nr: 0, cores: 2, seconds: 0. }, Some(stop));
+    assert_eq!(r.err().as_deref(), Some("stopped"));
+    assert!(t.elapsed() < Duration::from_secs(8), "took {:?}", t.elapsed());
+}

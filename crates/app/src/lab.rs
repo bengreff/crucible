@@ -2,7 +2,7 @@
 use crate::{resolve::*, view::{Frame, Shown}};
 use bevy::prelude::Resource;
 use crucible::{assess::*, contour::Nozzle, cooling::{Cooling, Film, Place, Region, Regenerative, Size}, engine::*, injector::{Burning, Element, GasSide, Injector}, ledger::Ledger, plan::*, spec::*};
-use std::{collections::BTreeMap, path::PathBuf, sync::{mpsc, Mutex}, time::Instant};
+use std::{collections::BTreeMap, path::PathBuf, sync::{atomic::{AtomicBool, Ordering}, mpsc, Mutex}, time::Instant};
 
 #[derive(Clone, Copy, PartialEq)]
 pub struct Inputs { pub kind: usize, pub ratio: f64, pub t_core: f64, pub p_mpa: f64, pub rt_mm: f64, pub contraction: f64, pub expansion: f64, pub chamber: f64, pub bell: bool, pub length: f64, pub start: f64, pub end: f64, pub half: f64, pub chart: bool, pub drawn: Option<[f64; 4]>, pub wall_t: f64, pub regen: bool, pub inj: Option<InjectorIn>, pub cool: CoolIn }
@@ -97,6 +97,8 @@ pub struct Compute {
     /// Cells across for the resolved flow when set by hand (0 leaves it out), and the share of the graphics chip.
     pub fine_nr: usize,
     pub gpu_share: f64,
+    /// Where the numbers and their error band are worked out: here or on backhouse. The pictures are always made here.
+    pub away: bool,
 }
 /// Something to vary, and what came of it.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -116,7 +118,7 @@ pub struct Sweep { pub base: Inputs, pub points: Vec<Point> }
 #[derive(Resource)]
 pub struct Lab {
     pub now: Inputs, pub compute: Compute, pub flat: bool, pub shown: Shown, pub tracers: bool, pub km: f64, pub vacuum: bool,
-    sent: Option<Inputs>, pub job: Wait<Result<Solved, String>>, pub band: Wait<(Inputs, Result<(Assessment, Outcome), String>)>, band_for: Option<(Inputs, Compute)>, moved: Instant, pub plan: Option<Plan>, pilot: Option<f64>,
+    sent: Option<Inputs>, pub job: Wait<Result<Solved, String>>, pub band: Wait<(Inputs, Result<(Assessment, Option<Outcome>), String>)>, stop: &'static AtomicBool, pub band_error: Option<String>, band_for: Option<(Inputs, Compute)>, moved: Instant, pub plan: Option<Plan>, pilot: Option<f64>,
     pub got: Option<Solved>, pub pinned: Option<Card>, pub error: Option<String>, pub saved: Option<PathBuf>,
     /// The resolved flow: the chip's worker, what it was asked for, and its newest answer for the engine on show.
     chip: Mutex<Chip>, asked: Vec<Task>, pub fine: Option<Resolved>, fine_for: Option<Inputs>, pub progress: Option<f32>, pub trouble: Option<String>, pub chip_name: String, next_id: u64, pace: f64,
@@ -133,9 +135,9 @@ impl Default for Lab {
         let cores = std::thread::available_parallelism().map_or(4, |n| n.get());
         let cores = cores.saturating_sub(2).max(1);
         Self {
-            now: Inputs::default(), compute: Compute { auto: true, budget: Budget { seconds: 20., cores }, manual: Plan { nr: 24, band_nr: 12, cores, seconds: 0. }, fine_nr: 64, gpu_share: 0.7 },
+            now: Inputs::default(), compute: Compute { auto: true, budget: Budget { seconds: 20., cores }, manual: Plan { nr: 24, band_nr: 12, cores, seconds: 0. }, fine_nr: 64, gpu_share: 0.7, away: false },
             flat: true, shown: Shown::Temperature, tracers: true, km: 0., vacuum: false,
-            sent: None, job: None, band: None, band_for: None, moved: Instant::now(), plan: None, pilot: None, got: None, pinned: None, error: None, saved: None,
+            sent: None, job: None, band: None, stop: Box::leak(Box::new(AtomicBool::new(false))), band_error: None, band_for: None, moved: Instant::now(), plan: None, pilot: None, got: None, pinned: None, error: None, saved: None,
             chip: Mutex::new(Chip::start()), asked: vec![], fine: None, fine_for: None, progress: None, trouble: None, chip_name: String::new(), next_id: 1, pace: 5e7,
             knob: Knob::Ratio, sweep: None, sweeping: None, probe: None, dirty: false, panels: [0.; 3], range: (0., 1.),
         }
@@ -234,8 +236,14 @@ impl Lab {
         let done = self.band.as_ref().and_then(|j| j.lock().unwrap().try_recv().ok());
         if let Some((i, r)) = done {
             self.band = None;
-            if let (Some(s), Ok((a, o))) = (&mut self.got, r) {
-                if s.inputs == i { (s.card, s.notes, s.frame) = (Card::assessed(&a), a.warnings.clone(), Frame::steady(&o)); (s.out, s.full) = (o, Some(a)); self.dirty = true; }
+            match (&mut self.got, r) {
+                (Some(s), Ok((a, o))) if s.inputs == i => {
+                    (s.card, s.notes) = (Card::assessed(&a), a.warnings.clone());
+                    if let Some(o) = o { (s.frame, s.out) = (Frame::steady(&o), o); }
+                    (s.full, self.band_error, self.dirty) = (Some(a), None, true);
+                }
+                (_, Err(e)) if i == self.now && e != "stopped" => self.band_error = Some(e),
+                _ => {}
             }
         }
         let want = (self.now, self.compute);
@@ -246,12 +254,20 @@ impl Lab {
             let have = self.fine.as_ref().filter(|f| self.fine_for == Some(self.now) && f.p_air == self.p_air()).map_or(0, |f| f.nr);
             if full >= 48 && have == 0 { self.ask(48.min(full)); } else if full > have && have > 0 { self.ask(full); }
         }
+        // A solve for an engine or a budget no longer wanted gives up its cores.
+        if self.band.is_some() && self.band_for.is_some_and(|w| w.0 != want.0 || !same(&w.1, &want.1)) { self.stop.store(true, Ordering::Relaxed); }
         if ready && self.job.is_none() && self.band.is_none() && !self.band_for.is_some_and(|w| w.0 == want.0 && same(&w.1, &want.1)) && self.moved.elapsed().as_secs_f64() > 1.2 {
             let p = if self.compute.auto { plan(&self.compute.budget, self.pilot.unwrap_or(2e-4), 2) } else { self.compute.manual };
             let (tx, rx) = mpsc::channel();
             let i = self.now;
-            std::thread::spawn(move || { let _ = tx.send((i, assess_with(&i.spec(), &p))); });
-            (self.band, self.band_for, self.plan) = (Some(Mutex::new(rx)), Some(want), Some(p));
+            // One small flag per solve, never freed, so that an old solve cannot hear a new one's.
+            self.stop = Box::leak(Box::new(AtomicBool::new(false)));
+            let (stop, c) = (self.stop, self.compute);
+            std::thread::spawn(move || {
+                let r = if c.away { crate::remote::solve(&Request { spec: i.spec(), budget: c.budget, plan: (!c.auto).then_some(c.manual) }, stop).map(|a| (a, None)) } else { assess_until(&i.spec(), &p, Some(stop)).map(|(a, o)| (a, Some(o))) };
+                let _ = tx.send((i, r));
+            });
+            (self.band, self.band_for, self.plan, self.band_error) = (Some(Mutex::new(rx)), Some(want), (!c.away || !c.auto).then_some(p), None);
         }
     }
     pub fn touch(&mut self) { self.moved = Instant::now(); }
@@ -259,4 +275,4 @@ impl Lab {
     pub fn fine_now(&self) -> Option<&Resolved> { self.fine.as_ref().filter(|f| self.fine_for == Some(self.now) && f.p_air == self.p_air()) }
 }
 /// Whether two compute settings lead to the same steady run (the live ones do not matter).
-fn same(a: &Compute, b: &Compute) -> bool { a.auto == b.auto && if a.auto { a.budget == b.budget } else { a.manual == b.manual } }
+fn same(a: &Compute, b: &Compute) -> bool { a.auto == b.auto && a.away == b.away && if a.auto { a.budget == b.budget } else { a.manual == b.manual } }

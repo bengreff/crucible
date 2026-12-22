@@ -1,6 +1,7 @@
 //! crucible run ENGINE.json [more.json ...] [--fine] [--out FOLDER]
+//! crucible solve REQUEST.json RESULT.json ERROR.txt      (used by the window for runs on another computer)
 //! Solves each engine, prints its result with the error band and where the energy goes, and saves the whole run.
-use crucible::{assess::*, spec::Spec};
+use crucible::{assess::*, plan::{pilot, plan, Request}, spec::Spec};
 use std::{fs, path::{Path, PathBuf}, process::ExitCode};
 
 const HELP: &str = "crucible run ENGINE.json [more.json ...] [--fine] [--out FOLDER]\n  --fine   24 cells across instead of 16: about four times slower\n  --out    where runs are saved (default: runs)\nExamples are in the engines folder.";
@@ -29,8 +30,27 @@ fn one(path: &str, nr: usize, out: &Path) -> Result<(), String> {
     Ok(())
 }
 
+/// One request from the window. The files appear whole or not at all.
+fn solve(ask: &str, answer: &str, trouble: &str) -> Result<(), String> {
+    let put = |to: &str, text: String| { let part = format!("{to}.part"); fs::write(&part, text).and_then(|_| fs::rename(&part, to)).map_err(|e| e.to_string()) };
+    let r: Request = serde_json::from_str(&fs::read_to_string(ask).map_err(|e| e.to_string())?).map_err(|e| e.to_string())?;
+    let done = std::panic::catch_unwind(|| {
+        let p = r.plan.unwrap_or_else(|| plan(&r.budget, pilot(&r.spec), 2 + r.spec.uncertain.len()));
+        assess_with(&r.spec, &p)
+    }).unwrap_or_else(|_| Err("outside what the gas model covers".into()));
+    match done {
+        Ok((a, _)) => put(answer, serde_json::to_string(&a).map_err(|e| e.to_string())?),
+        Err(e) => put(trouble, e),
+    }
+}
+
 fn main() -> ExitCode {
     let args: Vec<String> = std::env::args().skip(1).collect();
+    if let [verb, ask, answer, trouble] = &args[..] {
+        if verb == "solve" {
+            return match solve(ask, answer, trouble) { Ok(()) => ExitCode::SUCCESS, Err(e) => { eprintln!("{e}"); ExitCode::FAILURE } };
+        }
+    }
     if args.first().map(String::as_str) != Some("run") || args.len() < 2 {
         println!("{HELP}");
         return ExitCode::from(2);

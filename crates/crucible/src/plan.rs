@@ -58,6 +58,14 @@ pub fn plan(b: &Budget, pilot: f64, pairs: usize) -> Plan {
     }
     best
 }
+/// A question for another computer: this engine, and either a budget to spend as well as possible or a plan set by hand.
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct Request {
+    pub spec: Spec,
+    pub budget: Budget,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub plan: Option<Plan>,
+}
 /// Single-core seconds per unit of work for this engine, measured at 12 cells across.
 pub fn pilot(spec: &Spec) -> f64 {
     let e = spec.engine();

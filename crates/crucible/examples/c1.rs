@@ -28,7 +28,7 @@ fn main() {
         let nz = g.nz;
         let t = Instant::now();
         let mut f = Flow::new(g, &table, &isen);
-        let (n, ch, ok) = f.solve(1e-6, 20000, nr > 12);
+        let (n, ch, ok) = f.solve(1e-6, 20000, nr > 12, None);
         let s = t.elapsed().as_secs_f64();
         let o = f.totals();
         println!("{nz:4}x{nr:<3} steps {n:6} {s:7.2} s  {:.2e} updates/s  Isp {:.3}  mdot {:.6} (in {:.6})  change {ch:.1e} {ok}", (n * nz * nr) as f64 / s, o.thrust / o.mdot / G0, o.mdot, o.mdot_in);

@@ -3,6 +3,7 @@
 //! one point to the other with real input events if asked, saves one picture and quits.
 mod lab;
 mod panels;
+mod remote;
 mod resolve;
 mod view;
 use bevy::{camera::{visibility::RenderLayers, CameraOutputMode, ImageRenderTarget, RenderTarget, ScalingMode, Viewport}, input::{mouse::{AccumulatedMouseMotion, AccumulatedMouseScroll, MouseButtonInput}, ButtonState}, prelude::*, render::{render_resource::{BlendState, TextureFormat}, view::screenshot::{save_to_disk, Screenshot, ScreenshotCaptured}}, window::{PrimaryWindow, WindowEvent}, winit::WinitSettings};
@@ -38,6 +39,7 @@ fn main() {
     lab.now.expansion = after("--expansion").map_or(lab.now.expansion, |v| v.parse().unwrap());
     if let Some(v) = after("--show") { lab.shown = Shown::ALL[v.parse::<usize>().unwrap()]; }
     if has("--injector") { lab.now.inj = Some(lab::InjectorIn { element: crucible::injector::Element::ShearCoax, elements: Some(120), drop_ox: 0.2, drop_fuel: 0.2, gas: crucible::injector::GasSide::Fuel, recessed: false }); }
+    if has("--away") { lab.compute.away = true; }
     if has("--sweep") { lab.run_sweep(); }
     if has("--slice") { lab.flat = false; }
     if has("--still") { lab.tracers = false; }

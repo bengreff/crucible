@@ -195,10 +195,16 @@ fn cooling(ui: &mut egui::Ui, i: &mut Inputs) {
 }
 
 fn compute(ui: &mut egui::Ui, lab: &mut Lab) {
-    let max = std::thread::available_parallelism().map_or(4, |n| n.get());
+    let max = if lab.compute.away { crate::remote::CORES } else { std::thread::available_parallelism().map_or(4, |n| n.get()) };
     let fine = lab.fine_nr();
     let c = &mut lab.compute;
     ui.horizontal(|ui| { ui.selectable_value(&mut c.auto, true, "By time").on_hover_text("Say how long and on what; the grids and error runs are chosen to get the most out of it"); ui.selectable_value(&mut c.auto, false, "By hand"); });
+    ui.horizontal(|ui| {
+        let was = c.away;
+        ui.label("numbers on"); ui.selectable_value(&mut c.away, false, "this Mac");
+        ui.selectable_value(&mut c.away, true, "backhouse").on_hover_text("The job stays there if this Mac sleeps. The pictures are always made here.");
+        if c.away != was { let n = if c.away { 16 } else { max.min(10).saturating_sub(2).max(1) }; (c.budget.cores, c.manual.cores) = (n, n); }
+    });
     if c.auto {
         ui.add(egui::Slider::new(&mut c.budget.seconds, 3.0..=7200.).logarithmic(true).text("time").custom_formatter(|v, _| spell(v)));
     } else {
@@ -208,10 +214,12 @@ fn compute(ui: &mut egui::Ui, lab: &mut Lab) {
         ui.add(egui::Slider::new(&mut c.fine_nr, 0..=384).step_by(16.).text("grid, resolved flow"));
     }
     let cores = if c.auto { &mut c.budget.cores } else { &mut c.manual.cores };
+    *cores = (*cores).min(max);
     ui.add(egui::Slider::new(cores, 1..=max).text("processor cores"));
     let mut pct = c.gpu_share * 100.;
     if ui.add(egui::Slider::new(&mut pct, 10.0..=100.).step_by(5.).text("% of graphics")).changed() { c.gpu_share = pct / 100.; }
-    if let Some(p) = &lab.plan {
+    if lab.compute.away && lab.compute.auto { ui.colored_label(DIM, format!("backhouse measures this engine, then picks the grids for the numbers. Resolved flow on {fine} across, here.")); }
+    else if let Some(p) = &lab.plan {
         ui.colored_label(DIM, format!("Numbers on {} cells across{}. Resolved flow on {fine} across{}.", p.nr, if p.band_nr > 0 { format!(", error runs on {}", p.band_nr) } else { ", no error runs".into() }, if lab.chip_name.is_empty() { String::new() } else { format!(" ({})", lab.chip_name) }));
     }
 }
@@ -306,7 +314,7 @@ fn steady_result(ui: &mut egui::Ui, lab: &mut Lab) {
     let Some(s) = &lab.got else { ui.label("Solving the first engine..."); ui.spinner(); return };
     let (o, c): (&Outcome, &Card) = (&s.out, &s.card);
     ui.horizontal(|ui| {
-        if lab.job.is_some() { ui.spinner(); ui.label("solving..."); } else if lab.band.is_some() { ui.spinner(); ui.label("refining and working out the error band..."); } else if let Some(a) = &s.full { ui.colored_label(DIM, format!("{} cells across, {:.1} s", a.cells_across, a.seconds)); } else { ui.colored_label(DIM, format!("quick look, {:.1} s", s.seconds)); }
+        if lab.job.is_some() { ui.spinner(); ui.label("solving..."); } else if lab.band.is_some() { ui.spinner(); ui.label(if lab.compute.away { "backhouse is working out the numbers and their error band..." } else { "refining and working out the error band..." }); } else if let Some(a) = &s.full { ui.colored_label(DIM, format!("{} cells across, {:.1} s{}", a.cells_across, a.seconds, if lab.compute.away { " on backhouse" } else { "" })); } else { ui.colored_label(DIM, format!("quick look, {:.1} s", s.seconds)); }
     });
     egui::Grid::new("numbers").num_columns(3).spacing([10., 3.]).show(ui, |ui| {
         let p = lab.pinned.as_ref();
@@ -354,6 +362,7 @@ fn steady_result(ui: &mut egui::Ui, lab: &mut Lab) {
         _ => {}
     }
     if let Some(t) = &lab.trouble { ui.colored_label(WARN, t); }
+    if let Some(t) = &lab.band_error { ui.colored_label(WARN, format!("No error band: {t}. The numbers are the quick look's.")); }
     for n in s.notes.iter().filter(|n| !n.starts_with("At sea level")) { ui.colored_label(WARN, n); }
     if let Some(a) = &s.full {
         let mut v: Vec<_> = a.bands[QUANTITIES[0].0].sources.iter().map(|s| (s.name.as_str(), (s.low_end.abs()).max(s.high_end.abs()))).collect();

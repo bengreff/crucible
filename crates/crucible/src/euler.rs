@@ -360,7 +360,7 @@ impl<'a> Flow<'a> {
     }
 
     /// March to steady state. Returns (steps, final relative change in thrust and mass flow per 100 steps, converged).
-    pub fn solve(&mut self, tol: f64, max_steps: usize, par: bool) -> (usize, f64, bool) {
+    pub fn solve(&mut self, tol: f64, max_steps: usize, par: bool, stop: Option<&std::sync::atomic::AtomicBool>) -> (usize, f64, bool) {
         let mut last = Totals { thrust: 1., mdot: 1., ..Default::default() };
         let mut change = f64::MAX;
         let mut calm = 0;
@@ -371,6 +371,7 @@ impl<'a> Flow<'a> {
             let cfl = if s <= 100 { 0.4 } else { 0.8 * cut };
             self.step(0, self.grid.nz, cfl, par);
             if s % block == 0 {
+                if stop.is_some_and(|x| x.load(std::sync::atomic::Ordering::Relaxed)) { return (s, change, false) }
                 let t = self.totals();
                 let still = (t.thrust / last.thrust - 1.).abs().max((t.mdot / last.mdot - 1.).abs());
                 change = still.max((t.mdot / t.mdot_in - 1.).abs());

@@ -28,10 +28,12 @@ pub struct Settings {
     pub kinetics: bool,
     pub rate_scale: f64,
     pub parallel: bool,
+    /// Set from outside to give up early; the outcome then counts as not settled.
+    pub stop: Option<&'static std::sync::atomic::AtomicBool>,
 }
 impl Default for Settings {
     fn default() -> Self {
-        Self { nr: 16, aspect: 2., tolerance: 1e-5, friction: true, layer: Options::default(), kinetics: true, rate_scale: 1., parallel: false }
+        Self { nr: 16, aspect: 2., tolerance: 1e-5, friction: true, layer: Options::default(), kinetics: true, rate_scale: 1., parallel: false, stop: None }
     }
 }
 
@@ -209,7 +211,7 @@ pub fn run(e: &Engine, s: &Settings) -> Outcome {
             f.restart_from(p);
         }
         let last = k + 1 == sizes.len();
-        let r = f.solve(if last { s.tolerance } else { 10. * s.tolerance }, 40000, s.parallel);
+        let r = f.solve(if last { s.tolerance } else { 10. * s.tolerance }, 40000, s.parallel, s.stop);
         if last {
             (steps, ok) = (r.0, r.2);
         }
@@ -275,7 +277,7 @@ pub fn run(e: &Engine, s: &Settings) -> Outcome {
         let old = flow;
         flow = Flow::new(Grid::new(&inner, s.nr, s.aspect), &gas2.table, &gas2.isen);
         flow.restart_from(&old);
-        let r = flow.solve(s.tolerance, 40000, s.parallel);
+        let r = flow.solve(s.tolerance, 40000, s.parallel, s.stop);
         steps += r.0;
         ok &= r.2;
         let lt = LayerTable::build(&gas2.mix, &gas2.chamber, p_lo);
