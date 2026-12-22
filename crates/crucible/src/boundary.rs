@@ -108,10 +108,21 @@ pub struct Options {
     /// this. Off by default: it made the JPL nozzle worse than the rule set beforehand allowed (docs/validation/hotfire/README.md),
     /// so it only widens the error band.
     pub calmed: Option<f64>,
+    /// How turbulence is worked out.
+    pub model: Turbulence,
+}
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Turbulence {
+    /// Cebeci and Smith (1974): from the local flow alone.
+    #[default]
+    Local,
+    /// Jones and Launder's two transport equations (1972) with Launder and Sharma's constants (1974): turbulence is carried by the flow,
+    /// fades under strong acceleration and takes time to recover.
+    Carried,
 }
 impl Default for Options {
     fn default() -> Self {
-        Self { turbulent: true, eddy_scale: 1., acceleration: true, calmed: None }
+        Self { turbulent: true, eddy_scale: 1., acceleration: true, calmed: None, model: Turbulence::Local }
     }
 }
 
@@ -158,9 +169,17 @@ pub fn surviving(re_throat: f64) -> f64 {
     ((re_throat / LAMINAR_BELOW).ln() / (TURBULENT_ABOVE / LAMINAR_BELOW).ln()).clamp(0., 1.)
 }
 
+/// Eddy viscosity over molecular viscosity from the carried turbulence (Launder and Sharma 1974).
+fn eddy(k: f64, e: f64, nu: f64) -> f64 {
+    if k <= 0. || e <= 0. { return 0. }
+    let rt = k * k / (nu * e);
+    0.09 * (-3.4 / (1. + rt / 50.).powi(2)).exp() * rt
+}
+
 /// March the layer from the first edge station to the last. `wall[k]` is the wall condition at `edge[k]`.
 pub fn march(gas: &dyn LayerGas, edge: &[Edge], wall: &[Wall], opt: Options) -> Vec<Station> {
-    let (d0, ratio, n) = (2e-4, 1.04, 290usize);
+    let env = |n: &str, d: f64| std::env::var(n).ok().and_then(|x| x.parse().ok()).unwrap_or(d);
+    let (d0, ratio, n) = (env("D0", 2e-4), env("RATIO", 1.04), env("NY", 290.) as usize);
     let mut eta = vec![0.; n];
     for j in 1..n {
         eta[j] = eta[j - 1] + d0 * f64::powi(ratio, j as i32 - 1);
@@ -194,6 +213,8 @@ pub fn march(gas: &dyn LayerGas, edge: &[Edge], wall: &[Wall], opt: Options) -> 
     let mut s_ = stream(&f_);
     type Profile = (Vec<f64>, Vec<f64>, Vec<f64>);
     let mut old: [Option<Profile>; 2] = [None, None];
+    // Kinetic energy of the turbulence [J/kg] and its (reduced) dissipation [W/kg], once the layer is thick enough to carry them.
+    let mut carried: Option<(Vec<f64>, Vec<f64>)> = None;
     let mut out = Vec::with_capacity(m);
     for k in 0..m {
         let e = edge[k];
@@ -225,13 +246,17 @@ pub fn march(gas: &dyn LayerGas, edge: &[Edge], wall: &[Wall], opt: Options) -> 
         let to_y = (2. * xi[k]).sqrt() / (e.r * e.u); // dy = to_y d(eta) / rho
         let mut st = Station { x: e.x, ..Default::default() };
         let before = (f_.clone(), h_.clone(), s_.clone());
+        let upstream = carried.clone();
         // A pressure rise too steep for the layer has no solution here: the real one would lift off the wall for a stretch. The rise is
         // then eased until the layer survives it, and the station is marked.
+        let mut start_carrying = false;
+        let mut profile_for_start: Option<(Vec<f64>, Vec<f64>, Vec<f64>)> = None;
         for ease in [1., 0.6, 0.3, 0.] {
         let (beta, due_dx) = if beta < 0. { (ease * beta, ease * due_dx) } else { (beta, due_dx) };
         st.eased = 1. - ease;
         let mut last_shear = 0.;
-        for it in 0..200 {
+        let most = if upstream.is_some() { 500 } else { 200 };
+        for it in 0..most {
             let pr: Vec<[f64; 3]> = (0..n).map(|j| gas.props(e.p, h_[j] - 0.5 * (e.u * f_[j]).powi(2))).collect();
             let mut y = vec![0.; n];
             for j in 1..n {
@@ -258,7 +283,10 @@ pub fn march(gas: &dyn LayerGas, edge: &[Edge], wall: &[Wall], opt: Options) -> 
             let ut = (tau.abs() / pr[0][0]).sqrt();
             // Eddy viscosity over molecular viscosity.
             let mut ev = vec![0.; n];
-            if opt.turbulent {
+            let slope = |j: usize| { let (a, b) = (j.max(1) - 1, (j + 1).min(n - 1)); e.u * (f_[b] - f_[a]) / (y[b] - y[a]) };
+            if let (Some(_), Some((tk, te))) = (&upstream, &carried) {
+                for j in 1..n { ev[j] = opt.eddy_scale * eddy(tk[j], te[j], pr[j][1] / pr[j][0]) }
+            } else if opt.turbulent {
                 let pplus = me / re * e.u / ut.powi(3).max(1e-30) * due_dx;
                 let n2 = if opt.acceleration { 1. - 11.8 * pr[0][1] / me * (re / pr[0][0]).powi(2) * pplus } else { 1. };
                 let nn = n2.max(0.).sqrt();
@@ -285,6 +313,8 @@ pub fn march(gas: &dyn LayerGas, edge: &[Edge], wall: &[Wall], opt: Options) -> 
             st.tau = tau;
             st.y_plus = y[1] * ut / nu_w;
             st.re_theta = re * e.u * theta / me;
+            // Hand over to the carried model where the layer has become fully turbulent.
+            if opt.turbulent && opt.model == Turbulence::Carried && upstream.is_none() && carried.is_none() && it == 0 && k > 1 && st.re_theta > 400. { start_carrying = true }
             // Momentum: tridiagonal in u/u_e with the stream function and coefficients lagged.
             let two = 2. * xi[k];
             let conv: Vec<f64> = (0..n).map(|j| s_[j] + two * (w0 * s_[j] + hist(2, j))).collect();
@@ -313,6 +343,45 @@ pub fn march(gas: &dyn LayerGas, edge: &[Edge], wall: &[Wall], opt: Options) -> 
                 d
             };
             let vis: Vec<f64> = (0..n).map(|j| c[j] * (1. + ev[j])).collect();
+            // The turbulence equations, each linear in its own unknown with everything else from the last round.
+            if let (Some((k0, e0)), Some((tk, te))) = (&upstream, &carried) {
+                let back = 1. / (xi[k] - xi[k - 1]);
+                let unit = two / (re * me * e.u * e.u * e.r * e.r); // turns a source per mass into this equation's units
+                let nu: Vec<f64> = (0..n).map(|j| pr[j][1] / pr[j][0]).collect();
+                let mut bend = vec![0.; n];
+                for j in 1..n - 1 { bend[j] = 2. * e.u * ((f_[j + 1] - f_[j]) / (y[j + 1] - y[j]) - (f_[j] - f_[j - 1]) / (y[j] - y[j - 1])) / (y[j + 1] - y[j - 1]) }
+                let root: Vec<f64> = tk.iter().map(|x| x.max(0.).sqrt()).collect();
+                let (mut make, mut fade, mut near, mut rt) = (vec![0.; n], vec![0.; n], vec![0.; n], vec![0.; n]);
+                for j in 1..n - 1 {
+                    make[j] = ev[j] * nu[j] * slope(j).powi(2);
+                    let kk = tk[j].max(1e-12);
+                    fade[j] = te[j] / kk;
+                    near[j] = 2. * nu[j] * ((root[j + 1] - root[j - 1]) / (y[j + 1] - y[j - 1])).powi(2) / kk;
+                    rt[j] = tk[j] * tk[j] / (nu[j] * te[j].max(1e-30));
+                }
+                let dk: Vec<f64> = (0..n).map(|j| c[j] * (1. + ev[j])).collect();
+                let de: Vec<f64> = (0..n).map(|j| c[j] * (1. + ev[j] / 1.3)).collect();
+                // The free stream's own turbulence dies out along the edge; a trace is kept so that the equations stay solvable.
+                let (kt, et) = (1e-7 * e.u * e.u, 1e-7 * e.u * e.u * 0.09 * e.u / delta.max(1e-9));
+                // Where density varies, turbulence diffuses rho k and rho^(3/2) eps (Catris and Aupoix 2000): the part beyond plain diffusion.
+                let lr: Vec<f64> = pr.iter().map(|p| p[0].ln()).collect();
+                let across = |v: &dyn Fn(usize) -> f64, a: usize, b: usize| (v(b) - v(a)) / (eta[b] - eta[a]);
+                let extra = |d: &[f64], v: &[f64], power: f64, j: usize| {
+                    let flux = |a: usize, b: usize| 0.5 * (d[a] + d[b]) * power * 0.5 * (v[a] + v[b]) * across(&|i| lr[i], a, b);
+                    let whole = |a: usize, b: usize| 0.5 * (d[a] + d[b]) * across(&|i| v[i], a, b) + flux(a, b);
+                    let div = 2. * (flux(j, j + 1) - flux(j - 1, j)) / (eta[j + 1] - eta[j - 1]);
+                    div + if power > 1. { across(&|i| lr[i], j - 1, j + 1) * 0.5 * (whole(j, j + 1) + whole(j - 1, j)) } else { 0. }
+                };
+                let xk: Vec<f64> = (0..n).map(|j| if j == 0 || j == n - 1 { 0. } else { extra(&dk, tk, 1., j) }).collect();
+                let xe: Vec<f64> = (0..n).map(|j| if j == 0 || j == n - 1 { 0. } else { extra(&de, te, 1.5, j) }).collect();
+                // A gain goes in as it is; a loss in proportion to what is there, so that neither quantity can turn negative.
+                let gain = |x: f64| x.max(0.);
+                let loss = |x: f64, v: f64| (-x).max(0.) / v.max(1e-30);
+                let nk = solve(&dk, &|j| gain(xk[j]) + unit * make[j] + two * f_[j] * back * k0[j], &|j| loss(xk[j], tk[j]) + unit * (fade[j] + near[j]) + two * f_[j] * back, Ok(0.), kt);
+                let ne = solve(&de, &|j| gain(xe[j]) + unit * (1.44 * fade[j] * make[j] + 2. * nu[j] * nu[j] * ev[j] * bend[j] * bend[j]) + two * f_[j] * back * e0[j], &|j| loss(xe[j], te[j]) + unit * 1.92 * (1. - 0.3 * (-rt[j] * rt[j]).exp()) * fade[j] + two * f_[j] * back, Ok(0.), et);
+                let mix = env("MIX", 0.3);
+                carried = Some((tk.iter().zip(&nk).map(|(a, b)| a + mix * (b.max(0.) - a)).collect(), te.iter().zip(&ne).map(|(a, b)| a + mix * (b.max(0.) - a)).collect()));
+            }
             let nf = solve(&vis, &|j| beta * re / pr[j][0] - two * f_[j] * hist(0, j), &|j| beta * f_[j] + two * f_[j] * w0, Ok(0.), 1.);
             // Energy, with the frictional work as a source.
             let con: Vec<f64> = (0..n).map(|j| c[j] * (1. / pr[j][2] + ev[j] / 0.9)).collect();
@@ -331,13 +400,14 @@ pub fn march(gas: &dyn LayerGas, edge: &[Edge], wall: &[Wall], opt: Options) -> 
             let nh = solve(&con, &|j| work[j] - two * nf[j] * hist(1, j), &|j| two * nf[j] * w0, bc, e.h0);
             st.q = pr[0][1] / pr[0][2] * (nh[1] - nh[0]) / (eta[1] - eta[0]) * pr[0][0] / to_y;
             let new_shear = (nf[1] - nf[0]) / (eta[1] - eta[0]);
-            let relax = if it < 3 { 1. } else { 0.7 };
+            let relax = if it < 3 && upstream.is_none() { 1. } else { 0.7 };
             for j in 0..n {
                 f_[j] += relax * (nf[j] - f_[j]);
                 h_[j] += relax * (nh[j] - h_[j]);
             }
             s_ = stream(&f_);
-            let done = (new_shear / last_shear - 1.).abs() < 1e-7;
+            let done = (new_shear / last_shear - 1.).abs() < if upstream.is_some() { 1e-6 } else { 1e-7 };
+            if start_carrying && it + 1 == most || start_carrying && done { profile_for_start = Some((y.clone(), ev.clone(), pr.iter().map(|p| p[1] / p[0]).collect())) }
             last_shear = new_shear;
             if (done && it > 4) || !new_shear.is_finite() {
                 break;
@@ -345,6 +415,15 @@ pub fn march(gas: &dyn LayerGas, edge: &[Edge], wall: &[Wall], opt: Options) -> 
         }
         if beta >= 0. || ease == 0. || (last_shear.is_finite() && last_shear > 0. && f_.iter().all(|f| (-0.05..1.2).contains(f))) { break }
         (f_, h_, s_) = before.clone();
+        carried = upstream.clone();
+        }
+        // Start the carried model from the local one: production and dissipation in balance, shear stress 0.3 of the kinetic energy.
+        if let Some((y, ev, nu)) = profile_for_start {
+            let slope = |j: usize| { let (a, b) = (j.max(1) - 1, (j + 1).min(n - 1)); (e.u * (f_[b] - f_[a]) / (y[b] - y[a])).abs() };
+            let floor = 1e-7 * e.u * e.u;
+            let tk: Vec<f64> = (0..n).map(|j| if j == 0 { 0. } else { (ev[j] * nu[j] * slope(j) / 0.3).max(floor * (y[j] / st.delta).min(1.)) }).collect();
+            let te: Vec<f64> = (0..n).map(|j| if j == 0 { 0. } else { (ev[j] * nu[j] * slope(j).powi(2)).max(0.09 * tk[j] * tk[j] / (5. * nu[j])) }).collect();
+            carried = Some((tk, te));
         }
         st.deficit = (1..n).map(|j| 0.5 * (f_[j] * (e.h0 - h_[j]) + f_[j - 1] * (e.h0 - h_[j - 1])) * (eta[j] - eta[j - 1])).sum::<f64>() * to_y * e.u;
         out.push(st);

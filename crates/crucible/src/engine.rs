@@ -120,6 +120,8 @@ pub struct Outcome {
     pub walls: Option<Walls>,
     /// Why the cooling could not be computed, if it could not.
     pub wall_trouble: Option<String>,
+    /// Speed of the gas just outside the wall layer, station by station of `layer` [m/s].
+    pub edge_speed: Vec<f64>,
     /// Every wall: `wall_p` and `layer` repeat the one that makes the thrust.
     pub lines: Vec<WallLine>,
     /// Wall pressures and base of a plug nozzle at each of those pressures.
@@ -569,6 +571,7 @@ pub fn run(e: &Engine, s: &Settings) -> Outcome {
         steps,
         converged: ok,
         wall_p: line.at.iter().zip(&line.p).map(|(x, p)| (x[0], *p)).collect(),
+        edge_speed: line.p.iter().map(|p| used.isen.at(*p).1).collect(),
         layer: line.layer,
         lines,
         throat_area: at,

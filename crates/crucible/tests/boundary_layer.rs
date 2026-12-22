@@ -46,9 +46,12 @@ fn laminar_acceleration_is_falkner_skan() {
 
 #[test]
 /// Two references: Nagib, Chauhan and Monkewitz (2007), a fit to modern oil-film measurements, and the older Karman-Schoenherr line.
-fn turbulent_plate_matches_measurements() {
+fn turbulent_plate_matches_measurements() { plate_against_measurements(Turbulence::Local, 0.05) }
+#[test]
+fn carried_turbulence_on_a_plate() { plate_against_measurements(Turbulence::Carried, 0.07) }
+fn plate_against_measurements(model: Turbulence, limit: f64) {
     let e = plate(|_| 30., 1e5, 3e5, 0.003, 12., 260);
-    let r = march(&Water, &e, &vec![Wall::Enthalpy(3e5); 260], Options::default());
+    let r = march(&Water, &e, &vec![Wall::Enthalpy(3e5); 260], Options { model, ..Default::default() });
     let mut worst: f64 = 0.;
     for target in [5e3, 1e4, 2e4, 3e4] {
         let s = r.iter().min_by(|a, b| (a.re_theta - target).abs().total_cmp(&(b.re_theta - target).abs())).unwrap();
@@ -59,17 +62,21 @@ fn turbulent_plate_matches_measurements() {
         println!("Re_theta {:.0}: cf {cf:.5}  Nagib {ng:.5} ({:+.1}%)  Karman-Schoenherr {ks:.5} ({:+.1}%)  y+ {:.2}", s.re_theta, 100. * (cf / ng - 1.), 100. * (cf / ks - 1.), s.y_plus);
         worst = worst.max((cf / ng - 1.).abs());
     }
-    assert!(worst < 0.05);
+    assert!(worst < limit);
 }
 
 /// Adiabatic plate at Mach 2 to 5 against van Driest II, the accepted compressible correlation (itself good to about 10%).
 #[test]
-fn compressible_plate_matches_van_driest() {
+fn compressible_plate_matches_van_driest() { against_van_driest(Turbulence::Local, 0.1) }
+#[test]
+fn carried_turbulence_at_high_speed() { against_van_driest(Turbulence::Carried, 0.12) }
+fn against_van_driest(model: Turbulence, limit: f64) {
+    let mut worst: f64 = 0.;
     for mach in [2.0f64, 3.0, 5.0] {
         let t = 220.;
         let u = mach * (1.4 * 287. * t as f64).sqrt();
         let e = plate(|_| u, 2e4, 1004.5 * t, 0.003, 6., 260);
-        let r = march(&Air, &e, &vec![Wall::Adiabatic; 260], Options::default());
+        let r = march(&Air, &e, &vec![Wall::Adiabatic; 260], Options { model, ..Default::default() });
         let s = r.iter().min_by(|a, b| (a.re_theta - 1e4).abs().total_cmp(&(b.re_theta - 1e4).abs())).unwrap();
         let rho = 2e4 / (287. * t);
         let cf = s.tau / (0.5 * rho * u * u);
@@ -81,7 +88,10 @@ fn compressible_plate_matches_van_driest() {
         let l = (s.re_theta * ft).log10();
         let vd = 1. / (17.08 * l * l + 25.11 * l + 6.012) / fc;
         println!("Mach {mach}: Re_theta {:.0}  cf {cf:.6} against van Driest II {vd:.6} ({:+.1}%)", s.re_theta, 100. * (cf / vd - 1.));
-        assert!((cf / vd - 1.).abs() < 0.1);
+        worst = worst.max((cf / vd - 1.).abs());
+    }
+    assert!(worst < limit);
+    if false {
     }
 }
 

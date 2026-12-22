@@ -431,7 +431,7 @@ pub fn follow_jet(f: &mut Flow<5, HotGas>, region: &mut crate::region::Region, l
         let i = q.l as usize / f.mesh.nj;
         (0.5 * (f.mesh.t[i] + f.mesh.t[i + 1]) * last as f64, w[2].atan2(w[1]))
     }).collect();
-    if heads.is_empty() { return 0. }
+    if heads.len() < 2 { return 0. } // no free edge worth moving
     let mut worst = 0f64;
     let old = region.outer.clone();
     for k in lip..last {

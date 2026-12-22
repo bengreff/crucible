@@ -15,3 +15,7 @@ Launder and Sharma's constants (1974). Every constant as published; none will be
 Otherwise it stays available as a choice and widens the band. Hot-fire engines (cases 1 and 2) are not part of the rule; they are reported afterwards.
 
 Both models' predictions are committed before `SEALED_outcomes.md` is opened.
+
+**Amendment, before any outcome was read.** The candidate as first written passed the constant-density plate (worst 3.7%) and failed the high-speed one (9% low at Mach 2, 21% low at Mach 5). That is a
+published defect of these two equations when density varies across the layer. The published cure is added: turbulent diffusion acts on density times energy, and on density to the power 3/2 times
+dissipation (Catris and Aupoix, Aerospace Science and Technology 4, 2000). It follows from the log law and has no constant to choose. The rule above is unchanged.
