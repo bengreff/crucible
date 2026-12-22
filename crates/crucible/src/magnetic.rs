@@ -7,14 +7,18 @@
 //! **Valid for** a plasma dense enough to act as one fluid, tied to the field lines. **Left out:** resistance, so nothing diffuses across the
 //! field; separate electron and ion behavior; conduction. How a real plasma lets go of the lines far downstream is therefore not decided here.
 //! **Checked:** thrust from the exhaust against the push on the coils: 0.7 to 1.6% of the thrust apart at 48 cells, for plasma pressures of 1 to
-//! 40% of the field's, falling with the cell size. Below about 0.3% the calculation gives steady numbers but does not settle fully.
+//! 40% of the field's, falling with the cell size. Below about 0.3% the thrust keeps swaying a little; the answer is
+//! then its mean, with the sway in the error band.
 use crate::{case::*, coils::*, flow::*, input, ledger::*, mesh::*, plasma::*, G0};
 use serde::{Deserialize, Serialize};
-use std::{collections::BTreeMap, f64::consts::PI, sync::atomic::AtomicBool};
+use std::{collections::BTreeMap, f64::consts::PI, sync::atomic::{AtomicBool, Ordering::Relaxed}};
 
 /// Density of the filling between the plasma and the edge of the grid, over the plasma's own at the entrance.
 /// Thinner than about 0.003 the magnetic waves in it outrun the plasma's sound so far that the solver no longer settles.
 pub const HALO: f64 = 1e-2;
+
+/// Steepest climb of the grid's edge away from the axis: 45 degrees.
+const STEEPEST: f64 = 1.;
 
 /// What arrives at the entrance plane, and the field it meets.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -65,6 +69,8 @@ pub struct PlasmaOutcome {
     pub field_power: f64,
     /// The exhaust, piece by piece.
     pub elements: Vec<Element>,
+    /// Half the range the thrust still swayed over, as a share of it. Zero when it came to rest.
+    pub sway: f64,
     pub steps: usize,
     pub converged: bool,
     pub mesh: Mesh,
@@ -90,19 +96,19 @@ impl MagneticNozzle {
         let out = 1.8 * self.radius;
         let nz = (nr as f64 * 1.6 * ((self.to - self.from) / (2.5 * out)).max(1.)) as usize;
         let z: Vec<f64> = (0..=nz).map(|i| self.from + (self.to - self.from) * (i as f64 / nz as f64).powf(1.3)).collect();
-        // Radius of the line that starts at `r0`, followed downstream.
-        let line = |r0: f64| -> Vec<[f64; 2]> {
-            let want = flux(self.from, r0);
-            let mut last = r0;
+        // The edge of the grid: the line that starts at `out`, followed downstream. Every line loops back around the coils in the end, so where it
+        // turns too far from the axis the edge leaves it and goes on straight, and the filling streams out across.
+        let edge = {
+            let want = flux(self.from, out);
+            let mut last = [self.from, out];
             z.iter().map(|z| {
-                let (mut lo, mut hi) = (0.9 * last, 1.02 * last);
-                while flux(*z, hi) < want && hi < 100. * last { hi = 1.05 * hi }
+                let (mut lo, mut hi) = (0.9 * last[1], 1.02 * last[1]);
+                while flux(*z, hi) < want && hi < 4. * last[1] { hi = 1.05 * hi }
                 for _ in 0..50 { let m = 0.5 * (lo + hi); if flux(*z, m) < want { lo = m } else { hi = m } }
-                last = 0.5 * (lo + hi);
-                [*z, last]
-            }).collect()
+                last = [*z, (0.5 * (lo + hi)).min(last[1] + STEEPEST * (z - last[0]))];
+                last
+            }).collect::<Vec<_>>()
         };
-        let edge = line(out);
         let axis: Vec<[f64; 2]> = z.iter().map(|z| [*z, 0.]).collect();
         let eta: Vec<f64> = (0..=nr).map(|j| j as f64 / nr as f64).collect();
         let mesh = Mesh::between(&axis, &edge, &eta, (0..=nz).map(|i| i as f64 / nz as f64).collect(), false, &|w, _| if w == 0 { Side::Axis } else { Side::Free });
@@ -145,7 +151,22 @@ impl MagneticNozzle {
         });
         let mut f = Flow::new(mesh, &p, boundary, start);
         f.sweeps = 20;
-        let s = f.settle(self.tolerance, 1500, parallel, stop, &|f| vec![f.through(Side::Exit)[1]]);
+        let mut s = f.settle(self.tolerance, 600, parallel, stop, &|f| vec![f.through(Side::Exit)[1]]);
+        // In a wide or weakly pressing plasma the thin filling keeps swaying a little. Then the answer is the mean over the sway, and half its range is
+        // an error like any other.
+        let mut sway = 0.;
+        if !s.converged && s.change < 0.05 && !stop.is_some_and(|x| x.load(Relaxed)) {
+            let (n, mut sum, mut seen) = (300, vec![[0.; 9]; f.w.len()], vec![]);
+            for k in 1..=n {
+                f.step(20., k % 3 == 1, 20, parallel);
+                for (s, w) in sum.iter_mut().zip(&f.w) { for q in 0..9 { s[q] += w[q] / n as f64 } }
+                if k % 10 == 0 { seen.push(f.through(Side::Exit)[1] + f.through(Side::Free)[1]) }
+            }
+            f.w = sum;
+            let (a, b) = seen.iter().fold((f64::MAX, f64::MIN), |(a, b), x| (a.min(*x), b.max(*x)));
+            sway = 0.5 * (b - a) / (0.5 * (a + b)).abs();
+            (s.steps, s.converged) = (s.steps + n, sway < 0.01);
+        }
 
         // What crosses the entrance and the open sides: the gas alone, then the push of the coils from the currents.
         let (mut enters, mut leaves, mut power_in, mut along, mut own_field) = (0., 0., 0., 0., 0.);
@@ -178,7 +199,7 @@ impl MagneticNozzle {
         }).fold(0., f64::max);
         let mdot = -f.through(Side::Inlet)[0];
         let field_power = power_in - carried;
-        PlasmaOutcome { power: power_in, field_power, elements, gamma: g, coils: self.coils.clone(), at_cell: p.at_cell.clone(), mdot, enters, leaves, on_coils, own_field, beta: self.pressure / (b0 * b0 / (2. * MU0)), alfven_mach, efficiency: along / power_in, steps: s.steps, converged: s.converged, w: f.w.clone(), mesh: f.mesh.clone() }
+        PlasmaOutcome { sway, power: power_in, field_power, elements, gamma: g, coils: self.coils.clone(), at_cell: p.at_cell.clone(), mdot, enters, leaves, on_coils, own_field, beta: self.pressure / (b0 * b0 / (2. * MU0)), alfven_mach, efficiency: along / power_in, steps: s.steps, converged: s.converged, w: f.w.clone(), mesh: f.mesh.clone() }
     }
 }
 
@@ -289,6 +310,7 @@ impl Thruster {
         v.push(model("letting_go", "where the plasma lets go of the field", vec![to(0.7), to(1.4)], same("both are cut off by the same rule")));
         if !a.is("expansion", "one_dimensional") {
             v.push(model("halo", "thin filling around the plasma", vec![End::Model("halo", 0.5 * HALO), End::Model("halo", 2. * HALO)], same("both are filled alike")));
+            v.push(model("sway", "thrust still swaying", vec![End::Model("sway", -1.), End::Model("sway", 1.)], None));
             v.push(model("two_sums", "two ways of adding up the thrust", vec![End::Model("by_currents", 1.)], None));
         }
         v
@@ -305,7 +327,8 @@ impl Thruster {
         (m.density, m.pressure) = (m.density * thin, m.pressure * thin);
         let (perfect, flat) = (a.is("expansion", "perfect"), a.is("expansion", "one_dimensional"));
         // The simple cases need no flow field; a coarse one is made for the picture.
-        let mut o = m.run_until(if perfect || flat { 12 } else { s.nr }, s.parallel, s.stop);
+        // The number of cells asked for goes across the plasma and its fading edge, 1.2 radii; the filling around it, to 1.8, comes on top.
+        let mut o = m.run_until(if perfect || flat { 12 } else { s.nr * 3 / 2 }, s.parallel, s.stop);
         // The grid catches the soft edge of the plasma to a fraction of a percent; everything is scaled to the flow asked for.
         let flow = 1e-3 * self.flow_g_s;
         let k = flow / o.mdot;
@@ -369,12 +392,11 @@ impl Thruster {
 }
 /// Cross-section over that where the speed is sonic.
 fn area(m: f64, g: f64) -> f64 { (2. / (g + 1.) * (1. + (g - 1.) / 2. * m * m)).powf((g + 1.) / (2. * (g - 1.))) / m }
-pub fn derived(model: &str) -> bool { model == "by_currents" }
-/// The thrust from the push on the coils instead of from the exhaust.
-pub fn quick(a: &Answer, model: &str, _: f64) -> Option<Numbers> {
+pub fn derived(model: &str) -> bool { matches!(model, "by_currents" | "sway") }
+/// The thrust from the push on the coils instead of from the exhaust, or at one end of its sway.
+pub fn quick(a: &Answer, model: &str, value: f64) -> Option<Numbers> {
     let Detail::Plasma(o) = &a.detail else { return None };
-    if model != "by_currents" { return None }
-    let k = (o.enters + o.on_coils + o.own_field) / o.leaves;
+    let k = match model { "by_currents" => (o.enters + o.on_coils + o.own_field) / o.leaves, "sway" => 1. + value * o.sway, _ => return None };
     let mut n = a.numbers.clone();
     for (key, power) in [("isp_vac", 1), ("thrust_vac", 1), ("efficiency", 2), ("efficiency_steerable", 2)] { if let Some(x) = n.get_mut(key) { *x *= k.powi(power) } }
     if let Some(x) = n.get_mut("nozzle_gain") { *x = (1. + *x) * k - 1. }

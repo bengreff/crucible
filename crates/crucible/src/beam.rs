@@ -19,7 +19,7 @@ pub struct BeamedCore {
     pub field: BeamField,
     /// Inner radius of the coil or its shield: what crosses it is lost.
     pub bore_m: f64,
-    /// Where the annihilation happens, as a share of the way from the closed end to the exit.
+    /// Where the annihilation happens, as a share of the way from the front end, which is open too, to the exit.
     pub birth: f64,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub uncertain: BTreeMap<String, f64>,
@@ -90,8 +90,10 @@ pub struct BeamOutcome {
 }
 
 impl BeamedCore {
-    fn ends(&self) -> (f64, f64) { match &self.field { BeamField::Linear { length_m, .. } => (0., *length_m), BeamField::Coils { from_m, to_m, .. } => (*from_m, *to_m) } }
-    fn peak(&self) -> f64 {
+    /// The planes between which the particles are followed [m].
+    pub fn ends(&self) -> (f64, f64) { match &self.field { BeamField::Linear { length_m, .. } => (0., *length_m), BeamField::Coils { from_m, to_m, .. } => (*from_m, *to_m) } }
+    /// The strongest field on the axis [T].
+    pub fn peak(&self) -> f64 {
         match &self.field { BeamField::Linear { peak_t, .. } => *peak_t, BeamField::Coils { coils, from_m, to_m } => { let s = CoilSet::new(coils); (0..=200).map(|k| s.field(0., from_m + (to_m - from_m) * k as f64 / 200.)[1].abs()).fold(0., f64::max) } }
     }
     pub fn check(&self) -> Result<(), String> {
@@ -209,7 +211,7 @@ impl BeamedCore {
     }
     fn curves(&self, field: &dyn Magnetic, z0: f64, z1: f64) -> Vec<Curve> {
         let x: Vec<f64> = (0..=100).map(|k| z0 + (z1 - z0) * k as f64 / 100.).collect();
-        vec![Curve { key: "field", name: "Field on the axis", unit: "T", along: "distance from the closed end (m)", y: x.iter().map(|z| field.at(0., *z)[1]).collect(), x, mark: Some((z0 + self.birth * (z1 - z0), "annihilation")) }]
+        vec![Curve { key: "field", name: "Field on the axis", unit: "T", along: "distance from the front end (m)", y: x.iter().map(|z| field.at(0., *z)[1]).collect(), x, mark: Some((z0 + self.birth * (z1 - z0), "annihilation")) }]
     }
 }
 /// Watts as a person would say them.

@@ -1,5 +1,5 @@
 //! The right side: what came out for the engine on the controls, what to know before using it, and where its energy goes.
-use crate::{case::{self, plain, quantity, Weight}, figure::{self, Figure, Space}, lab::*, panels::*};
+use crate::{case::{self, plain, Weight}, figure::{self, Figure, Space}, lab::*, panels::*};
 use bevy_egui::egui::{self, Color32, RichText};
 
 const UP: Color32 = Color32::from_rgb(120, 200, 140);
@@ -16,14 +16,14 @@ pub fn all(ui: &mut egui::Ui, lab: &mut Lab) {
     if let Some(f) = s.found.first() {
         ui.colored_label(DIM, f.name);
         ui.horizontal(|ui| {
-            ui.label(RichText::new(if f.value < 1e4 { format!("{:.1}", f.value) } else { grouped(f.value) }).size(34.).strong());
-            ui.vertical(|ui| { ui.add_space(6.); ui.label(f.unit); if let Some((lo, hi)) = f.band { ui.colored_label(DIM, if hi < 1e4 { format!("{lo:.1} to {hi:.1}") } else { format!("{} to {}", grouped(lo), grouped(hi)) }).on_hover_text("With everything uncertain at its worst, added up"); } else { ui.colored_label(DIM, "quick look"); } });
+            ui.label(RichText::new(if f.value < 1e4 { format!("{:.1}", f.value) } else { rounded(f.value, f.band.map_or(0., |b| b.1 - b.0)) }).size(34.).strong());
+            ui.vertical(|ui| { ui.add_space(6.); ui.label(f.unit); if let Some((lo, hi)) = f.band { ui.colored_label(DIM, if hi < 1e4 { format!("{lo:.1} to {hi:.1}") } else { format!("{} to {}", rounded(lo, hi - lo), rounded(hi, hi - lo)) }).on_hover_text("With everything uncertain at its worst, added up"); } else { ui.colored_label(DIM, "quick look"); } });
         });
     }
     if let Some(a) = &s.full {
         let mut v: Vec<_> = a.bands.get("isp_vac").map_or(&[][..], |b| &b.sources).iter().map(|s| (s.name.as_str(), s.low_end.abs().max(s.high_end.abs()))).collect();
         v.sort_by(|a, b| b.1.total_cmp(&a.1));
-        if v.len() > 1 { ui.colored_label(DIM, format!("Least certain: {} (up to {:.1} s), then {} ({:.1} s).", v[0].0, v[0].1, v[1].0, v[1].1)); }
+        if v.len() > 1 { ui.colored_label(DIM, { let n = |x: f64| if x < 1e3 { format!("{x:.1}") } else { rounded(x, x) }; format!("Least certain: {} (up to {} s), then {} ({} s).", v[0].0, n(v[0].1), v[1].0, n(v[1].1)) }); }
     }
     ui.add_space(4.);
     let (mut pin, mut swap, mut clear, mut add) = (false, false, false, false);
@@ -50,23 +50,21 @@ pub fn all(ui: &mut egui::Ui, lab: &mut Lab) {
         else { ui.colored_label(DIM, "The verdict comes with the error bands of both."); }
     }
     ui.add_space(4.);
-    egui::Grid::new("numbers").num_columns(3).spacing([10., 3.]).show(ui, |ui| {
-        let old = |key: &str| lab.pinned.as_ref().and_then(|p| p.found.iter().find(|f| f.key == key));
-        for f in s.found.iter().skip(1).filter(|f| f.value.is_finite()) {
-            let d = digits(f.value);
-            let n = ui.label(f.name); if !f.meaning.is_empty() { n.on_hover_text(f.meaning); } ui.strong(format!("{} {}", number(f.value), f.unit));
-            let factor = quantity(f.key).map_or(1., |q| q.shown.0);
-            match (old(f.key), lab.versus.as_ref().and_then(|c| c.difference.get(f.key)), f.band) {
-                (Some(_), Some(c), _) => { let d = (d + 1).min(3); ui.label(RichText::new(format!("{:+.d$}", factor * c.central)).color(if c.lo() > 0. || c.hi() < 0. { Color32::WHITE } else { WARN })).on_hover_text(format!("Difference, between {:+.d$} and {:+.d$} {}", factor * c.lo(), factor * c.hi(), f.unit)); }
-                (Some(o), None, _) => { let d = (d + 1).min(3); ui.colored_label(DIM, format!("{:+.d$}", f.value - o.value)); }
-                (None, _, Some((lo, hi))) => { ui.colored_label(DIM, format!("{} to {}", number(lo), number(hi))); }
-                _ => {}
-            }
-            ui.end_row();
-        }
-        // On the ground the sea-level lines above have said it.
-        if let (Some((thrust, isp)), false) = (here, lab.km == 0. && s.found.iter().any(|f| f.key == "isp_sea_level")) { for (n, v, d, u) in [("Thrust at this altitude", thrust / 1e3, digits(thrust / 1e3), "kN"), ("Isp at this altitude", isp, 1, "s")] { ui.label(n); ui.strong(format!("{v:.d$} {u}")); ui.end_row(); } }
-    });
+    let old = |key: &str| lab.pinned.as_ref().and_then(|p| p.found.iter().find(|f| f.key == key));
+    for f in s.found.iter().skip(1).filter(|f| f.value.is_finite()) {
+        let d = (digits(f.value) + 1).min(3);
+        // What is given has no band to show.
+        let band = f.band.map(|(lo, hi)| (rounded(lo, hi - lo), rounded(hi, hi - lo))).filter(|b| b.0 != b.1);
+        let (side, hue, more) = match (old(f.key), lab.versus.as_ref().and_then(|c| c.difference.get(f.key)), band) {
+            (Some(_), Some(c), _) => (format!("{:+.d$}", f.factor * c.central), if c.lo() > 0. || c.hi() < 0. { Color32::WHITE } else { WARN }, format!("Difference, between {:+.d$} and {:+.d$} {}", f.factor * c.lo(), f.factor * c.hi(), f.unit)),
+            (Some(o), None, _) => (format!("{:+.d$}", f.value - o.value / o.factor * f.factor), DIM, String::new()),
+            (None, _, Some((lo, hi))) => (format!("{lo} to {hi}"), DIM, format!("{lo} to {hi} {}: with everything uncertain at its worst, added up", f.unit)),
+            _ => (String::new(), DIM, String::new()),
+        };
+        row(ui, f.name, f.meaning, format!("{} {}", number(f.value), f.unit), side, hue, more);
+    }
+    // On the ground the sea-level lines above have said it.
+    if let (Some((thrust, isp)), false) = (here, lab.km == 0. && s.found.iter().any(|f| f.key == "isp_sea_level")) { for (n, v, u) in [("Thrust at this altitude", thrust / 1e3, "kN"), ("Isp at this altitude", isp, "s")] { row(ui, n, "", format!("{} {u}", number(v)), String::new(), DIM, String::new()); } }
     notes(ui, lab);
     model(ui, lab);
     ui.separator();
@@ -81,8 +79,25 @@ pub fn all(ui: &mut egui::Ui, lab: &mut Lab) {
 }
 /// How much stands behind a family's numbers, wherever they are shown.
 pub fn level(ui: &mut egui::Ui, c: &case::Case) { let l = c.family().level(); ui.label(RichText::new(capital(l.name())).color(if l == case::Level::Tested { UP } else { WARN })).on_hover_text(l.meaning()); }
+/// One line of the numbers, in three columns that keep their place whatever is in them.
+fn row(ui: &mut egui::Ui, name: &str, meaning: &str, value: String, side: String, hue: Color32, more: String) {
+    let (w, h) = (ui.available_width(), 18.);
+    ui.horizontal(|ui| {
+        ui.spacing_mut().item_spacing.x = 6.;
+        let mut cell = |x: f32, t: RichText, tip: &str| { let r = ui.allocate_ui_with_layout(egui::vec2(x, h), egui::Layout::left_to_right(egui::Align::Center), |ui| { ui.set_min_size(egui::vec2(x, h)); ui.add(egui::Label::new(t).truncate()) }).inner; if !tip.is_empty() { r.on_hover_text(tip); } };
+        cell(0.44 * w, RichText::new(name), format!("{name}. {meaning}").trim());
+        cell(0.26 * w, RichText::new(value).strong(), "");
+        cell(0.3 * w - 12., RichText::new(side).color(hue), &more);
+    });
+}
+/// An end of a band, to about a hundredth of the band's width: finer digits would mean nothing.
+pub fn rounded(v: f64, width: f64) -> String {
+    if !(width > 0.) || v.abs() < 1e4 { return number(v) }
+    let step = 10f64.powf((width * 0.03).log10().floor()).max(1.);
+    number((v / step).round() * step)
+}
 /// A number for reading: enough digits for its size, thousands apart, powers of ten only far out.
-pub fn number(v: f64) -> String { if v != 0. && !(1e-3..1e7).contains(&v.abs()) { plain(v) } else if v.abs() >= 1e4 { grouped(v) } else { let d = digits(v); format!("{v:.d$}") } }
+pub fn number(v: f64) -> String { if v != 0. && !(1e-3..1e9).contains(&v.abs()) { plain(v) } else if v.abs() >= 1e4 { grouped(v) } else { let d = digits(v); format!("{v:.d$}") } }
 fn grouped(v: f64) -> String { let t = format!("{:.0}", v.abs()); let n = t.len(); let mut o: String = if v < 0. { "-".into() } else { String::new() }; for (k, c) in t.chars().enumerate() { if k > 0 && (n - k) % 3 == 0 { o.push(','); } o.push(c); } o }
 /// The numbers that say whether the model applies here.
 fn model(ui: &mut egui::Ui, lab: &Lab) {

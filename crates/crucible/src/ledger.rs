@@ -199,9 +199,9 @@ impl Ledger {
     /// The lines worth showing, in the order the energy meets them: what is lost at each stage [W].
     pub fn lines(&self) -> Vec<Line> {
         let mut v: Vec<Line> = Loss::ALL.iter().filter(|l| self.lost[**l].abs() > 1e-9 * self.available).map(|l| Line { key: l.key(), name: l.name(), meaning: l.meaning(), stage: Some(l.stage()), watts: self.lost[*l] }).collect();
+        if self.pressure_credit.abs() > 1e-9 * self.available { v.push(Line { key: "pressure_credit", name: if self.lost[Loss::Neutrinos] != 0. { "push of the neutrinos" } else { "exit pressure credit" }, meaning: "What still pushes without being in the jet's motion: pressure left at the exit, or neutrinos flying off", stage: Some(Stage::Expand), watts: -self.pressure_credit }) }
         v.sort_by_key(|l| l.stage);
         v.insert(0, Line { key: "jet", name: "directed jet", meaning: "What pushes the ship: an even, straight jet with this thrust and flow", stage: None, watts: self.jet });
-        if self.pressure_credit.abs() > 1e-9 * self.available { v.push(Line { key: "pressure_credit", name: if self.lost[Loss::Neutrinos] != 0. { "push of the neutrinos" } else { "exit pressure credit" }, meaning: "What still pushes without being in the jet's motion: pressure left at the exit, or neutrinos flying off", stage: Some(Stage::Expand), watts: -self.pressure_credit }) }
         v.push(Line { key: "residual", name: "not accounted for", meaning: "Error of the bookkeeping itself", stage: None, watts: self.residual });
         v
     }
