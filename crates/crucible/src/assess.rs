@@ -1,5 +1,5 @@
 //! From a specification to a result someone may rely on: central values, a named band, and what the models do not cover.
-use crate::{boundary::Options, cooling::Cooling, engine::*, thermo::T_FLOOR, ledger::*, plan::Plan, spec::{Feed, Spec}, G0};
+use crate::{assume::{self, Assumptions, Burning}, boundary::Options, cooling::Cooling, engine::*, thermo::T_FLOOR, ledger::*, plan::Plan, spec::{Feed, Spec}, G0};
 use rayon::prelude::*;
 use serde::{Deserialize, Serialize};
 use std::{collections::BTreeMap, hash::{DefaultHasher, Hash, Hasher}, path::{Path, PathBuf}};
@@ -18,7 +18,12 @@ pub struct Assessment {
     pub plan: Plan,
     pub seconds: f64,
     pub spec: Spec,
+    #[serde(default, skip_serializing_if = "Assumptions::is_best")]
+    pub assume: Assumptions,
     pub bands: BTreeMap<String, Band>,
+    /// The runs behind the bands, so that two engines can be compared cause by cause.
+    #[serde(default)]
+    pub moves: Vec<Move>,
     pub ledger: Ledger,
     pub ideal_isp: f64,
     pub chamber_temperature: f64,
@@ -30,6 +35,13 @@ pub struct Assessment {
     /// Everything the reader must know before using the numbers.
     pub warnings: Vec<String>,
 }
+
+/// One cause of uncertainty and how far it moved each of `QUANTITIES`, run by run and with sign.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Move { pub name: String, pub class: String, pub runs: Vec<[f64; 7]> }
+/// Someone looking over a solve's shoulder: a way to stop it, and to hear what share of its work each finished piece was.
+#[derive(Clone, Copy, Default)]
+pub struct Watch<'a> { pub stop: Option<&'static std::sync::atomic::AtomicBool>, pub tell: Option<&'a (dyn Fn(f64) + Sync)> }
 
 /// The quantities of `QUANTITIES`, in that order, for a share `burn` of the ideal combustion performance.
 pub fn numbers(o: &Outcome, burn: f64) -> [f64; 7] {
@@ -49,6 +61,7 @@ impl Assessment {
     pub fn save(&self, folder: &Path) -> std::io::Result<PathBuf> {
         let mut h = DefaultHasher::new();
         (serde_json::to_string(&self.spec)?, self.cells_across, &self.version).hash(&mut h);
+        if !self.assume.is_best() { self.assume.hash(&mut h); }
         let safe: String = self.spec.name.chars().map(|c| if c.is_ascii_alphanumeric() { c.to_ascii_lowercase() } else { '-' }).collect();
         std::fs::create_dir_all(folder)?;
         let file = folder.join(format!("{safe}-{:08x}.json", h.finish() as u32));
@@ -67,12 +80,22 @@ pub fn assess(spec: &Spec, nr: usize) -> Result<(Assessment, Outcome), String> {
 pub fn assess_with(spec: &Spec, plan: &Plan) -> Result<(Assessment, Outcome), String> { assess_until(spec, plan, None) }
 /// The same, given up as soon as `stop` is set.
 pub fn assess_until(spec: &Spec, plan: &Plan, stop: Option<&'static std::sync::atomic::AtomicBool>) -> Result<(Assessment, Outcome), String> {
+    assess_as(spec, &Assumptions::default(), plan, Watch { stop, tell: None })
+}
+/// The same under chosen assumptions, on `plan.cores` processor cores.
+pub fn assess_as(spec: &Spec, assume: &Assumptions, plan: &Plan, watch: Watch) -> Result<(Assessment, Outcome), String> {
+    let pool = rayon::ThreadPoolBuilder::new().num_threads(plan.cores.max(1)).build().map_err(|e| e.to_string())?;
+    pool.install(|| assess_here(spec, assume, plan, watch))
+}
+/// The same on whatever cores the caller already runs on.
+pub fn assess_here(spec: &Spec, assume: &Assumptions, plan: &Plan, watch: Watch) -> Result<(Assessment, Outcome), String> {
+    let stop = watch.stop;
     let clock = std::time::Instant::now();
     let (nr, m) = (plan.nr, plan.band_nr);
     let set = Settings { nr, stop, ..Default::default() };
     let small = Settings { nr: m, ..set };
-    let e = spec.engine();
-    let burn = spec.burning_range();
+    let e = spec;
+    let burn = assume.burning_range(spec);
     let mut names = vec![];
     // The central answer, its coarser twin, then the error runs with a center of their own.
     let mut jobs = vec![(e.clone(), set), (e.clone(), Settings { nr: nr / 2, ..set })];
@@ -82,27 +105,36 @@ pub fn assess_until(spec: &Spec, plan: &Plan, stop: Option<&'static std::sync::a
     if own { jobs.push((e.clone(), small)); }
     let first = jobs.len();
     if m > 0 {
-        names = vec![("friction and heat at the wall".to_string(), "model"), ("chemical reaction rates".to_string(), "model")];
-        for k in [0.8, 1.2] { jobs.push((e.clone(), Settings { layer: Options { eddy_scale: k, ..Default::default() }, ..small })); }
-        for k in [1. / 3., 3.] { jobs.push((e.clone(), Settings { rate_scale: k, ..small })); }
+        if assume.has_turbulence() {
+            names.push(("friction and heat at the wall".to_string(), "model"));
+            for k in [0.8, 1.2] { jobs.push((e.clone(), Settings { layer: Options { eddy_scale: k, ..Default::default() }, ..small })); }
+        }
+        if assume.has_rates() {
+            names.push(("chemical reaction rates".to_string(), "model"));
+            for k in [1. / 3., 3.] { jobs.push((e.clone(), Settings { rate_scale: k, ..small })); }
+        }
         for (k, d) in &spec.uncertain {
             names.push((k.replace('_', " "), "input"));
             for by in [-d, *d] {
                 let s = spec.shifted(k, by)?;
-                if spec.injector.is_some() { burned.push((jobs.len(), s.burning_range()[0])); }
-                jobs.push((s.engine(), small));
+                if spec.injector.is_some() { burned.push((jobs.len(), assume.burning_range(&s)[0])); }
+                jobs.push((s, small));
             }
         }
     }
     // How far the answer moves if the wall layer does not stay turbulent: calmed by the throat as published limits say (at the end
     // of their range that calms most), and fully laminar for engines whose layer is thin enough for that.
-    let calm = (m > 0).then(|| {
+    let calm = (m > 0 && assume.has_turbulence()).then(|| {
         for layer in [Options { calmed: Some(1. / 1.5), ..Default::default() }, Options { turbulent: false, ..Default::default() }] { jobs.push((e.clone(), Settings { layer, ..small })); }
         jobs.len() - 2
     });
     let laminar = calm.map(|k| k + 1);
-    let pool = rayon::ThreadPoolBuilder::new().num_threads(plan.cores.max(1)).build().map_err(|e| e.to_string())?;
-    let outs: Vec<Outcome> = pool.install(|| jobs.par_iter().with_max_len(1).map(|(e, s)| std::panic::catch_unwind(|| run(e, s)).map_err(|_| "outside what the gas model covers".to_string())).collect::<Result<_, _>>()).map_err(|e: String| if stop.is_some_and(|x| x.load(std::sync::atomic::Ordering::Relaxed)) { "stopped".into() } else { e })?;
+    let all: f64 = jobs.iter().map(|j| (j.1.nr as f64).powi(3)).sum();
+    let outs: Vec<Outcome> = jobs.par_iter().with_max_len(1).map(|(e, s)| {
+        let o = std::panic::catch_unwind(|| assume::solve(e, assume, s)).map_err(|_| "outside what the gas model covers".to_string());
+        if let Some(tell) = watch.tell { tell((s.nr as f64).powi(3) / all); }
+        o
+    }).collect::<Result<_, _>>().map_err(|e: String| if stop.is_some_and(|x| x.load(std::sync::atomic::Ordering::Relaxed)) { "stopped".into() } else { e })?;
     if stop.is_some_and(|x| x.load(std::sync::atomic::Ordering::Relaxed)) { return Err("stopped".into()) }
     if let Some((k, o)) = outs.iter().enumerate().find(|(k, o)| Some(*k) != laminar && (!o.converged || !o.isp_vac.is_finite())) {
         return Err(format!("the flow did not settle for this shape (run {} of {}, {} steps, Isp {:.1} s)", k + 1, outs.len(), o.steps, o.isp_vac));
@@ -116,7 +148,7 @@ pub fn assess_until(spec: &Spec, plan: &Plan, stop: Option<&'static std::sync::a
         let step = n[0][q] - n[1][q];
         let mut b = Band { central: n[0][q] + step, sources: vec![Source { name: "grid".into(), class: "grid".into(), low_end: -0.5 * step.abs(), high_end: 0.5 * step.abs() }] };
         let mix: Vec<f64> = burn[1..].iter().map(|k| numbers(&outs[0], *k)[q] - n[0][q]).collect();
-        b.sources.push(Source { name: "mixing and burning".into(), class: "model".into(), low_end: mix[0], high_end: mix[1] });
+        if assume.burning == Burning::Modeled { b.sources.push(Source { name: "mixing and burning".into(), class: "model".into(), low_end: mix[0], high_end: mix[1] }); }
         for (k, (name, class)) in names.iter().enumerate() {
             b.sources.push(Source { name: name.clone(), class: (*class).into(), low_end: n[first + 2 * k][q] - base[q], high_end: n[first + 1 + 2 * k][q] - base[q] });
         }
@@ -128,12 +160,23 @@ pub fn assess_until(spec: &Spec, plan: &Plan, stop: Option<&'static std::sync::a
         }
         (name.to_string(), b)
     }).collect();
+    // The same runs once more, signed and unsorted, for comparing engines.
+    let less = |a: &[f64; 7], b: &[f64; 7]| -> [f64; 7] { std::array::from_fn(|q| a[q] - b[q]) };
+    let half = less(&n[0], &n[1]).map(|v| 0.5 * v);
+    let mut moves = vec![Move { name: "grid".into(), class: "grid".into(), runs: vec![half.map(|v| -v), half] }];
+    if assume.burning == Burning::Modeled { moves.push(Move { name: "mixing and burning".into(), class: "model".into(), runs: burn[1..].iter().map(|k| less(&numbers(&outs[0], *k), &n[0])).collect() }); }
+    for (k, (name, class)) in names.iter().enumerate() { moves.push(Move { name: name.clone(), class: (*class).into(), runs: vec![less(&n[first + 2 * k], &base), less(&n[first + 1 + 2 * k], &base)] }); }
+    if let Some(c) = calm { moves.push(Move { name: "wall layer calmed or laminar".into(), class: "model".into(), runs: vec![less(&n[c], &base), laminar.map_or([0.; 7], |k| less(&n[k], &base))] }); }
     let o = outs.into_iter().next().unwrap();
+    let mut said = warnings(spec, &o);
+    if !assume.has_turbulence() { said.retain(|w| !w.contains("computed as fully turbulent")); }
+    if !assume.is_best() { said.insert(0, format!("This run is simplified on purpose ({}). It shows what those assumptions do, not what the engine would do.", assume.simplified().join("; "))); }
+    let contour = spec.chamber().contour();
     let a = Assessment {
-        version: format!("crucible {} {}", env!("CARGO_PKG_VERSION"), option_env!("CRUCIBLE_BUILD").unwrap_or("(local build)")), cells_across: nr, plan: *plan, seconds: clock.elapsed().as_secs_f64(), spec: spec.clone(), bands, ledger: ledger(&o, burn[0]), ideal_isp: o.ideal_isp, chamber_temperature: o.chamber.t,
-        wall_heat_w: o.heat, peak_heat_flux: o.layer.iter().map(|l| l.q).fold(0., f64::max), warnings: warnings(spec, &o),
+        version: format!("crucible {} {}", env!("CARGO_PKG_VERSION"), option_env!("CRUCIBLE_BUILD").unwrap_or("(local build)")), cells_across: nr, plan: *plan, seconds: clock.elapsed().as_secs_f64(), spec: spec.clone(), assume: *assume, bands, moves, ledger: ledger(&o, burn[0]), ideal_isp: o.ideal_isp, chamber_temperature: o.chamber.t,
+        wall_heat_w: o.heat, peak_heat_flux: o.layer.iter().map(|l| l.q).fold(0., f64::max), warnings: said,
         // Area ratios of the metal wall, not of the flow inside its boundary layer: that is what tests and drawings give.
-        profile: { let rt = e.contour.throat().1; o.wall_p.iter().zip(&o.layer).map(|(w, l)| Station { z: w.0, area_ratio: (e.contour.radius(w.0) / rt).powi(2), pressure: w.1, heat_flux: l.q }).collect() },
+        profile: { let rt = contour.throat().1; o.wall_p.iter().zip(&o.layer).map(|(w, l)| Station { z: w.0, area_ratio: (contour.radius(w.0) / rt).powi(2), pressure: w.1, heat_flux: l.q }).collect() },
     };
     Ok((a, o))
 }

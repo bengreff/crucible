@@ -1,0 +1,8 @@
+[
+  {"name": "Upper stage with its band", "engine": "hydrogen-oxygen.json", "do": {"engine": {"band": true}}, "effort": "quick"},
+  {"name": "How wide a nozzle", "engine": "hydrogen-oxygen.json", "do": {"sweep": {"vary": {"input": "expansion", "from": 20, "to": 100, "points": 9}, "band": true}}, "effort": "quick"},
+  {"name": "Mixture and pressure", "engine": "hydrogen-oxygen.json", "do": {"map": {"x": {"input": "mixture_ratio", "from": 4, "to": 7.5, "points": 8}, "y": {"input": "pressure_mpa", "from": 2, "to": 14, "points": 7}}}, "effort": "quick"},
+  {"name": "What a textbook leaves out", "engine": "hydrogen-oxygen.json", "do": "audit", "effort": "quick"},
+  {"name": "Burned or heated by a reactor", "engine": "hydrogen-oxygen.json", "do": {"compare": {"with": "nuclear-thermal.json"}}, "effort": "quick"},
+  {"name": "Without friction", "engine": "hydrogen-oxygen.json", "do": {"engine": {"band": false}}, "assume": {"layer": "none"}, "effort": {"time": {"seconds": 10}}}
+]

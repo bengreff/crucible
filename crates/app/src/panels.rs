@@ -4,12 +4,11 @@ use bevy::prelude::{ResMut, Result};
 use bevy_egui::{egui, EguiContexts};
 use crucible::{assess::QUANTITIES, contour::Nozzle, design::rao_bell, engine::Outcome, injector::{Burning, Element, GasSide}};
 use egui::Color32;
-use std::path::PathBuf;
 
 /// Secondary text: quieter than the labels but still easy to read.
-const DIM: Color32 = Color32::from_gray(165);
-const WARN: Color32 = Color32::from_rgb(240, 200, 110);
-const LINE: Color32 = Color32::from_rgb(245, 170, 80);
+pub const DIM: Color32 = Color32::from_gray(165);
+pub const WARN: Color32 = Color32::from_rgb(240, 200, 110);
+pub const LINE: Color32 = Color32::from_rgb(245, 170, 80);
 
 /// The wall in profile, to scale, with handles: chamber corner, the four dots on the nozzle, and the exit.
 fn editor(ui: &mut egui::Ui, i: &mut Inputs) {
@@ -84,7 +83,7 @@ fn plot(ui: &mut egui::Ui, title: &str, x: &[f64], y: &[f64], mark: Option<(f64,
     ui.painter().add(egui::Shape::line((0..x.len()).step_by(step).map(|i| egui::pos2(px(x[i]), py(y[i]))).collect(), egui::Stroke::new(1.6, LINE)));
 }
 /// Seconds as a person would say them.
-fn spell(s: f64) -> String {
+pub fn spell(s: f64) -> String {
     if s < 90. { format!("{s:.0} s") } else if s < 5400. { format!("{:.0} min", s / 60.) } else { format!("{:.1} h", s / 3600.) }
 }
 
@@ -226,6 +225,8 @@ fn compute(ui: &mut egui::Ui, lab: &mut Lab) {
 
 fn toolbar(ui: &mut egui::Ui, lab: &mut Lab) {
     ui.horizontal(|ui| {
+        crate::runs::tabs(ui, lab);
+        if lab.desk.on && lab.desk.chart { return }
         ui.selectable_value(&mut lab.flat, true, "2D");
         ui.selectable_value(&mut lab.flat, false, "Slice");
         ui.separator();
@@ -240,8 +241,10 @@ fn toolbar(ui: &mut egui::Ui, lab: &mut Lab) {
             }
         }
         ui.checkbox(&mut lab.tracers, "tracers");
+        if lab.desk.on && lab.desk.opened.is_some() { return }
         ui.separator();
         // What the picture is, so that a coarse one is never taken for the final one.
+        if lab.desk.on && lab.desk.opened.is_some() { return }
         if let Some(p) = lab.progress { ui.add(egui::ProgressBar::new(p).desired_width(90.).text("resolving")); }
         match lab.fine_now() { Some(f) => ui.colored_label(DIM, format!("resolved, {} across{}", f.nr, if f.settled { "" } else { ", NOT settled" })), None => ui.colored_label(DIM, "quick flow, no friction yet") };
     });
@@ -313,6 +316,7 @@ fn steady_result(ui: &mut egui::Ui, lab: &mut Lab) {
     if let Some(e) = &lab.error { ui.colored_label(Color32::from_rgb(255, 150, 90), e); }
     let Some(s) = &lab.got else { ui.label("Solving the first engine..."); ui.spinner(); return };
     let (o, c): (&Outcome, &Card) = (&s.out, &s.card);
+    let mut add = false;
     ui.horizontal(|ui| {
         if lab.job.is_some() { ui.spinner(); ui.label("solving..."); } else if lab.band.is_some() { ui.spinner(); ui.label(if lab.compute.away { "backhouse is working out the numbers and their error band..." } else { "refining and working out the error band..." }); } else if let Some(a) = &s.full { ui.colored_label(DIM, format!("{} cells across, {:.1} s{}", a.cells_across, a.seconds, if lab.compute.away { " on backhouse" } else { "" })); } else { ui.colored_label(DIM, format!("quick look, {:.1} s", s.seconds)); }
     });
@@ -346,8 +350,10 @@ fn steady_result(ui: &mut egui::Ui, lab: &mut Lab) {
     ui.horizontal(|ui| {
         if ui.button("Pin this to compare").clicked() { lab.pinned = Some(c.clone()); }
         if lab.pinned.is_some() && ui.button("Clear").clicked() { lab.pinned = None; }
-        if let Some(a) = &s.full { if ui.button("Save run").clicked() { lab.saved = a.save(&PathBuf::from("runs")).ok(); } }
+        if let Some(a) = &s.full { if ui.button("Save run").clicked() { lab.saved = a.save(&crate::runs::home()).ok(); } }
+        if ui.button("Add to runs").on_hover_text("Put this engine on the list of runs, to sweep, map, compare or solve it again").clicked() { add = true; }
     });
+    if add { crate::runs::add(lab); return }
     if let Some(f) = &lab.saved { ui.colored_label(DIM, format!("saved {}", f.display())); }
     match lab.fine_now() {
         Some(r) if r.settled => {
@@ -388,10 +394,14 @@ fn steady_result(ui: &mut egui::Ui, lab: &mut Lab) {
 }
 
 pub fn panels(mut contexts: EguiContexts, mut lab: ResMut<Lab>) -> Result {
-    let ctx = contexts.ctx_mut()?;
+    all(contexts.ctx_mut()?, &mut lab);
+    Ok(())
+}
+/// The whole interface for one frame.
+pub fn all(ctx: &egui::Context, lab: &mut Lab) {
     let mut root = egui::Ui::new(ctx.clone(), "root".into(), egui::UiBuilder::new().layer_id(egui::LayerId::background()).max_rect(ctx.viewport_rect()));
-    let lab = &mut *lab;
     let before = (lab.now, lab.km, lab.vacuum);
+    if lab.desk.on { lab.panels = crate::runs::panels(&mut root, lab, toolbar); if !lab.desk.chart { probe(ctx, lab); } return }
     let left = egui::Panel::left("inputs").resizable(false).exact_size(310.).show(&mut root, |ui| { egui::ScrollArea::vertical().show(ui, |ui| inputs(ui, lab)); }).response.rect.width();
     let right = egui::Panel::right("results").resizable(false).exact_size(370.).show(&mut root, |ui| { egui::ScrollArea::vertical().show(ui, |ui| { ui.add_space(6.); steady_result(ui, lab); ui.separator(); sweep(ui, lab); }); }).response.rect.width();
     let bottom = egui::Panel::bottom("shape").resizable(false).exact_size(146.).show(&mut root, |ui| {
@@ -402,5 +412,4 @@ pub fn panels(mut contexts: EguiContexts, mut lab: ResMut<Lab>) -> Result {
     if (lab.now, lab.km, lab.vacuum) != before { lab.touch(); }
     lab.panels = [left, right, bottom];
     probe(ctx, lab);
-    Ok(())
 }

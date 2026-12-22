@@ -2352,6 +2352,7 @@ dependencies = [
  "crucible",
  "crucible-live",
  "rayon",
+ "serde",
  "serde_json",
 ]
 

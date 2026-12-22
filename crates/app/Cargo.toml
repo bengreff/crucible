@@ -14,4 +14,5 @@ bevy_egui = "0.42"
 crucible.workspace = true
 crucible-live.workspace = true
 rayon.workspace = true
+serde.workspace = true
 serde_json.workspace = true
