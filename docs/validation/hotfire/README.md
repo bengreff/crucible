@@ -9,7 +9,7 @@ the models. So:
 - cases 1, 7 and 8 are still unread by everyone but the compiler. Case 1 uses the same throat and similar nozzles as case 2, so it is only partly independent.
 - **Opening rule from now on:** print one case by exact line numbers, never by a pattern.
 
-## Wall layer in small nozzles: the rule for the fix, written before it was tried (21 December 2026, about 21:50)
+## Wall layer in small nozzles: the rule for the fix, written before it was tried (21 December 2026, committed 21:29, 6f7be5d)
 **Not blind:** cases 1 and 2 are open. So the limits come from the literature and may not be moved to fit them.
 - **Model.** Strong acceleration suppresses turbulence in the wall layer. The throat-diameter Reynolds number decides: laminar below 2e5, fully turbulent above 17e5 (range quoted by Smith, NASA TM-100917, 1988, from studies older than
   the nozzle tests here). Between them the eddy viscosity is multiplied by the position on a logarithmic scale (my choice of interpolation; guessed). It acts from the start of the convergence to the exit.
@@ -17,7 +17,7 @@ the models. So:
 - **Judged on** cases 1 and 2 and the JPL air nozzle (`docs/validation/heat_flux_jpl`, mean -0.3%, RMS 12.4% before). It stays if case 1 improves and the JPL nozzle's RMS does not get worse by more than 3 points. If the JPL nozzle gets worse by more, it is
   not used by default and only widens the band.
 
-**Result (21 December 2026, about 22:15): the rule rejects it as the default.** Isp at a 400 K wall, before the burning loss:
+**Result (21 December 2026, committed 21:37, 57f0024): the rule rejects it as the default.** Isp at a 400 K wall, before the burning loss:
 
 | | fully turbulent | calmed |
 |---|---|---|
@@ -31,7 +31,7 @@ The JPL nozzle gets 3.7 points worse, and the limit was 3. So the layer stays fu
 before. Reading 570's heat flux falls by only 5 to 7% between the throat and area ratio 500, against a
 miss of 45 to 68% in case 2, so calming does not explain it.
 
-## Cooling film: the rule for the fix, written before it was tried (21 December 2026, about 22:00)
+## Cooling film: the rule for the fix, written before it was tried (21 December 2026, committed 21:42, 99dcf65)
 **Not blind:** case 7 is open. The numbers come from another engine and may not be moved to fit it.
 - **Source.** Rousar and Ewen, NASA CR-135052 (1976), Fig. 29: gas films in a firing hydrogen/oxygen chamber. The film takes up core gas at a fraction k of the core's mass flux per unit of wall area. For film as fast as the core, k falls from 0.0213
   at core mixture ratio 2 to 0.0150 at 8; for 0.8 times as fast, 0.016 (at 4) to 0.012; for 1.25 times, 0.029 to 0.021 (read from the graph).
@@ -40,7 +40,7 @@ miss of 45 to 68% in case 2, so calming does not explain it.
 - **Applies to** gaseous fuel films. Liquid films keep the old guess and its wide band.
 - **Accepted if** case 7's Isp RMS improves for both film shares (8.7% and 16.6% now). Otherwise it only sets the band.
 
-**Result (21 December 2026, about 22:10): accepted.** Vacuum Isp of case 7, predicted against measured, no longer blind:
+**Result (21 December 2026, committed 21:45, 01f3eab): accepted.** Vacuum Isp of case 7, predicted against measured, no longer blind:
 
 | | before | now |
 |---|---|---|
