@@ -73,8 +73,10 @@ impl Case {
     /// Whether this can be an engine at all, and whether a model here covers it; if not, why, in plain words.
     pub fn check(&self) -> Result<(), String> {
         for (k, d) in self.uncertain() {
-            if self.input(k).is_none() { return Err(format!("the uncertain input \"{k}\" is not one of this engine's: {}", self.inputs().map(|i| i.key).collect::<Vec<_>>().join(", "))) }
+            let Some(i) = self.input(k) else { return Err(format!("the uncertain input \"{k}\" is not one of this engine's: {}", self.inputs().map(|i| i.key).collect::<Vec<_>>().join(", "))) };
             if !(*d >= 0. && d.is_finite()) { return Err(format!("the range on {k} must be a number, zero or more")) }
+            let v = i.get(self).unwrap();
+            if v >= i.limits.0 && v <= i.limits.1 && (v - d < i.limits.0 || v + d > i.limits.1) { return Err(format!("the range on {}, {} give or take {}, reaches past what it can be: {} to {} {}", i.name.to_lowercase(), plain(v), plain(*d), plain(i.limits.0), plain(i.limits.1), i.unit)) }
         }
         match self { Case::Gas(s) => gas::check(s), Case::MagneticNozzle(s) => s.check(), Case::Beam(s) => s.check() }
     }
