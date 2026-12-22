@@ -11,4 +11,5 @@
 
 **What the misses mean**
 - Order right in all six, size within 0.5 points RMS, on differences of 2.5 to 5%.
-- **The 29 degree cone loses 0.4 to 0.8 points more in the test than ours.** At steep angles a real jet may not follow the drawn throat arc, or that cone's flow coefficient differs. Not settled. The simple rule (1 + cos)/2 misses it the same way.
+- **The 29 degree cone loses 0.4 to 0.8 points more in the test than ours.** Not explained. The throat arc is not the cause: anything from 0.8 to
+  2.5 throat radii moves the difference from the 25 degree cone by 0.3 points at most. The report used one flow coefficient for all three cones; a difference between them would show up here (guess). The simple rule (1 + cos)/2 misses it the same way.
