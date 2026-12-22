@@ -186,7 +186,7 @@ fn cooled(c: &Cooling, e: &Engine, gas: &Gas, g: &Grid, ed: &[Edge], lt: &LayerT
     }).collect();
     let hot = Hot { sites, mdot, p0: e.p0, flows: e.flows.iter().map(|(n, y)| (n.clone(), y * mdot)).collect(), soot: e.flows.iter().any(|f| f.0.starts_with("RP-1") || f.0.starts_with("Jet")) };
     let w = if band { cooling::assess(c, &hot)? } else { cooling::solve(c, &hot)? };
-    let back = w.circuits.iter().filter(|k| e.flows.iter().any(|f| f.0 == k.coolant)).map(|k| k.dh * k.mdot).sum::<f64>() / mdot;
+    let back = w.circuits.iter().filter(|k| k.propellant).map(|k| k.dh * k.mdot).sum::<f64>() / mdot;
     Ok((w, back))
 }
 

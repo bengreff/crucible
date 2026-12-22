@@ -17,7 +17,7 @@ impl CoolIn {
         let metal = crucible::cooling::metals().nth(self.metal).map(|m| m.name.clone());
         let one = |v: Option<f64>| v.map(Size::One);
         let regen = || Cooling::Regenerative(Regenerative { channels: one(self.channels), width_mm: one(self.width), height_mm: one(self.height), wall_mm: one(self.wall), inlet_pressure_mpa: self.inlet_mpa, material: metal.clone(), ..Regenerative::with(fuel) });
-        let glow = |m: Option<String>| Cooling::Radiative { material: m.unwrap_or("Niobium C-103".into()), emissivity: 0.8, thickness_mm: 0.8 };
+        let glow = |m: Option<String>| Cooling::Radiative { material: m.unwrap_or("niobium_c103".into()), emissivity: 0.8, thickness_mm: 0.8 };
         let base = match self.kind {
             1 => regen(),
             2 => Cooling::Regions(vec![Region { until: Some(Place::Nozzle(self.skirt)), cooling: regen() }, Region { until: None, cooling: glow(None) }]),
@@ -38,7 +38,7 @@ pub const KINDS: [(&str, &str, &str, f64); 6] = [
     ("Nuclear thermal (hot hydrogen)", "", "", 0.),
 ];
 impl Default for Inputs {
-    fn default() -> Self { Self { kind: 0, ratio: 5.5, t_core: 2700., p_mpa: 7., rt_mm: 60., contraction: 3.5, expansion: 20., chamber: 4., bell: true, length: 0.8, start: 28.8, end: 9., half: 15., chart: true, drawn: None, wall_t: 700., regen: true, inj: None, cool: CoolIn { kind: 1, metal: 0, channels: None, width: None, height: None, wall: None, inlet_mpa: None, film: 0., skirt: 10., burn_s: 100. } } }
+    fn default() -> Self { Self { kind: 0, ratio: 5.5, t_core: 2700., p_mpa: 7., rt_mm: 60., contraction: 3.5, expansion: 20., chamber: 4., bell: true, length: 0.8, start: 28.8, end: 9., half: 15., chart: true, drawn: None, wall_t: 700., regen: true, inj: None, cool: CoolIn { kind: 1, metal: usize::MAX, channels: None, width: None, height: None, wall: None, inlet_mpa: None, film: 0., skirt: 10., burn_s: 100. } } }
 }
 impl Inputs {
     pub fn nuclear(&self) -> bool { self.kind == KINDS.len() - 1 }
@@ -155,7 +155,7 @@ impl Lab {
         let Some(g) = &self.got else { return };
         let o = &g.out;
         let theta = o.wall_p.iter().zip(&o.layer).map(|(w, l)| (w.0, l.theta)).collect();
-        let returned = match &o.walls { Some(w) => w.circuits.iter().map(|k| k.dh * k.mdot).sum::<f64>() / o.mdot, None if self.now.regen && self.now.cool.kind == 0 => o.heat / o.mdot, None => 0. };
+        let returned = match &o.walls { Some(w) => w.circuits.iter().filter(|k| k.propellant).map(|k| k.dh * k.mdot).sum::<f64>() / o.mdot, None if self.now.regen && self.now.cool.kind == 0 => o.heat / o.mdot, None => 0. };
         let t = Task { id: 0, spec: self.now.spec(), nr, p_air: self.p_air(), share: self.compute.gpu_share, theta, wall_t: o.walls.as_ref().map_or(vec![], |w| w.sites.iter().map(|s| (s.z, s.t_hot)).collect()), returned };
         if self.asked.contains(&t) { return }
         // A new engine or altitude forgets what was asked before.

@@ -208,3 +208,22 @@ fn every_coolant_and_metal_solves_without_a_crash() {
     } } }
     for m in metals() { solve(&Cooling::Radiative { material: m.name.clone(), emissivity: 0.8, thickness_mm: 1. }, &hot(1e6, "H2(L)", false)).unwrap(); }
 }
+
+/// Heat a propellant picks up in the wall must come back through the injector, whatever name its property data go by; water's must not.
+#[test]
+fn propellant_returns_its_heat() {
+    use crucible::{engine::{run, Settings}, spec::Spec};
+    let isp = |wall: &str| {
+        let s: Spec = serde_json::from_str(&format!(r#"{{"name":"t","feed":{{"burned":{{"oxidizer":"O2(L)","fuel":{{"H2(L)":1.0}},"mixture_ratio":5.5}}}},"pressure_mpa":7.0,"shape":{{"throat_radius_mm":60,"contraction":3.5,"expansion":20,"nozzle":{{"rao_bell":{{"length":0.8}}}}}},"wall":{wall}}}"#)).unwrap();
+        let o = run(&s.engine(), &Settings { nr: 12, ..Default::default() });
+        assert!(o.wall_trouble.is_none(), "{:?}", o.wall_trouble);
+        o.isp_vac
+    };
+    let held = isp(r#"{"temperature_k":550,"regenerative":true}"#);
+    let lost = isp(r#"{"temperature_k":550,"regenerative":false}"#);
+    let hydrogen = isp(r#"{"temperature_k":550,"regenerative":false,"cooling":{"regenerative":{"coolant":"H2(L)"}}}"#);
+    let water = isp(r#"{"temperature_k":550,"regenerative":false,"cooling":{"regenerative":{"coolant":"H2O(L)","flow_kg_s":40.0}}}"#);
+    assert!(held > 1.008 * lost);
+    assert!((hydrogen / held - 1.).abs() < 0.003, "{hydrogen} against {held}");
+    assert!((water / lost - 1.).abs() < 0.003, "{water} against {lost}");
+}

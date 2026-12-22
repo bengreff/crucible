@@ -174,8 +174,12 @@ fn cooling(ui: &mut egui::Ui, i: &mut Inputs) {
         return;
     }
     if c.kind < 4 {
-        let names: Vec<String> = crucible::cooling::metals().map(|m| m.name.clone()).collect();
-        egui::ComboBox::from_id_salt("metal").width(230.).selected_text(&names[c.metal.min(names.len() - 1)]).show_ui(ui, |ui| for (k, n) in names.iter().enumerate() { ui.selectable_value(&mut c.metal, k, n); });
+        // The highest number means: chosen for you, by the heat flux.
+        let names: Vec<String> = crucible::cooling::metals().map(|m| m.name.replace('_', " ")).collect();
+        egui::ComboBox::from_id_salt("metal").width(230.).selected_text(names.get(c.metal).map_or("metal: chosen for you", |n| n)).show_ui(ui, |ui| {
+            ui.selectable_value(&mut c.metal, usize::MAX, "chosen for you");
+            for (k, n) in names.iter().enumerate() { ui.selectable_value(&mut c.metal, k, n); }
+        });
     }
     if matches!(c.kind, 1 | 2) {
         maybe(ui, &mut c.channels, 200., 20.0..=1000., "channels");
@@ -231,7 +235,7 @@ fn toolbar(ui: &mut egui::Ui, lab: &mut Lab) {
         ui.separator();
         // What the picture is, so that a coarse one is never taken for the final one.
         if let Some(p) = lab.progress { ui.add(egui::ProgressBar::new(p).desired_width(90.).text("resolving")); }
-        match lab.fine_now() { Some(f) => ui.colored_label(DIM, format!("resolved flow, {} cells across{}", f.nr, if f.settled { "" } else { ", NOT settled" })), None => ui.colored_label(DIM, "quick flow, no friction or mixing yet") };
+        match lab.fine_now() { Some(f) => ui.colored_label(DIM, format!("resolved, {} across{}", f.nr, if f.settled { "" } else { ", NOT settled" })), None => ui.colored_label(DIM, "quick flow, no friction yet") };
     });
 }
 

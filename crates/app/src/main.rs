@@ -1,5 +1,5 @@
 //! The CRUCIBLE window: set an engine's shape and supplies, watch it run, and see where its energy goes.
-//! `crucible-app --shot FILE.png [--slice] [--still] [--early] [--tall PIXELS] [--show N] [--injector] [--sweep] [--expansion E] [--wait SECONDS] [--drag x0,y0,x1,y1]` runs the starting engine, pulls the mouse from
+//! `crucible-app --shot FILE.png [--slice] [--still] [--early] [--tall PIXELS] [--show N] [--injector] [--sweep] [--engine N] [--film SHARE] [--expansion E] [--wait SECONDS] [--drag x0,y0,x1,y1]` runs the starting engine, pulls the mouse from
 //! one point to the other with real input events if asked, saves one picture and quits.
 mod lab;
 mod panels;
@@ -33,6 +33,8 @@ fn main() {
     let path = after("--shot");
     let drag = after("--drag").map(|t| t.split(',').map(|v| v.parse().expect("--drag x0,y0,x1,y1")).collect::<Vec<f32>>().try_into().expect("four numbers"));
     let mut lab = Lab::default();
+    if let Some(v) = after("--engine") { lab.now.kind = v.parse().unwrap(); lab.now.ratio = lab::KINDS[lab.now.kind].3; }
+    if let Some(v) = after("--film") { lab.now.cool.film = v.parse().unwrap(); }
     lab.now.expansion = after("--expansion").map_or(lab.now.expansion, |v| v.parse().unwrap());
     if let Some(v) = after("--show") { lab.shown = Shown::ALL[v.parse::<usize>().unwrap()]; }
     if has("--injector") { lab.now.inj = Some(lab::InjectorIn { element: crucible::injector::Element::ShearCoax, elements: Some(120), drop_ox: 0.2, drop_fuel: 0.2, gas: crucible::injector::GasSide::Fuel, recessed: false }); }

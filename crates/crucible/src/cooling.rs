@@ -218,6 +218,8 @@ pub struct WallSite {
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
 pub struct Circuit {
     pub coolant: String,
+    /// One of the engine's own propellants, so its heat comes back through the injector.
+    pub propellant: bool,
     pub mdot: f64,
     pub t_in: f64,
     pub p_in: f64,
@@ -671,7 +673,8 @@ impl<'a> Solver<'a> {
 
     /// Fill in whatever the user left open: a copper wall where the flux is high and steel where it is not, channels about 2 mm apart at
     /// the throat, and the tallest channels that keep the wall inside its limits with some margin and spend at least a tenth of the chamber
-    /// pressure on cooling it.
+    /// pressure on cooling it. The coolant must still leave above chamber pressure and below half the speed of sound: where that does
+    /// not cool the wall enough, the wall stays too hot and the result says so.
     fn complete(&mut self, r: &Regenerative, a: usize, b: usize) -> Result<Regenerative, String> {
         let c = Coolant::get(&r.coolant)?;
         let mut r = r.clone();
@@ -701,12 +704,18 @@ impl<'a> Solver<'a> {
                 let (bad, excess, drop) = self.channels(&r, a, b, false)?;
                 if !bad && (excess > 0. || drop < 0.1 * self.hot.p0) { hi = h } else { lo = h }
             }
-            r.height_mm = Some(shape((lo * 100.).round().max(25.) / 100.));
+            let h = (hi * 100.).ceil().max(25.) / 100.;
+            r.height_mm = Some(shape(h));
+            let (bad, excess, _) = self.channels(&r, a, b, false)?;
+            let what = r.coolant.trim_end_matches("(L)").to_string();
+            if bad { self.say(format!("No channels were found that let {what} through this wall and still leave with enough pressure to inject.")) }
+            else if excess > 0. { self.say(format!("Channels alone cannot cool this wall with {what}: even the best design here runs {excess:.0} K over its design temperature. It needs a cooling film, more coolant, a lower chamber pressure or a higher inlet pressure.")) }
         }
         Ok(r)
     }
 
-    /// March the coolant and solve the wall. Returns whether the coolant ran out of pressure or choked, by how much the wall exceeds its
+    /// March the coolant and solve the wall. Returns whether the coolant leaves unfit to inject (below 1.1 times
+    /// chamber pressure, or past half the speed of sound on the way), by how much the wall exceeds its
     /// design temperature anywhere (100 K inside the metal's limit, 50 K inside the coolant's coking limit), and the pressure drop.
     fn channels(&mut self, r: &Regenerative, a: usize, b: usize, keep: bool) -> Result<(bool, f64, f64), String> {
         let c = Coolant::get(&r.coolant)?;
@@ -737,7 +746,7 @@ impl<'a> Solver<'a> {
         // Half a velocity head lost entering, and the head itself; the outlet's head is not recovered.
         let mut p = p_in - 0.75 * rho_in * u_in * u_in;
         let (mut h0, mut u, mut run, mut guess, mut heat) = (h_in, u_in, 0., 0.5 * (t_in + 600.), 0.);
-        let (mut low, mut choked, mut excess, mut burnt, mut boiled, mut wettest) = (false, false, f64::MIN, None::<usize>, None::<usize>, (0f64, 0usize));
+        let (mut low, mut choked, mut fast, mut excess, mut burnt, mut boiled, mut wettest) = (false, false, false, f64::MIN, None::<usize>, None::<usize>, (0f64, 0usize));
         let floor = c.pressures().0.max(1e4);
         let mut scatter = 0f64;
         for (step, (i, split)) in steps.iter().enumerate() {
@@ -823,6 +832,7 @@ impl<'a> Solver<'a> {
             wall.coolant_speed = u;
             wall.coolant_film = film;
             if wall.coolant_mach > 0.95 { choked = true }
+            if wall.coolant_mach > 0.5 { fast = true }
             excess = excess.max(wall.t_peak - m.limit + 100.).max(wall.t_cold - c.wet_limit().map_or(f64::MAX, |l| l.t - 50.));
             if wall.t_cold > wettest.0 { wettest = (wall.t_cold, *i) }
             if keep {
@@ -850,7 +860,7 @@ impl<'a> Solver<'a> {
         if keep {
             if p <= floor { p = floor; low = true }
             let t_out = c.at(p, h0).t;
-            self.circuits.push(Circuit { coolant: c.name.clone(), mdot, t_in, p_in, t_out, p_out: p, heat, dh: heat / mdot });
+            self.circuits.push(Circuit { coolant: c.name.clone(), propellant: self.flow(&r.coolant).is_some(), mdot, t_in, p_in, t_out, p_out: p, heat, dh: heat / mdot });
             self.survives(m, a, b);
             let name = r.coolant.trim_end_matches("(L)").to_string();
             if narrow { self.say("The channels are wider than the wall has room for somewhere, so they were narrowed there.".into()) }
@@ -863,7 +873,7 @@ impl<'a> Solver<'a> {
             if let Some(l) = c.wet_limit() { if wettest.0 > l.t { let at = self.place(wettest.1); self.say(format!("At the coolant side {at} the wall is {:.0} K; above {:.0} K {} ({}).", wettest.0, l.t, l.what, l.source)) } }
             if t_out > c.t_max { self.say(format!("The {name} coolant leaves hotter than its property data reach ({:.0} K).", c.t_max)) }
         }
-        Ok((low || choked || p <= floor, excess, p_in - p))
+        Ok((low || fast || p < 1.1 * self.hot.p0, excess, p_in - p))
     }
 }
 
