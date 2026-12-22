@@ -144,7 +144,7 @@ pub struct WallLine {
     pub lacking: Vec<f64>,
 }
 #[derive(Clone, Copy, Debug)]
-pub struct Base { pub area: f64, pub pressure: f64, pub force: f64 }
+pub struct Base { pub area: f64, pub pressure: f64, pub force: f64, /** What the pressure would be if the wake were closed. */ pub closed: f64 }
 impl Outcome {
     /// Net thrust in surroundings at this pressure. For a plug nozzle it is interpolated between the solved pressures.
     pub fn thrust_at(&self, ambient: f64) -> f64 {
@@ -369,11 +369,14 @@ pub fn run(e: &Engine, s: &Settings) -> Outcome {
     let mut lines: Vec<WallLine> = vec![];
     let (mut outside, mut air) = (vec![], vec![]);
     let mut base = None;
+    let broken = std::cell::Cell::new(false);
     // Wall layers on a settled flow, and the cooled wall they lead to.
     let layers = |f: &Gasflow, g: &Gas, lt: &LayerTable, wall_t: &[(f64, f64)]| -> Vec<WallLine> {
         walls_of.iter().map(|side| {
             let (ed, at) = (edges(f, &g.isen, *side, throat_t), places(f, *side));
             let layer = march(lt, &ed, &wall_states(wall_t, &at, &ed, lt), s.layer);
+            // A layer that could not be computed must never pass as a thin one.
+            if layer.iter().any(|l| !(l.disp.is_finite() && l.tau.is_finite() && l.q.is_finite())) { broken.set(true) }
             WallLine { side: *side, heat: heat_of(&layer, &ed), lacking: ed.iter().zip(&layer).map(|(q, l)| g.isen.at(q.p).0 * q.u * q.u * l.theta).collect(), p: ed.iter().map(|q| q.p).collect(), at, layer }
         }).collect()
     };
@@ -405,7 +408,7 @@ pub fn run(e: &Engine, s: &Settings) -> Outcome {
             let end = &f.w[(f.mesh.ni - 1) * f.mesh.nj];
             let (p, a) = f.medium.table.p_a(end[0], end[3]);
             let pressure = base_pressure(p, (end[1] * end[1] + end[2] * end[2]).sqrt() / a, a * a * end[0] / p, ambient, s.wake);
-            Base { area: PI * rb * rb, pressure, force: pressure * PI * rb * rb }
+            Base { area: PI * rb * rb, pressure, force: pressure * PI * rb * rb, closed: base_pressure(p, (end[1] * end[1] + end[2] * end[2]).sqrt() / a, a * a * end[0] / p, 0., s.wake) }
         });
         t += b.map_or(0., |b| b.force) - ambient * real.closing_area();
         (t, b)
@@ -569,7 +572,7 @@ pub fn run(e: &Engine, s: &Settings) -> Outcome {
         heat: lines.iter().map(|l| l.heat).sum(),
         field: Field { nz: m.ni, nr: m.nj, z: (0..=m.ni).map(|i| rail(i)[0]).collect(), rw: (0..=m.ni).map(|i| rail(i)[1]).collect(), nodes: m.nodes.clone(), cells },
         steps,
-        converged: ok,
+        converged: ok && !broken.get() && thrust.is_finite(),
         wall_p: line.at.iter().zip(&line.p).map(|(x, p)| (x[0], *p)).collect(),
         edge_speed: line.p.iter().map(|p| used.isen.at(*p).1).collect(),
         layer: line.layer,

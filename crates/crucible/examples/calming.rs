@@ -28,7 +28,7 @@ fn smooth(v: &[(f64, f64)], x: f64) -> f64 {
 fn main() {
     let a: Vec<String> = std::env::args().collect();
     let (n, out): (usize, &str) = (a[1].parse().unwrap(), &a[2]);
-    let models = [("local", Turbulence::Local), ("carried", Turbulence::Carried)];
+    let models = [("local", Turbulence::Local), ("carried", Turbulence::Carried), ("lagged", Turbulence::Lagged)];
     let mut text = String::new();
     // The accelerated wall.
     let rows: Vec<Vec<f64>> = table("plate_kearney_070869_inputs.csv");

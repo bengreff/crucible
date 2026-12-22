@@ -14,16 +14,20 @@ use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
 pub trait Medium<const N: usize>: Sync {
     fn conserved(&self, w: &[f64; N]) -> [f64; N];
     fn primitive(&self, u: &[f64; N]) -> [f64; N];
-    /// Numerical flux from `l` to `r` through a face with unit normal `n`.
-    fn flux(&self, l: &[f64; N], r: &[f64; N], n: [f64; 2]) -> [f64; N];
-    /// The flux of one state on its own.
-    fn physical(&self, w: &[f64; N], n: [f64; 2]) -> [f64; N];
+    /// Numerical flux from `l` to `r` through face number `face` with unit normal `n`.
+    fn flux(&self, l: &[f64; N], r: &[f64; N], n: [f64; 2], face: usize) -> [f64; N];
     /// Fastest signal across a face: speed of the flow plus its fastest wave.
-    fn speed(&self, w: &[f64; N], n: [f64; 2]) -> f64;
-    /// The state seen in a mirror standing on a face with normal `n`: a solid wall, or the axis.
+    fn speed(&self, w: &[f64; N], n: [f64; 2], face: usize) -> f64;
+    /// The speed a cell's velocity is measured against: that of its fastest wave.
+    fn wave(&self, w: &[f64; N], cell: usize) -> f64;
+    /// The state seen in a mirror standing on a face with normal `n`: a solid wall.
     fn mirror(&self, w: &[f64; N], n: [f64; 2]) -> [f64; N];
+    /// The state on the far side of the axis of symmetry.
+    fn across_axis(&self, w: &[f64; N]) -> [f64; N] { self.mirror(w, [0., 1.]) }
     /// Extra terms of an axisymmetric ring, per area in the (z, r) plane: the pressure on its sides, for one.
-    fn ring(&self, w: &[f64; N]) -> [f64; N];
+    fn ring(&self, w: &[f64; N], cell: usize) -> [f64; N];
+    /// Sources per volume.
+    fn source(&self, _w: &[f64; N], _cell: usize) -> [f64; N] { [0.; N] }
     fn admissible(&self, w: &[f64; N]) -> bool;
     /// How far number 3 (the internal energy) may fall before the medium's data end.
     fn room(&self, _w: &[f64; N]) -> f64 { f64::MAX }
@@ -113,7 +117,7 @@ impl<'a, const N: usize, M: Medium<N>> Flow<'a, N, M> {
     #[inline(always)]
     fn sides(&self, f: &Face) -> ([f64; N], [f64; N]) {
         let c = &self.w[f.l as usize];
-        let far = |k: u32, own: &[f64; N]| -> Option<[f64; N]> { match k { NONE => None, AXIS => Some(self.medium.mirror(own, [0., 1.])), k => Some(self.w[k as usize]) } };
+        let far = |k: u32, own: &[f64; N]| -> Option<[f64; N]> { match k { NONE => None, AXIS => Some(self.medium.across_axis(own)), k => Some(self.w[k as usize]) } };
         if self.first_order { return (*c, if f.r == NONE { *c } else { self.w[f.r as usize] }) }
         let build = |own: &[f64; N], back: Option<[f64; N]>, ahead: Option<&[f64; N]>, db: f64, da: f64, reach: f64| -> [f64; N] {
             let mut d = [0.; N];
@@ -148,7 +152,16 @@ impl<'a, const N: usize, M: Medium<N>> Flow<'a, N, M> {
         let f = &self.mesh.faces[k];
         if f.s == 0. { return [0.; N] }
         let (l, r) = self.sides(f);
-        if f.r == NONE { (self.edge)(f, &l, &self.w[f.l as usize]) } else { self.medium.flux(&l, &r, f.n) }
+        if f.r == NONE { (self.edge)(f, &l, &self.w[f.l as usize]) } else { self.medium.flux(&l, &r, f.n, k) }
+    }
+    /// What a cell gains on its own: the ring terms and the sources.
+    #[inline(always)]
+    fn made(&self, c: usize, w: &[f64; N]) -> [f64; N] {
+        let m = &self.mesh;
+        let mut o = self.medium.source(w, c);
+        for x in &mut o { *x *= m.vol[c] }
+        if !m.planar { let r = self.medium.ring(w, c); for q in 0..N { o[q] += r[q] * m.plan[c] } }
+        o
     }
     /// What each cell is gaining: the residual, per time.
     fn residual(&mut self, par: bool) {
@@ -161,12 +174,12 @@ impl<'a, const N: usize, M: Medium<N>> Flow<'a, N, M> {
         fx.par_iter_mut().zip(lam.par_iter_mut()).enumerate().with_min_len(grain).for_each(|(k, (x, y))| {
             let f = &m.faces[k];
             *x = me.face_flux(k);
-            let a = me.medium.speed(&me.w[f.l as usize], f.n);
-            *y = f.s * if f.r == NONE { a } else { a.max(me.medium.speed(&me.w[f.r as usize], f.n)) };
+            let a = me.medium.speed(&me.w[f.l as usize], f.n, k);
+            *y = f.s * if f.r == NONE { a } else { a.max(me.medium.speed(&me.w[f.r as usize], f.n, k)) };
         });
         res.par_iter_mut().enumerate().with_min_len(grain).for_each(|(c, o)| {
-            let ring = if m.planar { [0.; N] } else { me.medium.ring(&me.w[c]) };
-            for q in 0..N { o[q] = ring[q] * m.plan[c] }
+            let made = me.made(c, &me.w[c]);
+            *o = made;
             for k in m.of[c] {
                 let f = &m.faces[k as usize];
                 let s = if f.l as usize == c { -f.s } else { f.s };
@@ -187,9 +200,9 @@ impl<'a, const N: usize, M: Medium<N>> Flow<'a, N, M> {
         let me = &*self;
         let m = &me.mesh;
         let grain = if par { 512 } else { usize::MAX };
-        let bump = |w: &[f64; N], q: usize| -> ([f64; N], f64) {
-            // Velocities are measured against the speed of sound, everything else against itself.
-            let scale = if (1..3).contains(&q) { me.medium.speed(w, [0., 0.]) } else { w[q].abs().max(me.medium.scale(q)) };
+        let bump = |w: &[f64; N], q: usize, c: usize| -> ([f64; N], f64) {
+            // Velocities are measured against the fastest wave, everything else against itself.
+            let scale = if (1..3).contains(&q) { me.medium.wave(w, c) } else { w[q].abs().max(me.medium.scale(q)) };
             let h = 1e-6 * scale;
             let mut o = *w;
             o[q] += h;
@@ -202,32 +215,32 @@ impl<'a, const N: usize, M: Medium<N>> Flow<'a, N, M> {
             if f.r == NONE {
                 let base = (me.edge)(f, l, l);
                 for q in 0..N {
-                    let (o, h) = bump(l, q);
+                    let (o, h) = bump(l, q, f.l as usize);
                     let x = (me.edge)(f, &o, &o);
                     for p in 0..N { jl[p][q] = f.s * (x[p] - base[p]) / h }
                 }
                 return;
             }
             let r = &me.w[f.r as usize];
-            let base = me.medium.flux(l, r, f.n);
+            let base = me.medium.flux(l, r, f.n, k);
             for q in 0..N {
-                let (o, h) = bump(l, q);
-                let x = me.medium.flux(&o, r, f.n);
-                let (y, g) = bump(r, q);
-                let z = me.medium.flux(l, &y, f.n);
+                let (o, h) = bump(l, q, f.l as usize);
+                let x = me.medium.flux(&o, r, f.n, k);
+                let (y, g) = bump(r, q, f.r as usize);
+                let z = me.medium.flux(l, &y, f.n, k);
                 for p in 0..N { jl[p][q] = f.s * (x[p] - base[p]) / h; jr[p][q] = f.s * (z[p] - base[p]) / g }
             }
         });
         inv.par_iter_mut().enumerate().with_min_len(grain).for_each(|(c, inv)| {
             let w = &me.w[c];
-            let (u, ring) = (me.medium.conserved(w), me.medium.ring(w));
+            let (u, made) = (me.medium.conserved(w), me.made(c, w));
             // A cell still gaining or losing mass takes a shorter step: without this, what it carries per mass can run away.
             let rate = 0.5 * m.of[c].iter().map(|k| me.lam[*k as usize]).sum::<f64>() / cfl + 2. * me.res[c][0].abs() / w[0];
             let mut d = zero;
             for q in 0..N {
-                let (o, h) = bump(w, q);
-                let (a, b) = (me.medium.conserved(&o), if m.planar { ring } else { me.medium.ring(&o) });
-                for p in 0..N { d[p][q] = rate * (a[p] - u[p]) / h - m.plan[c] * (b[p] - ring[p]) / h }
+                let (o, h) = bump(w, q, c);
+                let (a, b) = (me.medium.conserved(&o), me.made(c, &o));
+                for p in 0..N { d[p][q] = rate * (a[p] - u[p]) / h - (b[p] - made[p]) / h }
             }
             for k in m.of[c] {
                 let f = &m.faces[k as usize];
@@ -282,7 +295,7 @@ impl<'a, const N: usize, M: Medium<N>> Flow<'a, N, M> {
             let flow = 0.5 * m.of[c].iter().map(|k| self.lam[*k as usize]).sum::<f64>();
             sum += (self.res[c][0] / (flow * w[0])).powi(2);
             let d = &dw[c];
-            let a = self.medium.speed(&w, [0., 0.]);
+            let a = self.medium.wave(&w, c);
             let mut k = (0.3 * w[0] / d[0].abs().max(1e-300)).min(0.5 * a / (d[1] * d[1] + d[2] * d[2]).sqrt().max(1e-300)).min(1.);
             for _ in 0..12 {
                 let n: [f64; N] = std::array::from_fn(|q| w[q] + k * d[q]);
@@ -291,6 +304,23 @@ impl<'a, const N: usize, M: Medium<N>> Flow<'a, N, M> {
             }
         }
         (sum / nc as f64).sqrt()
+    }
+    /// The longest time step an explicit march may take, times `cfl`.
+    pub fn longest_step(&self, cfl: f64) -> f64 {
+        let m = &self.mesh;
+        (0..self.w.len()).map(|c| m.vol[c] / (0.5 * m.of[c].iter().map(|k| { let f = &m.faces[*k as usize]; f.s * self.medium.speed(&self.w[c], f.n, *k as usize) }).sum::<f64>())).fold(f64::MAX, f64::min) * cfl
+    }
+    /// One step of `dt` in real time, the same for every cell, second order (Heun): for what happens in a pulse, not at rest.
+    pub fn advance(&mut self, dt: f64, par: bool) {
+        let start: Vec<[f64; N]> = self.w.iter().map(|w| self.medium.conserved(w)).collect();
+        for half in [false, true] {
+            self.residual(par);
+            for c in 0..self.w.len() {
+                let u = self.medium.conserved(&self.w[c]);
+                let n: [f64; N] = std::array::from_fn(|q| { let x = u[q] + dt / self.mesh.vol[c] * self.res[c][q]; if half { 0.5 * (start[c][q] + x) } else { x } });
+                self.w[c] = self.medium.primitive(&n);
+            }
+        }
     }
     /// Sum of the flux through all boundary faces of one kind, over the full circle (positive outward).
     pub fn through(&self, side: Side) -> [f64; N] {
@@ -347,25 +377,20 @@ impl Medium<5> for HotGas<'_> {
     #[inline(always)]
     fn primitive(&self, u: &W5) -> W5 { let (a, b) = (u[1] / u[0], u[2] / u[0]); [u[0], a, b, u[3] / u[0] - 0.5 * (a * a + b * b), u[4] / u[0]] }
     #[inline(always)]
-    fn physical(&self, w: &W5, n: [f64; 2]) -> W5 {
-        let (p, _) = self.table.p_a(w[0], w[3]);
-        let un = w[1] * n[0] + w[2] * n[1];
-        let m = w[0] * un;
-        [m, m * w[1] + p * n[0], m * w[2] + p * n[1], m * (w[3] + 0.5 * (w[1] * w[1] + w[2] * w[2])) + p * un, m * w[4]]
-    }
+    fn wave(&self, w: &W5, _: usize) -> f64 { self.table.p_a(w[0], w[3]).1 }
     #[inline(always)]
-    fn speed(&self, w: &W5, n: [f64; 2]) -> f64 { (w[1] * n[0] + w[2] * n[1]).abs() + self.table.p_a(w[0], w[3]).1 }
+    fn speed(&self, w: &W5, n: [f64; 2], _: usize) -> f64 { (w[1] * n[0] + w[2] * n[1]).abs() + self.table.p_a(w[0], w[3]).1 }
     #[inline(always)]
     fn mirror(&self, w: &W5, n: [f64; 2]) -> W5 { let un = w[1] * n[0] + w[2] * n[1]; [w[0], w[1] - 2. * un * n[0], w[2] - 2. * un * n[1], w[3], w[4]] }
     #[inline(always)]
-    fn ring(&self, w: &W5) -> W5 { [0., 0., self.table.p_a(w[0], w[3]).0, 0., 0.] }
+    fn ring(&self, w: &W5, _: usize) -> W5 { [0., 0., self.table.p_a(w[0], w[3]).0, 0., 0.] }
     #[inline(always)]
     fn admissible(&self, w: &W5) -> bool { w[0] > 0. && self.table.holds(w[3]) }
     #[inline(always)]
     fn room(&self, w: &W5) -> f64 { (w[3] - self.table.e0).max(0.) }
     /// HLLC (Toro, Spruce and Speares 1994).
     #[inline(always)]
-    fn flux(&self, l: &W5, r: &W5, n: [f64; 2]) -> W5 {
+    fn flux(&self, l: &W5, r: &W5, n: [f64; 2], _: usize) -> W5 {
         let ((pl, al), (pr, ar)) = (self.table.p_a(l[0], l[3]), self.table.p_a(r[0], r[3]));
         let (ul, ur) = (l[1] * n[0] + l[2] * n[1], r[1] * n[0] + r[2] * n[1]);
         let (um, am) = (0.5 * (ul + ur), 0.5 * (al + ar));
@@ -389,10 +414,21 @@ impl Medium<5> for HotGas<'_> {
     }
 }
 
+impl HotGas<'_> {
+    /// The flux of one state on its own.
+    #[inline(always)]
+    fn physical(&self, w: &W5, n: [f64; 2]) -> W5 {
+        let (p, _) = self.table.p_a(w[0], w[3]);
+        let un = w[1] * n[0] + w[2] * n[1];
+        let m = w[0] * un;
+        [m, m * w[1] + p * n[0], m * w[2] + p * n[1], m * (w[3] + 0.5 * (w[1] * w[1] + w[2] * w[2])) + p * un, m * w[4]]
+    }
+}
+
 /// What a gas engine is surrounded by: a reservoir upstream, solid walls, and gas at rest at a set pressure outside.
 pub fn surroundings<'a>(gas: &'a HotGas<'a>, res: &'a Isentrope, outside: W5) -> Boundary<'a, 5> {
     Box::new(move |f, w, cell| match f.side {
-        Side::Body | Side::Shell | Side::Axis => gas.flux(w, &gas.mirror(w, f.n), f.n),
+        Side::Body | Side::Shell | Side::Axis => gas.flux(w, &gas.mirror(w, f.n), f.n, 0),
         Side::Inlet => {
             let (rho, u, p) = arriving(gas, res, cell, f.n);
             [-rho * u, rho * u * u * f.n[0] + p * f.n[0], rho * u * u * f.n[1] + p * f.n[1], -rho * u * res.h0, 0.]
@@ -406,7 +442,7 @@ pub fn surroundings<'a>(gas: &'a HotGas<'a>, res: &'a Isentrope, outside: W5) ->
             let out = gas.table.p_a(outside[0], outside[3]).0;
             gas.physical(&released(gas, w, f.n, out + (p - out) * m.max(0.).powi(2)), f.n)
         }
-        _ => gas.flux(w, &outside, f.n),
+        _ => gas.flux(w, &outside, f.n, 0),
     })
 }
 

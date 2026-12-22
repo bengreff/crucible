@@ -49,6 +49,8 @@ fn laminar_acceleration_is_falkner_skan() {
 fn turbulent_plate_matches_measurements() { plate_against_measurements(Turbulence::Local, 0.05) }
 #[test]
 fn carried_turbulence_on_a_plate() { plate_against_measurements(Turbulence::Carried, 0.07) }
+#[test]
+fn lagged_damping_on_a_plate() { plate_against_measurements(Turbulence::Lagged, 0.07) }
 fn plate_against_measurements(model: Turbulence, limit: f64) {
     let e = plate(|_| 30., 1e5, 3e5, 0.003, 12., 260);
     let r = march(&Water, &e, &vec![Wall::Enthalpy(3e5); 260], Options { model, ..Default::default() });
@@ -70,6 +72,8 @@ fn plate_against_measurements(model: Turbulence, limit: f64) {
 fn compressible_plate_matches_van_driest() { against_van_driest(Turbulence::Local, 0.1) }
 #[test]
 fn carried_turbulence_at_high_speed() { against_van_driest(Turbulence::Carried, 0.12) }
+#[test]
+fn lagged_damping_at_high_speed() { against_van_driest(Turbulence::Lagged, 0.12) }
 fn against_van_driest(model: Turbulence, limit: f64) {
     let mut worst: f64 = 0.;
     for mach in [2.0f64, 3.0, 5.0] {

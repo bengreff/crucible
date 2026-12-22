@@ -119,6 +119,9 @@ pub enum Turbulence {
     /// Jones and Launder's two transport equations (1972) with Launder and Sharma's constants (1974): turbulence is carried by the flow,
     /// fades under strong acceleration and takes time to recover.
     Carried,
+    /// The mixing length of STAN5 (Crawford and Kays, NASA CR-2742, 1976): the damping near the wall remembers the pressure gradient
+    /// upstream.
+    Lagged,
 }
 impl Default for Options {
     fn default() -> Self {
@@ -215,6 +218,9 @@ pub fn march(gas: &dyn LayerGas, edge: &[Edge], wall: &[Wall], opt: Options) -> 
     let mut old: [Option<Profile>; 2] = [None, None];
     // Kinetic energy of the turbulence [J/kg] and its (reduced) dissipation [W/kg], once the layer is thick enough to carry them.
     let mut carried: Option<(Vec<f64>, Vec<f64>)> = None;
+    // The pressure gradient the near-wall damping feels, in wall units, and what it becomes at this station.
+    let mut felt: Option<f64> = None;
+    let mut feels = 0.;
     let mut out = Vec::with_capacity(m);
     for k in 0..m {
         let e = edge[k];
@@ -248,12 +254,12 @@ pub fn march(gas: &dyn LayerGas, edge: &[Edge], wall: &[Wall], opt: Options) -> 
         let before = (f_.clone(), h_.clone(), s_.clone());
         let upstream = carried.clone();
         // A pressure rise too steep for the layer has no solution here: the real one would lift off the wall for a stretch. The rise is
-        // then eased until the layer survives it, and the station is marked.
+        // then eased until the layer survives it, and the station is marked. A start too violent to iterate from is eased the same way.
         let mut start_carrying = false;
         let mut profile_for_start: Option<(Vec<f64>, Vec<f64>, Vec<f64>)> = None;
         for ease in [1., 0.6, 0.3, 0.] {
-        let (beta, due_dx) = if beta < 0. { (ease * beta, ease * due_dx) } else { (beta, due_dx) };
-        st.eased = 1. - ease;
+        let (beta, due_dx) = (ease * beta, ease * due_dx);
+        st.eased = if beta < 0. { 1. - ease } else { 0. };
         let mut last_shear = 0.;
         let most = if upstream.is_some() { 500 } else { 200 };
         for it in 0..most {
@@ -283,9 +289,27 @@ pub fn march(gas: &dyn LayerGas, edge: &[Edge], wall: &[Wall], opt: Options) -> 
             let ut = (tau.abs() / pr[0][0]).sqrt();
             // Eddy viscosity over molecular viscosity.
             let mut ev = vec![0.; n];
+            let mut prt = vec![0.9; n];
             let slope = |j: usize| { let (a, b) = (j.max(1) - 1, (j + 1).min(n - 1)); e.u * (f_[b] - f_[a]) / (y[b] - y[a]) };
             if let (Some(_), Some((tk, te))) = (&upstream, &carried) {
                 for j in 1..n { ev[j] = opt.eddy_scale * eddy(tk[j], te[j], pr[j][1] / pr[j][0]) }
+            } else if opt.turbulent && opt.model == Turbulence::Lagged {
+                let nu0 = pr[0][1] / pr[0][0];
+                let here = -nu0 * re * e.u * due_dx / (pr[0][0] * ut.powi(3).max(1e-30));
+                feels = match felt {
+                    Some(p) => { let c = if here > p { 1200. } else { 4000. }; here + (p - here) * (-(e.x - edge[k - 1].x) * ut / nu0 / c).exp() }
+                    None => here,
+                };
+                let a = 25. / (7.1 * if feels <= 0. { 4.25 } else { 2.9 } * feels + 1.);
+                let a = if a <= 0. { 1000. } else { a };
+                let outer = 0.085 * delta * (2.942 * (re * e.u * theta / me).max(1.).powf(-0.125)).max(1.);
+                for j in 1..n {
+                    let l = (0.41 * y[j] * (1. - (-y[j] * ut / nu0 * (nu0 * pr[j][0] / pr[j][1]) / a).exp())).min(outer);
+                    ev[j] = opt.eddy_scale * l * l * slope(j).abs() / (pr[j][1] / pr[j][0]);
+                    let pe = ev[j] * pr[j][2];
+                    let (al, cp) = ((1f64 / 0.86).sqrt(), 0.2 * pe);
+                    prt[j] = if pe > 1e-6 { 1. / (0.5 * al * al + al * cp - cp * cp * (1. - (-al / cp).exp())) } else { 1.72 };
+                }
             } else if opt.turbulent {
                 let pplus = me / re * e.u / ut.powi(3).max(1e-30) * due_dx;
                 let n2 = if opt.acceleration { 1. - 11.8 * pr[0][1] / me * (re / pr[0][0]).powi(2) * pplus } else { 1. };
@@ -384,8 +408,8 @@ pub fn march(gas: &dyn LayerGas, edge: &[Edge], wall: &[Wall], opt: Options) -> 
             }
             let nf = solve(&vis, &|j| beta * re / pr[j][0] - two * f_[j] * hist(0, j), &|j| beta * f_[j] + two * f_[j] * w0, Ok(0.), 1.);
             // Energy, with the frictional work as a source.
-            let con: Vec<f64> = (0..n).map(|j| c[j] * (1. / pr[j][2] + ev[j] / 0.9)).collect();
-            let wk: Vec<f64> = (0..n).map(|j| c[j] * (1. - 1. / pr[j][2] + ev[j] * (1. - 1. / 0.9)) * e.u * e.u).collect();
+            let con: Vec<f64> = (0..n).map(|j| c[j] * (1. / pr[j][2] + ev[j] / prt[j])).collect();
+            let wk: Vec<f64> = (0..n).map(|j| c[j] * (1. - 1. / pr[j][2] + ev[j] * (1. - 1. / prt[j])) * e.u * e.u).collect();
             let work: Vec<f64> = (0..n)
                 .map(|j| {
                     if j == 0 || j == n - 1 {
@@ -413,7 +437,8 @@ pub fn march(gas: &dyn LayerGas, edge: &[Edge], wall: &[Wall], opt: Options) -> 
                 break;
             }
         }
-        if beta >= 0. || ease == 0. || (last_shear.is_finite() && last_shear > 0. && f_.iter().all(|f| (-0.05..1.2).contains(f))) { break }
+        let sound = last_shear.is_finite() && f_.iter().chain(&h_).all(|f| f.is_finite());
+        if ease == 0. || sound && (beta >= 0. || last_shear > 0. && f_.iter().all(|f| (-0.05..1.2).contains(f))) { break }
         (f_, h_, s_) = before.clone();
         carried = upstream.clone();
         }
@@ -426,6 +451,7 @@ pub fn march(gas: &dyn LayerGas, edge: &[Edge], wall: &[Wall], opt: Options) -> 
             carried = Some((tk, te));
         }
         st.deficit = (1..n).map(|j| 0.5 * (f_[j] * (e.h0 - h_[j]) + f_[j - 1] * (e.h0 - h_[j - 1])) * (eta[j] - eta[j - 1])).sum::<f64>() * to_y * e.u;
+        felt = Some(feels);
         out.push(st);
         old[1] = old[0].take();
         old[0] = Some((f_.clone(), h_.clone(), s_.clone()));

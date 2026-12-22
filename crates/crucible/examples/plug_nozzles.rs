@@ -113,21 +113,26 @@ fn main() {
             println!("crest radius {:.2} mm, throat {:.3e} m2, internal area ratio {:.3}", 1e3 * lo, area(lo), lip / area(lo));
             let runs: Vec<(&str, f64, Vec<f64>)> = vec![("full", 1., vec![22., 40., 68., 120., 290., 500., 840.]), ("21%", 2.824 * IN, vec![69., 90., 121., 132., 275., 536., 806.]), ("10%", 1.307 * IN, vec![70., 72., 93., 123., 132., 142., 213., 223., 270., 290., 375., 524., 531., 886., 920.]), ("0%", 0., vec![70., 72., 92., 137., 214., 221., 269., 280., 286., 370., 529., 539., 875., 883.])];
             let jobs: Vec<(&str, f64, f64)> = runs.iter().flat_map(|(n, e, v)| v.iter().map(move |r| (*n, *e, *r))).collect();
-            let out: Vec<String> = jobs.par_iter().map(|(name, cut, npr)| {
+            let only = a.get(3).cloned();
+            jobs.par_iter().filter(|j| only.as_deref().is_none_or(|o| o == j.0)).for_each(|(name, cut, npr)| {
                 let e = engine(air(290.), 6.895e6, &crest(lo, *cut), &outer);
                 let pa = 6.895e6 / npr;
                 let base = set(n, pa);
-                let vary: [(&str, Settings); 5] = [("central", base), ("half grid", Settings { nr: n / 2, ..base }), ("no friction", Settings { friction: false, ..base }), ("wake low", Settings { wake: CLOSED_WAKE[1], ..base }), ("wake high", Settings { wake: CLOSED_WAKE[2], ..base })];
                 let mut l = format!("{name}, {npr}");
-                for (what, s) in vary {
-                    if what.starts_with("wake") && *name == "full" { continue }
+                for (what, s) in [("central", base), ("half grid", Settings { nr: n / 2, ..base }), ("no friction", Settings { friction: false, ..base })] {
                     let o = run(&e, &s);
-                    let b = o.air[0].2;
-                    l += &format!(", {what} {:.4}{}{}", o.outside[1].1 / ideal(o.mdot, 287.05, 1.4, 290., *npr), b.map_or(String::new(), |b| format!(" base/p0 {:.3}", b.pressure / pa)), if o.converged { "" } else { " NOT SETTLED" });
+                    let f = |scale: f64| {
+                        // The base only adds its own push, so its range needs no new flow solution.
+                        let b = o.air[0].2;
+                        let force = b.map_or(0., |b| { let closed = b.closed / CLOSED_WAKE[0] * scale; (closed.max(OPEN_WAKE * pa) - b.pressure) * b.area });
+                        ((o.outside[1].1 + force) / ideal(o.mdot, 287.05, 1.4, 290., *npr), b.map(|b| (b.closed / CLOSED_WAKE[0] * scale).max(OPEN_WAKE * pa) / pa))
+                    };
+                    let (c, p) = f(CLOSED_WAKE[0]);
+                    l += &format!(", {what} {c:.4}{}{}", p.map_or(String::new(), |p| format!(" base/p0 {p:.3}")), if o.converged { "" } else { " NOT SETTLED" });
+                    if what == "central" && *name != "full" { for (w, k) in [("wake low", 1), ("wake high", 2)] { let (c, p) = f(CLOSED_WAKE[k]); l += &format!(", {w} {c:.4} base/p0 {:.3}", p.unwrap_or(0.)) } }
                 }
-                l
-            }).collect();
-            for l in out { println!("{l}") }
+                println!("{l}");
+            });
         }
         _ => {}
     }
