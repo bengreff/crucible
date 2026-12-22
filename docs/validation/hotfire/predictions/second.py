@@ -5,14 +5,16 @@ D = sys.argv[1]
 def got(n):
     f = glob.glob(os.path.join(D, make.fname(n)[:-5], "*.json"))
     return json.load(open(f[0])) if f else None
-def at(a, ratio, key, where="nozzle"):
-    """Value at an area ratio of the nozzle, straight between stations in ln(area)."""
-    import math
-    p = a["profile"]; k = min(range(len(p)), key=lambda i: p[i]["area_ratio"])
-    for x, y in zip(p[k:], p[k + 1:]):
-        if x["area_ratio"] <= ratio <= y["area_ratio"]:
-            t = math.log(ratio / x["area_ratio"]) / math.log(y["area_ratio"] / x["area_ratio"])
-            return math.exp((1 - t) * math.log(x[key]) + t * math.log(y[key]))
+WALL = json.load(open(os.path.join(D, "walls.json")))  # from `cargo run --example contour`: the metal wall, which area ratios refer to
+def at(a, ratio, key):
+    """Value where the metal wall has this area ratio, downstream of the throat."""
+    w = WALL[make.fname(next(n for n, e in make.E.items() if e["name"] == a["spec"]["name"]))[:-5]]
+    k = min(range(len(w)), key=lambda i: w[i][1])
+    for (z0, r0), (z1, r1) in zip(w[k:], w[k + 1:]):
+        if r0 <= ratio <= r1:
+            z = z0 + (ratio - r0) / (r1 - r0) * (z1 - z0)
+            for x, y in zip(a["profile"], a["profile"][1:]):
+                if x["z"] <= z <= y["z"]: return x[key] + (z - x["z"]) / (y["z"] - x["z"]) * (y[key] - x[key])
 def rows(names, tag):
     # The first batch's ideal c* reference runs are used unchanged.
     return [(label, T.quantities(a, tag(n)) if (a := got(n)) else None) for label, n in names]

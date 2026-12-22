@@ -6,7 +6,7 @@ use std::{collections::BTreeMap, hash::{DefaultHasher, Hash, Hasher}, path::{Pat
 
 pub const QUANTITIES: [(&str, &str); 7] = [("isp_vac", "s"), ("isp_sea_level", "s"), ("thrust_vac", "N"), ("thrust_sea_level", "N"), ("mdot", "kg/s"), ("cstar", "m/s"), ("efficiency", "")];
 
-/// One place along the wall: distance from the throat [m], area over throat area, wall pressure [Pa], heat flux [W/m^2].
+/// One place along the wall: distance from the throat [m], area of the metal wall over throat area, wall pressure [Pa], heat flux [W/m^2].
 #[derive(Clone, Copy, Debug, Serialize, Deserialize)]
 pub struct Station { pub z: f64, pub area_ratio: f64, pub pressure: f64, pub heat_flux: f64 }
 
@@ -118,7 +118,8 @@ pub fn assess_until(spec: &Spec, plan: &Plan, stop: Option<&'static std::sync::a
     let a = Assessment {
         version: format!("crucible {} {}", env!("CARGO_PKG_VERSION"), option_env!("CRUCIBLE_BUILD").unwrap_or("(local build)")), cells_across: nr, plan: *plan, seconds: clock.elapsed().as_secs_f64(), spec: spec.clone(), bands, ledger: ledger(&o, burn[0]), ideal_isp: o.ideal_isp, chamber_temperature: o.chamber.t,
         wall_heat_w: o.heat, peak_heat_flux: o.layer.iter().map(|l| l.q).fold(0., f64::max), warnings: warnings(spec, &o),
-        profile: { let rt = o.field.rw.iter().copied().fold(f64::MAX, f64::min); o.wall_p.iter().zip(&o.layer).enumerate().map(|(i, (w, l))| Station { z: w.0, area_ratio: (0.5 * (o.field.rw[i] + o.field.rw[i + 1]) / rt).powi(2), pressure: w.1, heat_flux: l.q }).collect() },
+        // Area ratios of the metal wall, not of the flow inside its boundary layer: that is what tests and drawings give.
+        profile: { let rt = e.contour.throat().1; o.wall_p.iter().zip(&o.layer).map(|(w, l)| Station { z: w.0, area_ratio: (e.contour.radius(w.0) / rt).powi(2), pressure: w.1, heat_flux: l.q }).collect() },
     };
     Ok((a, o))
 }
