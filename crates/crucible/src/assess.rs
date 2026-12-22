@@ -94,8 +94,13 @@ pub fn assess_until(spec: &Spec, plan: &Plan, stop: Option<&'static std::sync::a
             }
         }
     }
-    // The opposite extreme of the wall layer, for engines whose layer may not stay turbulent.
-    let laminar = (m > 0).then(|| { jobs.push((e.clone(), Settings { layer: Options { turbulent: false, ..Default::default() }, ..small })); jobs.len() - 1 });
+    // How far the answer moves if the wall layer does not stay turbulent: calmed by the throat as published limits say (at the end
+    // of their range that calms most), and fully laminar for engines whose layer is thin enough for that.
+    let calm = (m > 0).then(|| {
+        for layer in [Options { calmed: Some(1. / 1.5), ..Default::default() }, Options { turbulent: false, ..Default::default() }] { jobs.push((e.clone(), Settings { layer, ..small })); }
+        jobs.len() - 2
+    });
+    let laminar = calm.map(|k| k + 1);
     let pool = rayon::ThreadPoolBuilder::new().num_threads(plan.cores.max(1)).build().map_err(|e| e.to_string())?;
     let outs: Vec<Outcome> = pool.install(|| jobs.par_iter().with_max_len(1).map(|(e, s)| std::panic::catch_unwind(|| run(e, s)).map_err(|_| "outside what the gas model covers".to_string())).collect::<Result<_, _>>()).map_err(|e: String| if stop.is_some_and(|x| x.load(std::sync::atomic::Ordering::Relaxed)) { "stopped".into() } else { e })?;
     if stop.is_some_and(|x| x.load(std::sync::atomic::Ordering::Relaxed)) { return Err("stopped".into()) }
@@ -115,9 +120,11 @@ pub fn assess_until(spec: &Spec, plan: &Plan, stop: Option<&'static std::sync::a
         for (k, (name, class)) in names.iter().enumerate() {
             b.sources.push(Source { name: name.clone(), class: (*class).into(), low_end: n[first + 2 * k][q] - base[q], high_end: n[first + 1 + 2 * k][q] - base[q] });
         }
-        if let Some(k) = laminar {
-            let d = n[k][q] - base[q];
-            b.sources.push(Source { name: "wall layer partly laminar".into(), class: "model".into(), low_end: d.min(0.), high_end: d.max(0.) });
+        if let Some(c) = calm {
+            let d: Vec<f64> = [Some(c), laminar].into_iter().flatten().map(|k| n[k][q] - base[q]).collect();
+            let (low_end, high_end) = (d.iter().copied().fold(0., f64::min), d.iter().copied().fold(0., f64::max));
+            // Large throats keep all their turbulence: both runs are then the same and there is nothing to say.
+            if low_end < high_end { b.sources.push(Source { name: "wall layer calmed or laminar".into(), class: "model".into(), low_end, high_end }) }
         }
         (name.to_string(), b)
     }).collect();
@@ -156,6 +163,8 @@ pub fn warnings(spec: &Spec, o: &Outcome) -> Vec<String> {
     let throat = (0..o.field.nz).min_by(|a, b| o.field.rw[*a].total_cmp(&o.field.rw[*b])).unwrap_or(0);
     if let Some(x) = doubtful_layer(o) {
         say(format!("The wall layer is so thin for its speed that it may be laminar in places (Reynolds over Mach number {x:.0}, below 300). Friction and wall heat are computed as fully turbulent and may be well too high; the band reaches to the laminar answer."));
+    } else if let Some(l) = o.layer.get(throat).filter(|l| l.survives < 0.95) {
+        say(format!("This throat is so small, or its pressure so low, that acceleration may calm the wall layer: published limits, which are rough, leave {:.0}% of its turbulence. Friction and wall heat are computed as fully turbulent; the band reaches to the calmed answer.", 100. * l.survives));
     }
     // A turbulent layer lets go when the wall pressure climbs by more than about 1 + M/2 (Zukoski's correlation, recalled, not checked).
     let (mut low, mut mach) = (f64::MAX, 0.);

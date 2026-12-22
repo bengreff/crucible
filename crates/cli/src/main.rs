@@ -35,7 +35,7 @@ fn solve(ask: &str, answer: &str, trouble: &str) -> Result<(), String> {
     let put = |to: &str, text: String| { let part = format!("{to}.part"); fs::write(&part, text).and_then(|_| fs::rename(&part, to)).map_err(|e| e.to_string()) };
     let r: Request = serde_json::from_str(&fs::read_to_string(ask).map_err(|e| e.to_string())?).map_err(|e| e.to_string())?;
     let done = std::panic::catch_unwind(|| {
-        let p = r.plan.unwrap_or_else(|| plan(&r.budget, pilot(&r.spec), 2 + r.spec.uncertain.len()));
+        let p = r.plan.unwrap_or_else(|| plan(&r.budget, pilot(&r.spec), 3 + r.spec.uncertain.len()));
         assess_with(&r.spec, &p)
     }).unwrap_or_else(|_| Err("outside what the gas model covers".into()));
     match done {

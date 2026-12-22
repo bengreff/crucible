@@ -104,10 +104,14 @@ pub struct Options {
     pub eddy_scale: f64,
     /// False switches off the acceleration term in the wall damping (no relaminarization).
     pub acceleration: bool,
+    /// Lets acceleration through the throat calm the whole layer, as `surviving` says, with the throat Reynolds number multiplied by
+    /// this. Off by default: it made the JPL nozzle worse than the rule set beforehand allowed (docs/validation/hotfire/README.md),
+    /// so it only widens the error band.
+    pub calmed: Option<f64>,
 }
 impl Default for Options {
     fn default() -> Self {
-        Self { turbulent: true, eddy_scale: 1., acceleration: true }
+        Self { turbulent: true, eddy_scale: 1., acceleration: true, calmed: None }
     }
 }
 
@@ -124,6 +128,8 @@ pub struct Station {
     /// Wall-law height of the first grid point: should stay near or below 1.
     pub y_plus: f64,
     pub re_theta: f64,
+    /// Share of the turbulence that published limits say survives this nozzle's throat, whether or not the layer was computed so.
+    pub survives: f64,
     /// Total enthalpy the layer has given up, per length of circumference [W/m]: the integral of rho u (H0 - H) dy.
     pub deficit: f64,
 }
@@ -141,6 +147,15 @@ fn tridiagonal(a: &[f64], b: &mut [f64], c: &[f64], d: &mut [f64]) {
     }
 }
 
+/// Throat-diameter Reynolds numbers below which a nozzle's wall layer is laminar and above which it stays fully turbulent
+/// (range quoted by T. A. Smith, NASA TM-100917, 1988, from earlier studies of cooled nozzles; it depends on the convergence angle).
+pub const LAMINAR_BELOW: f64 = 2e5;
+pub const TURBULENT_ABOVE: f64 = 17e5;
+/// Share of the turbulence that survives the acceleration through a throat: a straight line in the logarithm between the two limits.
+pub fn surviving(re_throat: f64) -> f64 {
+    ((re_throat / LAMINAR_BELOW).ln() / (TURBULENT_ABOVE / LAMINAR_BELOW).ln()).clamp(0., 1.)
+}
+
 /// March the layer from the first edge station to the last. `wall[k]` is the wall condition at `edge[k]`.
 pub fn march(gas: &dyn LayerGas, edge: &[Edge], wall: &[Wall], opt: Options) -> Vec<Station> {
     let (d0, ratio, n) = (2e-4, 1.04, 290usize);
@@ -156,6 +171,13 @@ pub fn march(gas: &dyn LayerGas, edge: &[Edge], wall: &[Wall], opt: Options) -> 
     for k in 1..m {
         xi[k] = xi[k - 1] + 0.5 * (rate(k) + rate(k - 1)) * (edge[k].x - edge[k - 1].x);
     }
+    // In a nozzle, acceleration calms the layer from the start of the convergence on.
+    let throat = (0..m).min_by(|a, b| edge[*a].r.total_cmp(&edge[*b].r)).unwrap();
+    let re_throat = fluid[throat][0] * edge[throat].u * 2. * edge[throat].r / fluid[throat][1];
+    let nozzle = edge[0].r > 1.1 * edge[throat].r && edge[m - 1].r > 1.0001 * edge[throat].r;
+    let kept = opt.calmed.filter(|_| nozzle).map_or(1., |k| surviving(re_throat * k));
+    let survives = if nozzle { surviving(re_throat) } else { 1. };
+    let from = (0..m).find(|k| edge[*k].r < 0.98 * edge[0].r).unwrap_or(m);
     // Start from a laminar-looking profile; the first station is solved as a similar flow.
     let mut f_: Vec<f64> = eta.iter().map(|e| (1.5 * (e / 5.).min(1.) - 0.5 * (e / 5.).min(1.).powi(3)).min(1.)).collect();
     let h_w0 = match wall[0] { Wall::Enthalpy(h) => h, Wall::Adiabatic => edge[0].h0 };
@@ -245,9 +267,10 @@ pub fn march(gas: &dyn LayerGas, edge: &[Edge], wall: &[Wall], opt: Options) -> 
                     let i = (0.4 * y[j] * damp).powi(2) * dudy.abs();
                     let o = alpha * e.u * kin / (1. + 5.5 * (y[j] / delta).min(20.).powi(6));
                     inner &= i < o;
-                    ev[j] = opt.eddy_scale * if inner { i } else { o } / nu;
+                    ev[j] = opt.eddy_scale * if k >= from { kept } else { 1. } * if inner { i } else { o } / nu;
                 }
             }
+            st.survives = survives;
             st.disp = disp;
             st.theta = theta;
             st.delta = delta;

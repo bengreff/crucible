@@ -257,7 +257,7 @@ impl Lab {
         // A solve for an engine or a budget no longer wanted gives up its cores.
         if self.band.is_some() && self.band_for.is_some_and(|w| w.0 != want.0 || !same(&w.1, &want.1)) { self.stop.store(true, Ordering::Relaxed); }
         if ready && self.job.is_none() && self.band.is_none() && !self.band_for.is_some_and(|w| w.0 == want.0 && same(&w.1, &want.1)) && self.moved.elapsed().as_secs_f64() > 1.2 {
-            let p = if self.compute.auto { plan(&self.compute.budget, self.pilot.unwrap_or(2e-4), 2) } else { self.compute.manual };
+            let p = if self.compute.auto { plan(&self.compute.budget, self.pilot.unwrap_or(2e-4), 3) } else { self.compute.manual };
             let (tx, rx) = mpsc::channel();
             let i = self.now;
             // One small flag per solve, never freed, so that an old solve cannot hear a new one's.

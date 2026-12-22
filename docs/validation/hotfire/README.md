@@ -16,3 +16,17 @@ the models. So:
 - **Band.** The Reynolds number is varied by a factor of 1.5 either way (guessed; the source says the range depends on the convergence angle).
 - **Judged on** cases 1 and 2 and the JPL air nozzle (`docs/validation/heat_flux_jpl`, mean -0.3%, RMS 12.4% before). It stays if case 1 improves and the JPL nozzle's RMS does not get worse by more than 3 points. If the JPL nozzle gets worse by more, it is
   not used by default and only widens the band.
+
+**Result (21 December 2026, about 22:15): the rule rejects it as the default.** Isp at a 400 K wall, before the burning loss:
+
+| | fully turbulent | calmed |
+|---|---|---|
+| case 1, reading 112 | 463.5 s | 472.6 s |
+| case 1, reading 124 | 460.1 s | 467.3 s |
+| case 1, reading 114 | 460.8 s | 470.7 s |
+| case 2, reading 570 | 474.8 s | 475.6 s |
+| JPL nozzle, wall heat | mean -0.3%, RMS 12.4% | mean -11.3%, RMS 16.1% |
+
+The JPL nozzle gets 3.7 points worse, and the limit was 3. So the layer stays fully turbulent by default, and the calmed answer (Reynolds number divided by 1.5) only widens the error band. The central Isp of cases 1 and 2 is as far off as
+before. Reading 570's heat flux falls by only 5 to 7% between the throat and area ratio 500, against a
+miss of 45 to 68% in case 2, so calming does not explain it.

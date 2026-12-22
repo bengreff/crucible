@@ -38,9 +38,11 @@ Cases 3, 4 and 7 are read from graphs by eye (about 0.5 points, 2 s and 3 MW/m2)
    as it would if too much hydrogen were left unburned at the wall. That thruster is tiny (110 N), so the size of the error may not carry over to larger engines.
 
 ## What was changed because of it (none of these moves a central value)
-- The error band reaches the laminar answer where momentum Reynolds number over Mach number falls below 300.
+- The error band reaches the laminar answer where momentum Reynolds number over Mach number falls below 300, and the answer with a calmed layer where the throat Reynolds number is below published limits.
+- Calming the wall layer by default was tried and **rejected** by a rule written beforehand: it helped case 1 but made the JPL nozzle's wall heat worse (RMS 16.1% against 12.4%). See `README.md`, last section.
+- The hydrogen burning range now reaches 100%, as case 2 measured.
 - The injector model's band is never narrower than its own scatter in calibration (2.5 points).
-- Still to do: a transition model from the literature, judged on cases 1 and 2 and the JPL nozzle; burning classes recalibrated with cases 1 to 3, judged on engines not used; film mixing
+- Still to do: a better account of the wall layer in small nozzles, and the cause of case 2's high heat flux; burning classes recalibrated with cases 1 to 3, judged on engines not used; film mixing
   from a published correlation instead of the guess.
 
 **Consequence for the blind engine test (24 of 24 in band):** 22 of those 24 values are ratings. Against real measurements of small hydrogen engines the tool was 3 to 4% low. Do not quote the engine test as its accuracy.
