@@ -1,0 +1,43 @@
+# plug, pressure ratio, thrust over ideal thrust (and base pressure over outside pressure). 24 cells across. Full plug at ratio 22: refused, the jet collapses onto the spike and the solver finds no steady flow.
+0%, 70, central 0.9506 base/p0 0.950, wake low 0.9506 base/p0 0.950, wake high 0.9506 base/p0 0.950, half grid 0.9493 base/p0 0.950, no friction 0.9576 base/p0 0.950
+0%, 72, central 0.9508 base/p0 0.950, wake low 0.9508 base/p0 0.950, wake high 0.9508 base/p0 0.950, half grid 0.9495 base/p0 0.950, no friction 0.9578 base/p0 0.950
+0%, 92, central 0.9510 base/p0 0.950, wake low 0.9510 base/p0 0.950, wake high 0.9510 base/p0 0.950, half grid 0.9497 base/p0 0.950, no friction 0.9578 base/p0 0.950
+0%, 137, central 0.9477 base/p0 0.950, wake low 0.9477 base/p0 0.950, wake high 0.9477 base/p0 0.950, half grid 0.9465 base/p0 0.950, no friction 0.9543 base/p0 0.950
+0%, 214, central 0.9409 base/p0 0.950, wake low 0.9409 base/p0 0.950, wake high 0.9425 base/p0 1.014, half grid 0.9398 base/p0 0.950, no friction 0.9474 base/p0 0.950
+0%, 221, central 0.9404 base/p0 0.950, wake low 0.9404 base/p0 0.950, wake high 0.9427 base/p0 1.047, half grid 0.9392 base/p0 0.950, no friction 0.9469 base/p0 0.950
+0%, 269, central 0.9379 base/p0 1.005, wake low 0.9369 base/p0 0.950, wake high 0.9431 base/p0 1.275, half grid 0.9388 base/p0 1.108, no friction 0.9434 base/p0 0.954
+0%, 280, central 0.9379 base/p0 1.046, wake low 0.9362 base/p0 0.950, wake high 0.9431 base/p0 1.327, half grid 0.9387 base/p0 1.153, no friction 0.9433 base/p0 0.993
+0%, 286, central 0.9379 base/p0 1.069, wake low 0.9358 base/p0 0.950, wake high 0.9431 base/p0 1.356, half grid 0.9387 base/p0 1.178, no friction 0.9433 base/p0 1.014
+0%, 370, central 0.9369 base/p0 1.383, wake low 0.9321 base/p0 1.032, wake high 0.9420 base/p0 1.754, half grid 0.9377 base/p0 1.524, no friction 0.9422 base/p0 1.312
+0%, 529, central 0.9340 base/p0 1.978, wake low 0.9293 base/p0 1.476, wake high 0.9391 base/p0 2.509, half grid 0.9349 base/p0 2.180, no friction 0.9393 base/p0 1.876
+0%, 539, central 0.9338 base/p0 2.015, wake low 0.9291 base/p0 1.504, wake high 0.9389 base/p0 2.557, half grid 0.9347 base/p0 2.221, no friction 0.9391 base/p0 1.911
+0%, 875, central 0.9284 base/p0 3.273, wake low 0.9236 base/p0 2.442, wake high 0.9333 base/p0 4.152, half grid 0.9292 base/p0 3.607, no friction 0.9335 base/p0 3.103
+0%, 883, central 0.9282 base/p0 3.302, wake low 0.9235 base/p0 2.465, wake high 0.9332 base/p0 4.190, half grid 0.9291 base/p0 3.640, no friction 0.9334 base/p0 3.131
+10%, 70, central 0.9623 base/p0 0.950, wake low 0.9623 base/p0 0.950, wake high 0.9623 base/p0 0.950, half grid 0.9613 base/p0 0.950, no friction 0.9676 base/p0 0.950
+10%, 72, central 0.9630 base/p0 0.950, wake low 0.9630 base/p0 0.950, wake high 0.9630 base/p0 0.950, half grid 0.9620 base/p0 0.950, no friction 0.9683 base/p0 0.950
+10%, 93, central 0.9671 base/p0 0.950, wake low 0.9671 base/p0 0.950, wake high 0.9671 base/p0 0.950, half grid 0.9661 base/p0 0.950, no friction 0.9723 base/p0 0.950
+10%, 123, central 0.9682 base/p0 0.950, wake low 0.9682 base/p0 0.950, wake high 0.9696 base/p0 0.993, half grid 0.9672 base/p0 0.950, no friction 0.9732 base/p0 0.950
+10%, 132, central 0.9681 base/p0 0.950, wake low 0.9681 base/p0 0.950, wake high 0.9715 base/p0 1.065, half grid 0.9671 base/p0 0.950, no friction 0.9731 base/p0 0.950
+10%, 142, central 0.9678 base/p0 0.950, wake low 0.9678 base/p0 0.950, wake high 0.9732 base/p0 1.145, half grid 0.9668 base/p0 0.950, no friction 0.9728 base/p0 0.950
+10%, 213, central 0.9714 base/p0 1.347, wake low 0.9652 base/p0 1.005, wake high 0.9780 base/p0 1.709, half grid 0.9684 base/p0 1.240, no friction 0.9753 base/p0 1.298
+10%, 223, central 0.9716 base/p0 1.410, wake low 0.9654 base/p0 1.052, wake high 0.9781 base/p0 1.788, half grid 0.9686 base/p0 1.296, no friction 0.9755 base/p0 1.359
+10%, 270, central 0.9717 base/p0 1.704, wake low 0.9656 base/p0 1.271, wake high 0.9782 base/p0 2.161, half grid 0.9687 base/p0 1.562, no friction 0.9755 base/p0 1.637
+10%, 290, central 0.9715 base/p0 1.828, wake low 0.9654 base/p0 1.364, wake high 0.9780 base/p0 2.320, half grid 0.9685 base/p0 1.674, no friction 0.9753 base/p0 1.756
+10%, 375, central 0.9701 base/p0 2.358, wake low 0.9641 base/p0 1.759, wake high 0.9765 base/p0 2.991, half grid 0.9670 base/p0 2.150, no friction 0.9737 base/p0 2.260
+10%, 524, central 0.9669 base/p0 3.273, wake low 0.9609 base/p0 2.443, wake high 0.9732 base/p0 4.152, half grid 0.9637 base/p0 2.977, no friction 0.9705 base/p0 3.142
+10%, 531, central 0.9667 base/p0 3.316, wake low 0.9608 base/p0 2.475, wake high 0.9730 base/p0 4.207, half grid 0.9636 base/p0 3.015, no friction 0.9703 base/p0 3.183
+10%, 886, central 0.9603 base/p0 5.492, wake low 0.9545 base/p0 4.099, wake high 0.9664 base/p0 6.968, half grid 0.9570 base/p0 4.956, no friction 0.9638 base/p0 5.257
+10%, 920, central 0.9598 base/p0 5.700, wake low 0.9540 base/p0 4.254, wake high 0.9659 base/p0 7.232, half grid 0.9565 base/p0 5.140, no friction 0.9633 base/p0 5.456
+21%, 69, central 0.9682 base/p0 0.950, wake low 0.9682 base/p0 0.950, wake high 0.9682 base/p0 0.950, half grid 0.9664 base/p0 0.950, no friction 0.9743 base/p0 0.950
+21%, 90, central 0.9774 base/p0 0.950, wake low 0.9774 base/p0 0.950, wake high 0.9774 base/p0 0.950, half grid 0.9760 base/p0 0.950, no friction 0.9833 base/p0 0.950
+21%, 121, central 0.9824 base/p0 0.950, wake low 0.9824 base/p0 0.950, wake high 0.9824 base/p0 0.950, half grid 0.9813 base/p0 0.950, no friction 0.9880 base/p0 0.950
+21%, 132, central 0.9831 base/p0 0.950, wake low 0.9831 base/p0 0.950, wake high 0.9831 base/p0 0.950, half grid 0.9820 base/p0 0.950, no friction 0.9887 base/p0 0.950
+21%, 275, central 0.9802 base/p0 0.950, wake low 0.9802 base/p0 0.950, wake high 0.9803 base/p0 0.960, half grid 0.9791 base/p0 0.950, no friction 0.9854 base/p0 0.950
+21%, 536, central 0.9736 base/p0 1.495, wake low 0.9718 base/p0 1.116, wake high 0.9754 base/p0 1.897, half grid 0.9729 base/p0 1.636, no friction 0.9787 base/p0 1.504
+21%, 806, central 0.9686 base/p0 2.272, wake low 0.9669 base/p0 1.695, wake high 0.9705 base/p0 2.882, half grid 0.9678 base/p0 2.481, no friction 0.9736 base/p0 2.283
+full, 40, central 0.9840, half grid 0.9828, no friction 0.9963
+full, 68, central 0.9881, half grid 0.9870, no friction 0.9975
+full, 120, central 0.9903, half grid 0.9892, no friction 0.9981
+full, 290, central 0.9931, half grid 0.9919, no friction 0.9999
+full, 500, central 0.9887, half grid 0.9875, no friction 0.9954
+full, 840, central 0.9821, half grid 0.9807, no friction 0.9886

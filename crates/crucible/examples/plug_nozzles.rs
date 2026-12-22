@@ -114,7 +114,8 @@ fn main() {
             let runs: Vec<(&str, f64, Vec<f64>)> = vec![("full", 1., vec![22., 40., 68., 120., 290., 500., 840.]), ("21%", 2.824 * IN, vec![69., 90., 121., 132., 275., 536., 806.]), ("10%", 1.307 * IN, vec![70., 72., 93., 123., 132., 142., 213., 223., 270., 290., 375., 524., 531., 886., 920.]), ("0%", 0., vec![70., 72., 92., 137., 214., 221., 269., 280., 286., 370., 529., 539., 875., 883.])];
             let jobs: Vec<(&str, f64, f64)> = runs.iter().flat_map(|(n, e, v)| v.iter().map(move |r| (*n, *e, *r))).collect();
             let only = a.get(3).cloned();
-            jobs.par_iter().filter(|j| only.as_deref().is_none_or(|o| o == j.0)).for_each(|(name, cut, npr)| {
+            let above: f64 = a.get(4).and_then(|x| x.parse().ok()).unwrap_or(0.);
+            jobs.par_iter().filter(|j| only.as_deref().is_none_or(|o| o == j.0) && j.2 >= above).for_each(|(name, cut, npr)| {
                 let e = engine(air(290.), 6.895e6, &crest(lo, *cut), &outer);
                 let pa = 6.895e6 / npr;
                 let base = set(n, pa);

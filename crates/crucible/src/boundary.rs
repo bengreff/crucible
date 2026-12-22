@@ -110,7 +110,13 @@ pub struct Options {
     pub calmed: Option<f64>,
     /// How turbulence is worked out.
     pub model: Turbulence,
+    /// The four numbers of `Turbulence::Fading`.
+    pub fade: [f64; 4],
 }
+/// Acceleration parameter K = nu / u^2 du/dx where the turbulence starts to fade and where nothing would be left of it, and the lengths
+/// over which it fades and comes back, in layer thicknesses. Fitted to two cooled nozzles at six pressures each (NASA TN D-6594) by
+/// `examples/fade_fit.rs`; the two values of K came out where studies of calmed layers put them (2 to 3.5 millionths).
+pub const FADE: [f64; 4] = [2.2e-6, 4.0e-6, 9.2, 150.];
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Turbulence {
     /// Cebeci and Smith (1974): from the local flow alone.
@@ -122,10 +128,12 @@ pub enum Turbulence {
     /// The mixing length of STAN5 (Crawford and Kays, NASA CR-2742, 1976): the damping near the wall remembers the pressure gradient
     /// upstream.
     Lagged,
+    /// The local model times a share of surviving turbulence that the flow carries along the wall: see `FADE`.
+    Fading,
 }
 impl Default for Options {
     fn default() -> Self {
-        Self { turbulent: true, eddy_scale: 1., acceleration: true, calmed: None, model: Turbulence::Local }
+        Self { turbulent: true, eddy_scale: 1., acceleration: true, calmed: None, model: Turbulence::Local, fade: FADE }
     }
 }
 
@@ -221,6 +229,8 @@ pub fn march(gas: &dyn LayerGas, edge: &[Edge], wall: &[Wall], opt: Options) -> 
     // The pressure gradient the near-wall damping feels, in wall units, and what it becomes at this station.
     let mut felt: Option<f64> = None;
     let mut feels = 0.;
+    // Share of the turbulence that is still alive.
+    let mut share = 1.;
     let mut out = Vec::with_capacity(m);
     for k in 0..m {
         let e = edge[k];
@@ -255,6 +265,13 @@ pub fn march(gas: &dyn LayerGas, edge: &[Edge], wall: &[Wall], opt: Options) -> 
         let upstream = carried.clone();
         // A pressure rise too steep for the layer has no solution here: the real one would lift off the wall for a stretch. The rise is
         // then eased until the layer survives it, and the station is marked. A start too violent to iterate from is eased the same way.
+        if opt.model == Turbulence::Fading && k > 0 {
+            let [k1, k2, down, up] = opt.fade;
+            let push = me / re / (e.u * e.u) * due_dx;
+            let target = ((k2 - push) / (k2 - k1)).clamp(0., 1.);
+            let thick: f64 = out.last().map_or(1., |l: &Station| l.delta);
+            share = target + (share - target) * (-(e.x - edge[k - 1].x) / (thick * if target < share { down } else { up })).exp();
+        }
         let mut start_carrying = false;
         let mut profile_for_start: Option<(Vec<f64>, Vec<f64>, Vec<f64>)> = None;
         for ease in [1., 0.6, 0.3, 0.] {
@@ -327,10 +344,10 @@ pub fn march(gas: &dyn LayerGas, edge: &[Edge], wall: &[Wall], opt: Options) -> 
                     let i = (0.4 * y[j] * damp).powi(2) * dudy.abs();
                     let o = alpha * e.u * kin / (1. + 5.5 * (y[j] / delta).min(20.).powi(6));
                     inner &= i < o;
-                    ev[j] = opt.eddy_scale * if k >= from { kept } else { 1. } * if inner { i } else { o } / nu;
+                    ev[j] = opt.eddy_scale * share * if k >= from { kept } else { 1. } * if inner { i } else { o } / nu;
                 }
             }
-            st.survives = survives;
+            st.survives = if opt.model == Turbulence::Fading { share } else { survives };
             st.disp = disp;
             st.theta = theta;
             st.delta = delta;

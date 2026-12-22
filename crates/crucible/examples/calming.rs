@@ -28,7 +28,9 @@ fn smooth(v: &[(f64, f64)], x: f64) -> f64 {
 fn main() {
     let a: Vec<String> = std::env::args().collect();
     let (n, out): (usize, &str) = (a[1].parse().unwrap(), &a[2]);
-    let models = [("local", Turbulence::Local), ("carried", Turbulence::Carried), ("lagged", Turbulence::Lagged)];
+    let models = [("local", Turbulence::Local), ("carried", Turbulence::Carried), ("lagged", Turbulence::Lagged), ("fading", Turbulence::Fading)];
+    // A model's name as a third argument runs that one alone.
+    let models: Vec<_> = models.into_iter().filter(|m| a.get(3).is_none_or(|x| x == m.0)).collect();
     let mut text = String::new();
     // The accelerated wall.
     let rows: Vec<Vec<f64>> = table("plate_kearney_070869_inputs.csv");
@@ -38,7 +40,7 @@ fn main() {
     let u: Vec<(f64, f64)> = plates.iter().map(|p| (p.1, p.2)).collect();
     let tw: Vec<(f64, f64)> = plates.iter().map(|p| (p.1, p.3)).collect();
     let (t0, p0) = (295.6, 101_250.);
-    for (name, model) in models {
+    for &(name, model) in &models {
         let run = |start: f64| {
             let m = 700;
             let x: Vec<f64> = (0..m).map(|i| { let f = i as f64 / (m - 1) as f64; 0.002 + (2.33 - start - 0.002) * f.powf(1.4) }).collect();
@@ -75,7 +77,7 @@ fn main() {
     let enthalpy = |t: f64| y_o2 * gas_enthalpy("O2", t) + (1. - y_o2) * gas_enthalpy("N2", t);
     let cases: Vec<(&str, usize, f64, f64)> = [("30deg", [(206.8, 539.3), (109.6, 539.6), (75.8, 537.9), (51.9, 540.4), (30.9, 539.0), (20.1, 538.3)]), ("60deg", [(206.8, 539.2), (110.6, 539.2), (75.8, 539.2), (52.0, 539.2), (30.6, 539.2), (20.3, 539.2)])]
         .into_iter().flat_map(|(n, v)| v.into_iter().enumerate().map(move |(k, (p, t))| (n, k, p, t))).collect();
-    let jobs: Vec<_> = cases.iter().flat_map(|c| models.map(|m| (*c, m))).collect();
+    let jobs: Vec<_> = cases.iter().flat_map(|c| models.iter().map(|m| (*c, *m)).collect::<Vec<_>>()).collect();
     let done: Vec<String> = jobs.par_iter().map(|((shape, col, p, t), (name, model))| {
         let wall = table(&format!("contour_{shape}.csv"));
         let x0 = wall[0][0];

@@ -21,7 +21,7 @@ fn main() {
     let e = Engine { supply: air, p0: 867_360., contour, wall_t: tw.iter().map(|(z, t)| (z * 5.925 * 0.0254 - z_t, *t)).collect(), regenerative: false, cooling: None, flows: vec![], plug: None };
     let arg = |k: usize, d: f64| std::env::args().nth(k).and_then(|x| x.parse().ok()).unwrap_or(d);
     let base = Settings { nr: arg(1, 20.) as usize, aspect: arg(2, 2.), kinetics: false, ..Default::default() };
-    let variants = [("central", base), ("eddy +20%", Settings { layer: Options { eddy_scale: 1.2, ..Default::default() }, ..base }), ("eddy -20%", Settings { layer: Options { eddy_scale: 0.8, ..Default::default() }, ..base }), ("no acceleration term", Settings { layer: Options { acceleration: false, ..Default::default() }, ..base }), ("half grid", Settings { nr: 10, ..base }), ("carried turbulence", Settings { layer: Options { model: crucible::boundary::Turbulence::Carried, ..Default::default() }, ..base }), ("lagged damping", Settings { layer: Options { model: crucible::boundary::Turbulence::Lagged, ..Default::default() }, ..base })];
+    let variants = [("central", base), ("eddy +20%", Settings { layer: Options { eddy_scale: 1.2, ..Default::default() }, ..base }), ("eddy -20%", Settings { layer: Options { eddy_scale: 0.8, ..Default::default() }, ..base }), ("no acceleration term", Settings { layer: Options { acceleration: false, ..Default::default() }, ..base }), ("half grid", Settings { nr: 10, ..base }), ("carried turbulence", Settings { layer: Options { model: crucible::boundary::Turbulence::Carried, ..Default::default() }, ..base }), ("fading", Settings { layer: Options { model: crucible::boundary::Turbulence::Fading, ..Default::default() }, ..base }), ("lagged damping", Settings { layer: Options { model: crucible::boundary::Turbulence::Lagged, ..Default::default() }, ..base })];
     // The report gives the layer's momentum thickness before the nozzle (1.321 mm) as an input. This variant adds an uncooled
     // run upstream of the cooled section, long enough to reach it.
     let mut longer = e.clone();
@@ -30,11 +30,12 @@ fn main() {
     let mut jobs: Vec<(&str, &Engine, Settings)> = variants.iter().map(|(n, s)| (*n, &e, *s)).collect();
     jobs.push(("thicker inlet layer", &longer, base));
     jobs.push(("thicker inlet carried", &longer, variants[5].1));
-    jobs.push(("thicker inlet lagged", &longer, variants[6].1));
+    jobs.push(("thicker inlet fading", &longer, variants[6].1));
+    jobs.push(("thicker inlet lagged", &longer, variants[7].1));
     let out: Vec<_> = jobs.par_iter().map(|(n, e, s)| (n, run(e, s))).collect();
     let o = &out[0].1;
     println!("# mass flow {:.4} kg/s (input 1.6488)  chamber gas {:.1} K  converged {}", o.mdot, o.chamber.t, o.converged);
-    for o in [o, &out[7].1] {
+    for o in [o, &out[8].1] {
     let k = o.wall_p.iter().position(|w| w.0 + z_t > -1.25 * 0.0254).unwrap();
     println!("# layer 1.25 in before the inlet: momentum {:.3} mm (measured input 1.321), displacement {:.3} mm (0.914)", o.layer[k].theta * 1e3, o.layer[k].disp * 1e3);
     }

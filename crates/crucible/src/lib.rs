@@ -16,6 +16,7 @@ pub mod ledger;
 pub mod mesh;
 pub mod particles;
 pub mod plan;
+pub mod plasma;
 pub mod region;
 pub mod rocket1d;
 pub mod spec;

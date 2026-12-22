@@ -52,6 +52,8 @@ impl Region {
             let mut acc = vec![0.];
             for k in q[0]..q[1] { acc.push(acc.last().unwrap() + step(k)) }
             let all = *acc.last().unwrap();
+            // A passage that all but closes would ask for cells without end.
+            assert!(all.is_finite() && all / aspect < 60., "the passage closes up: {:.0} widths long", all);
             let n = ((all * nj as f64 / aspect).ceil() as usize).max(if pins.len() < 4 { 4 } else { 1 });
             for i in 1..=n {
                 let x = all * i as f64 / n as f64;

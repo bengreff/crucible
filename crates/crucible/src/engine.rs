@@ -176,13 +176,14 @@ struct Gas {
     isen: Isentrope,
     table: Table,
 }
-fn prepare(supply: &Supply, p0: f64, h0: f64, eps: f64) -> (Gas, crate::rocket1d::Ideal) {
+/// `deep`: the gas may expand far past the exit's own state, as it does around a plug nozzle's lip in thin air.
+fn prepare(supply: &Supply, p0: f64, h0: f64, eps: f64, deep: bool) -> (Gas, crate::rocket1d::Ideal) {
     let mix = Mixture::new(supply);
     let one = crate::rocket1d::ideal(&mix, p0, h0, eps, false);
     let (ch, ex) = (one.chamber.clone(), &one.exit);
     let isen = Isentrope::build(&mix, &ch, (ex.p / ch.p * 0.05).min(1e-3));
-    let r_lo = ex.rho * 0.02;
-    let cold = mix.at_pt(ex.p * 0.1, (ex.t * 0.35).max(25.), ex);
+    let r_lo = ex.rho * if deep { 0.005 } else { 0.02 };
+    let cold = mix.at_pt(ex.p * 0.1, (ex.t * if deep { 0.12 } else { 0.35 }).max(5.), ex);
     let table = Table::build(&mix, r_lo, ch.rho * 1.4, cold.e, ch.e + 0.15 * (ch.e - cold.e));
     (Gas { mix, chamber: ch, isen, table }, one)
 }
@@ -270,7 +271,7 @@ fn settle<'a>(place: &mut Place, sizes: &[usize], hot: &'a HotGas<'a>, gas: &'a 
             for q in 0..60 {
                 steps += f.settle(1e-3, if q == 0 && prev.is_none() { 60 } else { 10 }, s.parallel, s.stop, &watch).steps;
                 f.keep_going();
-                flow::follow_jet(&mut f, &mut place.region, b.lip, place.ambient, 0.7);
+                flow::follow_jet(&mut f, &mut place.region, &b.region, b.lip, place.ambient, 0.7);
                 let now = force(&f);
                 // The thrust is what matters: stop moving the edge once that has stopped answering.
                 if q > 4 && (now / before - 1.).abs() < tol { break }
@@ -317,7 +318,7 @@ pub fn run(e: &Engine, s: &Settings) -> Outcome {
     let c = &e.contour;
     let (rt, eps) = (c.throat().1, c.expansion());
     let at = PI * rt * rt;
-    let (gas, one) = prepare(&e.supply, e.p0, e.supply.h0, eps);
+    let (gas, one) = prepare(&e.supply, e.p0, e.supply.h0, eps, e.plug.is_some());
     let hot = HotGas { table: &gas.table };
     let mut sizes = vec![s.nr];
     while *sizes.last().unwrap() >= 12 { sizes.push(sizes.last().unwrap().div_ceil(2)) }
@@ -429,7 +430,7 @@ pub fn run(e: &Engine, s: &Settings) -> Outcome {
         let heat: f64 = lines.iter().map(|l| l.heat).sum();
         // Second pass: displaced walls, and regenerative heat back in the chamber.
         let h1 = e.supply.h0 + back.unwrap_or(if e.regenerative { heat / first.1 } else { 0. });
-        gas2 = prepare(&e.supply, e.p0, h1, eps).0;
+        gas2 = prepare(&e.supply, e.p0, h1, eps, e.plug.is_some()).0;
         hot2 = HotGas { table: &gas2.table };
         used = &gas2;
         let thickness = |side: Side, t: f64, lines: &[WallLine], m: &Mesh| -> f64 {

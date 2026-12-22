@@ -459,8 +459,8 @@ pub fn released(gas: &HotGas, w: &W5, n: [f64; 2], p: f64) -> W5 {
 }
 
 /// Move the free edge of `region` (its outer rail after point `lip`) to where the gas beside it is heading. Returns the largest
-/// change of direction, in radians.
-pub fn follow_jet(f: &mut Flow<5, HotGas>, region: &mut crate::region::Region, lip: usize, p: f64, relax: f64) -> f64 {
+/// change of direction, in radians. `first` is the region as first guessed: the jet may not leave its scale by more than ten times.
+pub fn follow_jet(f: &mut Flow<5, HotGas>, region: &mut crate::region::Region, first: &crate::region::Region, lip: usize, p: f64, relax: f64) -> f64 {
     let last = region.outer.len() - 1;
     let heads: Vec<(f64, f64)> = f.mesh.faces.iter().filter(|q| q.side == Side::Jet).map(|q| {
         let w = released(f.medium, &f.w[q.l as usize], q.n, p);
@@ -486,7 +486,8 @@ pub fn follow_jet(f: &mut Flow<5, HotGas>, region: &mut crate::region::Region, l
         let q = [q[0] / l, q[1] / l];
         let cross = |a: [f64; 2], b: [f64; 2]| a[0] * b[1] - a[1] * b[0];
         let w = cross([from[0] - body[0], from[1] - body[1]], t) / cross(q, t);
-        let w = if w.is_finite() { w.clamp(0.5 * l, 2. * l) } else { l };
+        let was = { let (a, b) = (first.inner[k + 1], first.outer[k + 1]); ((a[0] - b[0]).powi(2) + (a[1] - b[1]).powi(2)).sqrt() };
+        let w = if w.is_finite() { w.clamp(0.5 * l, 2. * l).clamp(0.1 * was, 10. * was) } else { l };
         region.outer[k + 1] = [body[0] + w * q[0], body[1] + w * q[1]];
     }
     region.fit(&mut f.mesh);
