@@ -81,3 +81,20 @@ fn exhaust_far_below_the_data() {
     let (a, b) = (m.at(199.999, 1e-4, None), m.at(200.001, 1e-4, None));
     assert!((a.h - b.h).abs() < 50. && (a.s / b.s - 1.).abs() < 1e-5 && (a.cp / b.cp - 1.).abs() < 1e-3, "{} {} | {} {}", a.h, b.h, a.cp, b.cp);
 }
+
+/// The propellants beyond the main table, each with NASA's own enthalpy: ammonia, the lighter and heavier hydrocarbons, alcohols, acid.
+#[test]
+fn more_propellants_match_nasa_cea() {
+    let mut worst = 0f64;
+    for l in include_str!("../../../data/reference/cea_more.csv").lines().skip(1) {
+        let f: Vec<&str> = l.split(';').collect();
+        let x: Vec<f64> = f[2..].iter().map(|s| s.parse().unwrap()).collect();
+        let sup = biprop(f[0], f[1], x[0]);
+        let gas = Mixture::new(&sup);
+        let (eq, fz) = (ideal(&gas, 1e6 * x[1], sup.h0, x[2], false), ideal(&gas, 1e6 * x[1], sup.h0, x[2], true));
+        let off = [eq.chamber.t / x[3] - 1., eq.cstar / x[4] - 1., eq.isp_vac / x[5] - 1., fz.isp_vac / x[6] - 1.];
+        println!("{:10} {:18} T {:+.4}%  c* {:+.4}%  Isp {:+.4}%  frozen {:+.4}%", f[0], f[1], 100. * off[0], 100. * off[1], 100. * off[2], 100. * off[3]);
+        worst = off.iter().fold(worst, |w, o| w.max(o.abs()));
+    }
+    assert!(worst < 2e-4, "{worst}");
+}

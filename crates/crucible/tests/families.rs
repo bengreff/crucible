@@ -88,6 +88,16 @@ fn any_two_can_be_compared() {
     assert!(same.difference.values().all(|d| d.lo() == 0. && d.hi() == 0.));
 }
 
+/// Two shapes differ by no less than what tests of such pairs missed; one shape against itself, or in another gas, has no such miss.
+#[test]
+fn shapes_carry_the_miss_found_in_tests() {
+    let of = |f: &dyn Fn(&mut crucible::spec::Spec)| { let mut c = Family::Gas.example(); f(c.gas_mut().unwrap()); assess_as(&c, &Assumptions::default(), &PLAN, Watch::default()).unwrap().0 };
+    let (a, b, hot) = (of(&|_| {}), of(&|s| s.shape.nozzle = crucible::spec::NozzleSpec::Cone { half_deg: 15. }), of(&|s| s.pressure_mpa *= 0.8));
+    let miss = |x: &Assessment, y: &Assessment, q: &str| compare(x, y, None).unwrap().difference[q].sources.iter().find(|s| s.class == "measured").map(|s| s.high_end - s.low_end);
+    assert!((miss(&a, &b, "isp_vac").unwrap() / a.bands["isp_vac"].central - 2. * crucible::compare::PAIRS).abs() < 2e-4);
+    assert!(miss(&a, &b, "mdot").is_none() && miss(&a, &a, "isp_vac").is_none() && miss(&a, &hot, "isp_vac").is_none());
+}
+
 /// An even cone of particles near the speed of light, against its closed form (check L6c of docs/LEDGER.md).
 #[test]
 fn a_fast_cone_has_its_closed_form() {

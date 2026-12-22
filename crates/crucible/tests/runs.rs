@@ -125,7 +125,7 @@ fn an_engine_against_itself_is_exactly_zero() {
     assert!(c.apart.is_empty(), "{:?}", c.apart);
 }
 
-/// Two nozzles on one engine: what they share cancels, so the difference is known far better than either number.
+/// Two nozzles on one engine: what they share cancels, so what is left is small beside what tests of nozzle pairs missed.
 #[test]
 fn shared_causes_cancel() {
     let long = gas();
@@ -138,7 +138,9 @@ fn shared_causes_cancel() {
     let (d, own) = (&c.difference["isp_vac"], &a.bands["isp_vac"]);
     println!("{}\n{} {} {}", c.verdict("isp_vac"), d.central, d.lo(), d.hi());
     assert!((d.central - (own.central - b.bands["isp_vac"].central)).abs() < 1e-12);
-    assert!(d.hi() - d.lo() < 0.3 * (own.hi() - own.lo()));
+    // All but what tests of such pairs missed, which nothing cancels.
+    let causes: f64 = d.sources.iter().filter(|s| s.class != "measured").map(|s| s.high_end - s.low_end).sum();
+    assert!(causes < 0.3 * own.sources.iter().map(|s| s.high_end - s.low_end).sum::<f64>(), "{causes}");
     // Told that the injectors differ, the burning no longer cancels.
     let apart = compare(&a, &b, Some(false)).unwrap();
     let e = &apart.difference["isp_vac"];

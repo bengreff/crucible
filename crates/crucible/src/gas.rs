@@ -14,12 +14,12 @@ pub const INPUTS: &[Input] = &[
     input!(Gas, "temperature_k", "Gas temperature", "K", (100., HOTTEST), (0.8, 1.2), |s: &Spec| match s.feed { Feed::Heated { temperature_k, .. } => Some(temperature_k), _ => None }, |s: &mut Spec, v| if let Feed::Heated { temperature_k, .. } = &mut s.feed { *temperature_k = v }),
     input!(Gas, "pressure_mpa", "Chamber pressure", "MPa", (0.01, 50.), (0.5, 2.), |s: &Spec| Some(s.pressure_mpa), |s: &mut Spec, v| s.pressure_mpa = v),
     input!(Gas, "expansion", "Expansion ratio", "", (1.2, 2000.), (0.5, 2.), |s: &Spec| Some(s.shape.expansion), expansion),
-    input!(Gas, "nozzle_length", "Nozzle length", "share of a 15 degree cone", (0.4, 1.5), (0.75, 1.25), |s: &Spec| match s.shape.nozzle { NozzleSpec::RaoBell { length } | NozzleSpec::Bell { length, .. } | NozzleSpec::Drawn { length, .. } => Some(length), _ => None }, |s: &mut Spec, v| if let NozzleSpec::RaoBell { length } | NozzleSpec::Bell { length, .. } | NozzleSpec::Drawn { length, .. } = &mut s.shape.nozzle { *length = v }),
-    input!(Gas, "bell_start", "Bell angle after the throat", "degrees", (5., 60.), (0.8, 1.2), |s: &Spec| match s.shape.nozzle { NozzleSpec::Bell { start_deg, .. } | NozzleSpec::Drawn { start_deg, .. } => Some(start_deg), _ => None }, |s: &mut Spec, v| if let NozzleSpec::Bell { start_deg, .. } | NozzleSpec::Drawn { start_deg, .. } = &mut s.shape.nozzle { *start_deg = v }),
-    input!(Gas, "bell_end", "Bell angle at the exit", "degrees", (0., 30.), (0.5, 1.5), |s: &Spec| match s.shape.nozzle { NozzleSpec::Bell { end_deg, .. } => Some(end_deg), _ => None }, |s: &mut Spec, v| if let NozzleSpec::Bell { end_deg, .. } = &mut s.shape.nozzle { *end_deg = v }),
-    input!(Gas, "nozzle_half_angle", "Cone half angle", "degrees", (4., 45.), (0.75, 1.25), |s: &Spec| match s.shape.nozzle { NozzleSpec::Cone { half_deg } => Some(half_deg), _ => None }, |s: &mut Spec, v| if let NozzleSpec::Cone { half_deg } = &mut s.shape.nozzle { *half_deg = v }),
-    input!(Gas, "spike_length", "Spike length kept", "share of the full spike", (0.05, 1.), (0.5, 2.), |s: &Spec| match s.shape.nozzle { NozzleSpec::Spike { length, .. } => Some(length), _ => None }, |s: &mut Spec, v| if let NozzleSpec::Spike { length, .. } = &mut s.shape.nozzle { *length = v }),
-    input!(Gas, "spike_tilt", "Tilt of the throat", "degrees", (0., 90.), (0.5, 2.), |s: &Spec| match s.shape.nozzle { NozzleSpec::Spike { tilt_deg, .. } => tilt_deg, _ => None }, |s: &mut Spec, v| if let NozzleSpec::Spike { tilt_deg, .. } = &mut s.shape.nozzle { *tilt_deg = Some(v) }),
+    input!(Gas, "nozzle_length", "Nozzle length", "share of a 15 degree cone", (0.4, 1.5), (0.75, 1.25), |s: &Spec| match &s.shape.nozzle { NozzleSpec::RaoBell { length } | NozzleSpec::Bell { length, .. } | NozzleSpec::Drawn { length, .. } => Some(*length), _ => None }, |s: &mut Spec, v| if let NozzleSpec::RaoBell { length } | NozzleSpec::Bell { length, .. } | NozzleSpec::Drawn { length, .. } = &mut s.shape.nozzle { *length = v }),
+    input!(Gas, "bell_start", "Bell angle after the throat", "degrees", (5., 60.), (0.8, 1.2), |s: &Spec| match &s.shape.nozzle { NozzleSpec::Bell { start_deg, .. } | NozzleSpec::Drawn { start_deg, .. } => Some(*start_deg), _ => None }, |s: &mut Spec, v| if let NozzleSpec::Bell { start_deg, .. } | NozzleSpec::Drawn { start_deg, .. } = &mut s.shape.nozzle { *start_deg = v }),
+    input!(Gas, "bell_end", "Bell angle at the exit", "degrees", (0., 30.), (0.5, 1.5), |s: &Spec| match &s.shape.nozzle { NozzleSpec::Bell { end_deg, .. } => Some(*end_deg), _ => None }, |s: &mut Spec, v| if let NozzleSpec::Bell { end_deg, .. } = &mut s.shape.nozzle { *end_deg = v }),
+    input!(Gas, "nozzle_half_angle", "Cone half angle", "degrees", (4., 45.), (0.75, 1.25), |s: &Spec| match &s.shape.nozzle { NozzleSpec::Cone { half_deg } => Some(*half_deg), _ => None }, |s: &mut Spec, v| if let NozzleSpec::Cone { half_deg } = &mut s.shape.nozzle { *half_deg = v }),
+    input!(Gas, "spike_length", "Spike length kept", "share of the full spike", (0.05, 1.), (0.5, 2.), |s: &Spec| match &s.shape.nozzle { NozzleSpec::Spike { length, .. } => Some(*length), _ => None }, |s: &mut Spec, v| if let NozzleSpec::Spike { length, .. } = &mut s.shape.nozzle { *length = v }),
+    input!(Gas, "spike_tilt", "Tilt of the throat", "degrees", (0., 90.), (0.5, 2.), |s: &Spec| match &s.shape.nozzle { NozzleSpec::Spike { tilt_deg, .. } => *tilt_deg, _ => None }, |s: &mut Spec, v| if let NozzleSpec::Spike { tilt_deg, .. } = &mut s.shape.nozzle { *tilt_deg = Some(v) }),
     input!(Gas, "throat_radius_mm", "Throat radius", "mm", (0.3, 2000.), (0.5, 2.), |s: &Spec| Some(s.shape.throat_radius_mm), |s: &mut Spec, v| s.shape.throat_radius_mm = v),
     input!(Gas, "contraction", "Contraction ratio", "", (1.3, 50.), (0.5, 2.), |s: &Spec| Some(s.shape.contraction), |s: &mut Spec, v| s.shape.contraction = v),
     input!(Gas, "chamber_length", "Straight chamber length", "throat radii", (0., 100.), (0.5, 2.), |s: &Spec| Some(s.shape.cylinder), |s: &mut Spec, v| s.shape.cylinder = v),
@@ -61,7 +61,7 @@ pub fn check(s: &Spec) -> Result<(), String> {
     let known = |n: &str| lib.reactants.iter().chain(&lib.gas).any(|x| x.name == n);
     let unknown = |n: &str| -> String {
         let bare = |x: &str| x.trim_end_matches("(L)").to_ascii_lowercase();
-        let meant = match bare(n).as_str() { "lox" | "oxygen" => "O2(L)", "lh2" | "hydrogen" => "H2(L)", "methane" | "lch4" | "lng" => "CH4(L)", "kerosene" | "rp1" => "RP-1", "ammonia" => "NH3(L)", "mmh" => "CH6N2(L)", "nto" => "N2O4(L)", "ethanol" | "alcohol" => "C2H5OH(L)", "hydrazine" => "N2H4(L)", "peroxide" => "H2O2(L)", "udmh" => "C2H8N2(L),UDMH", "propane" => "C3H8(L)", x => lib.reactants.iter().chain(&lib.gas).find(|r| bare(&r.name) == x).map_or("", |r| r.name.as_str()) };
+        let meant = match bare(n).as_str() { "lox" | "oxygen" => "O2(L)", "lh2" | "hydrogen" => "H2(L)", "methane" | "lch4" | "lng" => "CH4(L)", "kerosene" | "rp1" => "RP-1", "ammonia" => "NH3(L)", "mmh" => "CH6N2(L)", "nto" => "N2O4(L)", "ethanol" | "alcohol" => "C2H5OH(L)", "hydrazine" => "N2H4(L)", "peroxide" => "H2O2(L)", "udmh" => "C2H8N2(L),UDMH", "propane" => "C3H8(L)", "methanol" => "CH3OH(L)", "ethane" => "C2H6(L)", "ethylene" => "C2H4(L)", "propylene" => "C3H6(L),propyle", "nitromethane" => "CH3NO2(L)", "nitric acid" => "HNO3(L)", "aniline" => "C6H5NH2(L)", "nitrous" | "nitrous oxide" => "N2O", x => lib.reactants.iter().chain(&lib.gas).find(|r| bare(&r.name) == x).map_or("", |r| r.name.as_str()) };
         format!("no propellant called \"{n}\"{}. Known: {}", if meant.is_empty() { String::new() } else { format!("; did you mean \"{meant}\"?") }, lib.reactants.iter().map(|r| r.name.as_str()).collect::<Vec<_>>().join(", "))
     };
     match &s.feed {
@@ -73,8 +73,14 @@ pub fn check(s: &Spec) -> Result<(), String> {
         Feed::Heated { gas, .. } => if !lib.gas.iter().any(|x| x.name == *gas) { return Err(format!("no gas called \"{gas}\" to heat. Known: {}", lib.gas.iter().map(|r| r.name.as_str()).collect::<Vec<_>>().join(", "))) },
     }
     if let Some(b) = &s.burning { if !(b[1] > 0. && b[1] <= b[0] && b[0] <= b[2] && b[2] <= 1.05) { return Err("the measured burning must be given as central, low and high shares of ideal, such as [0.97, 0.95, 0.99]".into()) } }
-    match s.shape.nozzle {
+    match &s.shape.nozzle {
         NozzleSpec::Drawn { radii, .. } => { let e = s.shape.expansion.sqrt(); if radii.iter().any(|r| !(*r > 0.9 && *r < 3. * e)) { return Err("the drawn wall leaves the engine: its radii are in throat radii, from about 1 at the throat to the exit's".into()) } }
+        NozzleSpec::Points { wall, error } => {
+            if wall.len() < 4 { return Err("a measured wall needs at least four points".into()) }
+            if wall.iter().flatten().any(|v| !v.is_finite()) || wall.windows(2).any(|w| w[1][0] <= w[0][0]) { return Err("a measured wall's points must go from the throat toward the exit, each farther along than the last".into()) }
+            if wall.iter().any(|q| q[1] < 0.9) { return Err("a measured wall narrows below the throat: its points are in throat radii, the throat itself at [0, 1]".into()) }
+            if !(*error >= 0. && *error < 0.2) { return Err("the measuring error of the wall is given in throat radii, from 0 to 0.2".into()) }
+        }
         NozzleSpec::Spike { .. } if matches!(&s.wall.cooling, Some(c) if !matches!(c, Cooling::Fixed { .. })) => return Err("cooling channels are not worked out for a spike yet: leave out \"cooling\" and give its walls a temperature".into()),
         _ => {}
     }
@@ -109,8 +115,8 @@ pub fn causes(s: &Spec, a: &Assumptions) -> Vec<Cause> {
     let turbulent = !a.is("layer", "laminar") && !a.is("layer", "none");
     if turbulent { v.push(model("friction", "friction and heat at the wall", vec![End::Model("eddy", 0.8), End::Model("eddy", 1.2)], false, same("both use the same model of the wall layer"))); }
     if !a.is("chemistry", "equilibrium") && !a.is("chemistry", "frozen") { v.push(model("rates", "chemical reaction rates", vec![End::Model("rates", 1. / 3.), End::Model("rates", 3.)], false, same("both use the same measured rates"))); }
-    if let NozzleSpec::Spike { length, .. } = s.shape.nozzle {
-        if length < 1. { v.push(model("wake", "pressure behind the cut-off spike", vec![End::Model("wake", CLOSED_WAKE[1]), End::Model("wake", CLOSED_WAKE[2])], false, same("both use the same measured average"))); }
+    if let NozzleSpec::Spike { length, .. } = &s.shape.nozzle {
+        if *length < 1. { v.push(model("wake", "pressure behind the cut-off spike", vec![End::Model("wake", CLOSED_WAKE[1]), End::Model("wake", CLOSED_WAKE[2])], false, same("both use the same measured average"))); }
         v.push(model("plug_miss", "what aerospike tests missed", vec![End::Model("plug_miss", 0.), End::Model("plug_miss", 1.)], false, None));
     }
     // The wall layer may not stay turbulent: calmed by the throat as published limits say (at the end of their range that calms most),

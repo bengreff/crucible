@@ -2,9 +2,16 @@
 //!
 //! A cause that acts on both engines alike is moved in both at once, so most of it cancels. A cause that belongs to one engine moves
 //! that engine alone. Which is which is written on the causes themselves (`case::Shared`): two causes with the same key move together.
-use crate::{assess::{Assessment, Move}, case::{quantity, Numbers, QUANTITIES}, ledger::{Band, Source}};
+//! What no cause explains is measured: see `PAIRS`.
+use crate::{assess::{Assessment, Move}, case::{quantity, Numbers, QUANTITIES}, ledger::{Band, Source}, spec::NozzleSpec};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
+
+/// Share of thrust by which a computed difference between two nozzle shapes may miss the measured one, in nine cases of ten. From 40 measured
+/// differences between nozzles in one rig (NASA TN D-293, D-467, D-3566), about 18 of them independent: 0.35% at one standard deviation. It
+/// includes the tests' own error, so it is an upper limit on the model's. The miss does not shrink for shapes that differ less, as far as
+/// these cases can tell. They cover throats of 120 mm or 27 kN and up, flowing full, area ratios 9 to 60, differences up to 5%.
+pub const PAIRS: f64 = 0.006;
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct Comparison {
@@ -12,7 +19,7 @@ pub struct Comparison {
     pub b: String,
     /// The central values of each: A, B.
     pub values: BTreeMap<String, [f64; 2]>,
-    /// A minus B. A source's class says whether it moved both engines ("together") or one ("A alone", "B alone").
+    /// A minus B. A source's class says whether it moved both engines ("together"), one ("A alone", "B alone"), or is the miss found in tests ("measured").
     pub difference: BTreeMap<String, Band>,
     /// The causes moved in both at once, and those moved in one, each with the reason.
     pub together: Vec<String>,
@@ -60,14 +67,27 @@ pub fn compare(a: &Assessment, b: &Assessment, one_injector: Option<bool>) -> Re
             apart.push(format!("{name}: {why}"));
         }
     }
-    let (mut values, mut difference) = (BTreeMap::new(), BTreeMap::new());
+    // Two contours, or one cut at two area ratios. The same shape at two sizes is the same flow but for its boundary layer, which has a cause.
+    let shapes = a.engine.gas().zip(b.engine.gas()).filter(|(x, y)| x.shape.nozzle != y.shape.nozzle || x.shape.expansion != y.shape.expansion);
+    if let Some((x, y)) = shapes {
+        apart.push("what tests of nozzle pairs missed: the shapes differ, and 40 measured differences between shapes were off by up to 0.6% of thrust, the tests' own error included".into());
+        let spike = |s: &crate::spec::Spec| matches!(s.shape.nozzle, NozzleSpec::Spike { .. });
+        if spike(x) != spike(y) { notes.push("No test used here measured a spike against a bell, so the band on this difference may be too narrow.".into()); }
+    }
+    let (mut values, mut difference): (BTreeMap<String, [f64; 2]>, _) = (BTreeMap::new(), BTreeMap::new());
     for (q, x) in &a.bands {
         let Some(y) = b.bands.get(q) else { continue };
         values.insert(q.clone(), [x.central, y.central]);
-        let sources = sources.iter().map(|(n, class, runs)| {
+        let mut sources: Vec<Source> = sources.iter().map(|(n, class, runs)| {
             let ends = runs.iter().filter_map(|r| r.get(q)).fold((0f64, 0f64), |(lo, hi), v| (lo.min(*v), hi.max(*v)));
             Source { name: n.clone(), class: class.clone(), low_end: ends.0, high_end: ends.1 }
         }).collect();
+        if shapes.is_some() {
+            // Air outside takes the same thrust from both, so there the miss is still a share of the thrust in vacuum. Efficiency goes as its square.
+            let of = |k: &str| a.bands.get(k).zip(b.bands.get(k)).map_or(0., |(x, y)| 0.5 * (x.central + y.central));
+            let off = match q.as_str() { "isp_vac" | "isp_sea_level" => PAIRS * of("isp_vac"), "thrust_vac" | "thrust_sea_level" => PAIRS * of("thrust_vac"), "efficiency" | "efficiency_steerable" => 2. * PAIRS * of(q), _ => 0. };
+            if off > 0. { sources.push(Source { name: "what tests of nozzle pairs missed".into(), class: "measured".into(), low_end: -off, high_end: off }); }
+        }
         difference.insert(q.clone(), Band { central: x.central - y.central, sources });
     }
     if a.engine.family() != b.engine.family() { notes.push(format!("They are engines of different families ({}: {}; {}: {}). Their bands cover the causes known in each, which is not the same as being equally sure of both.", na, a.engine.family().level().name(), nb, b.engine.family().level().name())); }
