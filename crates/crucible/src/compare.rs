@@ -56,6 +56,7 @@ pub fn compare(a: &Assessment, b: &Assessment, one_injector: Option<bool>) -> Re
                 (false, Some(false)) => (false, "you said their injectors differ".into()),
                 (false, _) => (false, format!("{na} leans on {ca}, {nb} on {cb}")),
             },
+            crate::assess::PLUG_MISS => (false, "in tests the miss differed from nozzle to nozzle".into()),
             "chemical reaction rates" => (true, "both use the same measured rates".into()),
             "friction and heat at the wall" | "wall layer calmed or laminar" => (true, "both use the same model of the wall layer".into()),
             _ => {

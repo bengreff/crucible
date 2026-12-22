@@ -16,3 +16,6 @@ program does not model, so the new classes are "what engines deliver", not a pro
 **Judged on:** vacuum Isp of the engines in `engines_2`, none of which is in b3. Same program (`blind_b3.rs`), once with today's classes and once with these, both predictions committed before the outcomes are opened.
 **Accepted if** at least 6 engines have an outcome, the RMS error falls, and at least 75% of the outcomes lie inside the new bands. Class by class it is only reported, because each class will have few engines.
 **If accepted** these become the defaults in `spec.rs` for an engine without a described injector. Research chambers and described injectors keep their own numbers. If not, nothing changes.
+
+## Status, 22 December 2026, 01:45
+The second engine set does not exist: the helper that was collecting it was stopped by a safety filter before it wrote anything. **So these classes are not accepted and nothing changed in `spec.rs`.**

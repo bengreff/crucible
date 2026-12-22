@@ -43,6 +43,11 @@ pub struct Move { pub name: String, pub class: String, pub runs: Vec<[f64; 7]> }
 #[derive(Clone, Copy, Default)]
 pub struct Watch<'a> { pub stop: Option<&'static std::sync::atomic::AtomicBool>, pub tell: Option<&'a (dyn Fn(f64) + Sync)> }
 
+/// How far this program missed in its aerospike tests, as shares of each of `QUANTITIES`: at sea level thrust came out 3.3% high over 46 hot
+/// firings of a linear one (docs/validation/plug_hot) and within 1.3% over 37 cold points; in thin air only cold tests exist.
+const PLUG_RANGE: [[f64; 2]; 7] = [[-0.015, 0.015], [-0.045, 0.01], [-0.015, 0.015], [-0.045, 0.01], [0., 0.], [0., 0.], [-0.03, 0.03]];
+pub const PLUG_MISS: &str = "what aerospike tests missed";
+
 /// The quantities of `QUANTITIES`, in that order, for a share `burn` of the ideal combustion performance.
 pub fn numbers(o: &Outcome, burn: f64) -> [f64; 7] {
     // Incomplete burning lowers the exhaust speed at a given thrust, so more propellant is needed for the same chamber pressure.
@@ -149,6 +154,8 @@ pub fn assess_here(spec: &Spec, assume: &Assumptions, plan: &Plan, watch: Watch)
     let base = if own { n[2] } else { n[0] };
     let skip = outs.iter().any(separated);
     let laminar = laminar.filter(|k| doubtful_layer(&outs[0]).is_some() && outs[*k].converged && outs[*k].isp_vac.is_finite());
+    let plug = outs[0].feels_air();
+    let missed = |k: usize| -> [f64; 7] { std::array::from_fn(|q| PLUG_RANGE[q][k] * n[0][q]) };
     let bands = QUANTITIES.iter().enumerate().filter(|(_, q)| !(skip && q.0.ends_with("sea_level"))).map(|(q, (name, _))| {
         // The error shrinks in proportion to the cell size, so half the last change is a fair range about the extrapolated value.
         let step = n[0][q] - n[1][q];
@@ -164,6 +171,7 @@ pub fn assess_here(spec: &Spec, assume: &Assumptions, plan: &Plan, watch: Watch)
             // Large throats keep all their turbulence: both runs are then the same and there is nothing to say.
             if low_end < high_end { b.sources.push(Source { name: "wall layer calmed or laminar".into(), class: "model".into(), low_end, high_end }) }
         }
+        if plug { b.sources.push(Source { name: PLUG_MISS.into(), class: "model".into(), low_end: missed(0)[q], high_end: missed(1)[q] }); }
         (name.to_string(), b)
     }).collect();
     // The same runs once more, signed and unsorted, for comparing engines.
@@ -172,6 +180,7 @@ pub fn assess_here(spec: &Spec, assume: &Assumptions, plan: &Plan, watch: Watch)
     let mut moves = vec![Move { name: "grid".into(), class: "grid".into(), runs: vec![half.map(|v| -v), half] }];
     if assume.burning == Burning::Modeled { moves.push(Move { name: "mixing and burning".into(), class: "model".into(), runs: burn[1..].iter().map(|k| less(&numbers(&outs[0], *k), &n[0])).collect() }); }
     for (k, (name, class)) in names.iter().enumerate() { moves.push(Move { name: name.clone(), class: (*class).into(), runs: vec![less(&n[first + 2 * k], &base), less(&n[first + 1 + 2 * k], &base)] }); }
+    if plug { moves.push(Move { name: PLUG_MISS.into(), class: "model".into(), runs: vec![missed(0), missed(1)] }); }
     if let Some(c) = calm { moves.push(Move { name: "wall layer calmed or laminar".into(), class: "model".into(), runs: vec![less(&n[c], &base), laminar.map_or([0.; 7], |k| less(&n[k], &base))] }); }
     let o = outs.into_iter().next().unwrap();
     let mut said = warnings(spec, &o);
@@ -217,7 +226,7 @@ pub fn warnings(spec: &Spec, o: &Outcome) -> Vec<String> {
     let main = if o.feels_air() { Side::Body } else { Side::Shell };
     let throat = if o.feels_air() { o.mach_along(main).position(|m| m >= 1.).unwrap_or(0) } else { (0..o.field.nz).min_by(|a, b| o.field.rw[*a].total_cmp(&o.field.rw[*b])).unwrap_or(0) };
     if o.feels_air() {
-        say(format!("Plug nozzles were tested blind on cold air only: thrust within 1.3% for four of them (RMS), wall pressure within 4% of chamber pressure near the lip. Hot exhaust is untested, and the jet's edge is taken as clean, without mixing into the air.{}", if o.base.is_some() { " The pressure behind the cut-off spike is the average of 13 measured ones." } else { "" }));
+        say(format!("In blind tests aerospike thrust came out 3% high on a large hot-firing one (46 firings) and within 1.3% on cold air. Far below the design pressure ratio it ran 6 to 7% high: the jet's edge is taken as clean, without mixing into the air, so pressure waves on the spike are too strong. The band allows for this.{}", if o.base.is_some() { " The pressure behind the cut-off spike is the average of 13 measured ones." } else { "" }));
     }
     if let Some(x) = doubtful_layer(o) {
         say(format!("The wall layer is so thin for its speed that it may be laminar in places (Reynolds over Mach number {x:.0}, below 300). Friction and wall heat are computed as fully turbulent and may be well too high; the band reaches to the laminar answer."));
