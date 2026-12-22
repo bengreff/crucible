@@ -13,7 +13,11 @@ One row (A-26) prints a thrust that contradicts its own flow; it was scored with
 rules, so the result stands as failed.
 
 **Where the miss is:** by pressure ratio, engine Isp is 1.9 to 2.2% high above 56 and **6.5% high below 56**. There the predicted pressure waves at the end of the ramp are too strong (19.6 psia against 14 measured at the
-last tap; the outside is 13.8). The jet's edge is computed as clean; a real one mixes with the air and the waves die out. The cold plug of case A showed the same. This is the next thing to build.
+last tap; the outside is 13.8). Two suspects, not separated:
+- **The ramp's shape.** It was traced from a hand drawing (about 12 mm either way). Another fair curve through the same points (7 terms instead of 5, `plug_hot 16 10 7`) moves the tap pressures by 16% RMS, at worst
+  38%, and Isp by -1.0 to +0.8%. So a good part of the 28% may be the drawing.
+- **The jet's edge** is computed as clean; a real one mixes with the air and weakens the waves. The cold plug of case A, whose shape is printed, also showed waves that were too strong. A rough estimate (published growth
+  rates at this speed, about 3% of the distance) gives a layer of 35 to 40 mm at the ramp's end against a jet of about 200 mm: some effect, probably not all of it.
 
 **The steady 2%** is about what is left out: gaps between the 20 segments, side fences, corrugated tubes, and a contour change the source mentions but does not dimension. It cannot be told apart from burning
 (the source gives c* efficiencies between 97 and 102%).

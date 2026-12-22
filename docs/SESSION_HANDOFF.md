@@ -40,7 +40,8 @@ Older states of this file are in git (last long one: 80c3aef).
 there the band is -12 to +11 s at sea level because of the test misses above.
 
 ## Next
-1. **Mixing at the jet's edge.** Both aerospike tests say the pressure waves on the spike are too strong, worst far below design pressure. The tests are open now, so a fix needs a rule first and a fresh case to judge it.
+1. **Aerospikes far below design pressure** run 6 to 7% high because the pressure waves on the spike are too strong. Suspects: no mixing at the jet's edge (estimated to explain only part), and the hand-traced ramp (another fair
+   curve moves the taps by 16%). First find a hot aerospike with a printed contour; the DTIC reports likely to have one refuse automatic access (AD0384856, AD0380190, AD0383260), so Ben would have to fetch them.
 2. **Cooling for spikes.** Their walls are held at one temperature; `cooling.rs` finds the throat as the smallest radius, which fails on a spike.
 3. **Burning classes.** Recalibrated values and the acceptance rule are committed (`burning_classes/RULES.md`), not accepted: the second engine set was never made (the helper collecting it was stopped by a safety filter; do not
    look for a way around that without Ben). Its downloads contain outcomes and were deleted.

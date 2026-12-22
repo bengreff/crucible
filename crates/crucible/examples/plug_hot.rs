@@ -9,13 +9,12 @@ const FAR: f64 = 1000.;
 /// Burning efficiency of the hydrogen class.
 const BURN: [f64; 3] = [0.980, 0.978, 1.0];
 
-/// Smooth curve through the traced ramp: least squares in powers of the square root of the distance.
-fn ramp(points: &[(f64, f64)], x0: f64, x1: f64) -> impl Fn(f64) -> f64 {
-    const K: usize = 5;
+/// Smooth curve through the traced ramp: least squares in `K` powers of the square root of the distance.
+fn ramp<const K: usize>(points: &[(f64, f64)], x0: f64, x1: f64) -> impl Fn(f64) -> f64 + use<K> {
     let t = move |x: f64| ((x - x0) / (x1 - x0)).max(0.).sqrt();
-    let mut m = [[0f64; K + 1]; K];
+    let mut m = vec![vec![0f64; K + 1]; K];
     for (x, y) in points { let v: [f64; K] = std::array::from_fn(|k| t(*x).powi(k as i32)); for i in 0..K { for j in 0..K { m[i][j] += v[i] * v[j] } m[i][K] += v[i] * y } }
-    for i in 0..K { let p = (i..K).max_by(|a, b| m[*a][i].abs().total_cmp(&m[*b][i].abs())).unwrap(); m.swap(i, p); let d = m[i][i]; for c in i..=K { m[i][c] /= d } let r = m[i]; for (j, q) in m.iter_mut().enumerate() { if j != i { let f = q[i]; for c in i..=K { q[c] -= f * r[c] } } } }
+    for i in 0..K { let p = (i..K).max_by(|a, b| m[*a][i].abs().total_cmp(&m[*b][i].abs())).unwrap(); m.swap(i, p); let d = m[i][i]; for c in i..=K { m[i][c] /= d } let r = m[i].clone(); for (j, q) in m.iter_mut().enumerate() { if j != i { let f = q[i]; for c in i..=K { q[c] -= f * r[c] } } } }
     let c: [f64; K] = std::array::from_fn(|k| m[k][K]);
     move |x| (0..K).map(|k| c[k] * t(x).powi(k as i32)).sum()
 }
@@ -60,7 +59,9 @@ fn main() {
         // The cowl's lip is at x = 0. The ramp's first point is one opening away from it, square to the segment.
         let across = [tilt.sin(), tilt.cos()];
         let start_x = -exit * across[0];
-        let curve = ramp(&trace, start_x - 0.002, 100. * 0.456 * IN);
+        // A third argument tries a stiffer (4) or a looser (7) curve through the trace: how much the answer hangs on it.
+        let (from, to) = (start_x - 0.002, 100. * 0.456 * IN);
+        let curve: Box<dyn Fn(f64) -> f64 + Sync> = match std::env::args().nth(3).as_deref() { Some("4") => Box::new(ramp::<4>(&trace, from, to)), Some("7") => Box::new(ramp::<7>(&trace, from, to)), _ => Box::new(ramp::<5>(&trace, from, to)) };
         let lip = [0., curve(start_x) + exit * across[1]];
         let center = |x: f64| { let d = long - x; [lip[0] - 0.5 * exit * across[0] - d * tilt.cos(), lip[1] - 0.5 * exit * across[1] + d * tilt.sin()] };
         let back = 5. * IN;

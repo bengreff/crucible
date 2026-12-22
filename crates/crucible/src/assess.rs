@@ -226,7 +226,7 @@ pub fn warnings(spec: &Spec, o: &Outcome) -> Vec<String> {
     let main = if o.feels_air() { Side::Body } else { Side::Shell };
     let throat = if o.feels_air() { o.mach_along(main).position(|m| m >= 1.).unwrap_or(0) } else { (0..o.field.nz).min_by(|a, b| o.field.rw[*a].total_cmp(&o.field.rw[*b])).unwrap_or(0) };
     if o.feels_air() {
-        say(format!("In blind tests aerospike thrust came out 3% high on a large hot-firing one (46 firings) and within 1.3% on cold air. Far below the design pressure ratio it ran 6 to 7% high: the jet's edge is taken as clean, without mixing into the air, so pressure waves on the spike are too strong. The band allows for this.{}", if o.base.is_some() { " The pressure behind the cut-off spike is the average of 13 measured ones." } else { "" }));
+        say(format!("In blind tests aerospike thrust came out 3% high on a large hot-firing one (46 firings) and within 1.3% on cold air. Far below the design pressure ratio it ran 6 to 7% high, with pressure waves on the spike that were too strong; the jet's edge is taken as clean, without mixing into the air, which is one likely reason. The band covers the average miss, not the largest.{}", if o.base.is_some() { " The pressure behind the cut-off spike is the average of 13 measured ones." } else { "" }));
     }
     if let Some(x) = doubtful_layer(o) {
         say(format!("The wall layer is so thin for its speed that it may be laminar in places (Reynolds over Mach number {x:.0}, below 300). Friction and wall heat are computed as fully turbulent and may be well too high; the band reaches to the laminar answer."));
@@ -235,7 +235,10 @@ pub fn warnings(spec: &Spec, o: &Outcome) -> Vec<String> {
     }
     // A turbulent layer lets go when the wall pressure climbs by more than about 1 + M/2 (Zukoski's correlation, recalled, not checked).
     let (mut low, mut mach) = (f64::MAX, 0.);
-    for (i, m) in o.mach_along(main).enumerate().take(o.wall_p.len()).skip(throat) {
+    // Around a spike's point the flow closes on itself and the pressure rises, as it should.
+    let widest = o.lines.iter().flat_map(|l| &l.at).map(|q| q[1]).fold(0., f64::max);
+    let ends = if o.feels_air() { o.lines[0].at.iter().skip(throat).position(|q| q[1] < 0.1 * widest).map_or(usize::MAX, |k| k + throat) } else { usize::MAX };
+    for (i, m) in o.mach_along(main).enumerate().take(o.wall_p.len().min(ends)).skip(throat) {
         let p = o.wall_p[i].1;
         if p < low {
             (low, mach) = (p, m);
