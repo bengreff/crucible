@@ -75,7 +75,9 @@ pub struct WallSpec {
 
 /// Measured combustion efficiency of research injectors by class: 50th, 10th and 90th percentiles, every source weighing the same
 /// (data/calibration/injector_cstar_efficiency.csv, tools/injector_classes.py).
-pub const GAS_LIQUID: [f64; 3] = [0.980, 0.978, 0.990];
+// The upper end is not from the engines above: ten firings of a liquid-oxygen and hydrogen injector gave 98.6 to 100.2% of ideal c*
+// (NASA TP-1999-208522, case 2 of docs/validation/hotfire).
+pub const GAS_LIQUID: [f64; 3] = [0.980, 0.978, 1.];
 pub const LIQUID_HYDROCARBON: [f64; 3] = [0.967, 0.939, 0.992];
 pub const LIQUID_STORABLE: [f64; 3] = [0.941, 0.877, 0.973];
 
