@@ -3,21 +3,34 @@ pub use crucible::case::*;
 use crate::figure::{Bar, Hue};
 use crucible::{assess::Assessment, ledger::{Ledger, Stage}, runs::Record, spec::*};
 
-/// A number for people: 1e-6, not 1.000e-6.
-pub fn plain(v: f64) -> String { let t = crucible::case::plain(v); match t.split_once('e') { Some((m, e)) if m.contains('.') => format!("{}e{e}", m.trim_end_matches('0').trim_end_matches('.')), _ => t } }
+/// Thousands apart.
+pub fn grouped(v: f64) -> String { let t = format!("{:.0}", v.abs()); let n = t.len(); let mut o: String = if v < 0. { "-".into() } else { String::new() }; for (k, c) in t.chars().enumerate() { if k > 0 && (n - k) % 3 == 0 { o.push(','); } o.push(c); } o }
+pub fn digits(v: f64) -> usize { if v.abs() < 1. { 3 } else if v.abs() < 100. { 2 } else if v.abs() < 1000. { 1 } else { 0 } }
+/// A number for reading: enough digits for its size, thousands apart, powers of ten only far out.
+pub fn number(v: f64) -> String { if v != 0. && !(1e-3..1e9).contains(&v.abs()) { plain(v) } else if v.abs() >= 1e4 { grouped(v) } else { let d = digits(v); format!("{v:.d$}") } }
+/// An end of a band, to about a hundredth of the band's width: finer digits would mean nothing.
+pub fn rounded(v: f64, width: f64) -> String {
+    if !(width > 0.) || v.abs() < 1e4 { return number(v) }
+    let step = 10f64.powf((width * 0.03).log10().floor()).max(1.);
+    number((v / step).round() * step)
+}
+/// Four digits, for a value read off a chart.
+pub fn four(v: f64) -> String { if v.abs() >= 1e4 { let d = 10f64.powf(v.abs().log10().floor() - 3.); number((v / d).round() * d) } else { plain(v) } }
+/// A shift with its sign, two decimals where they can mean something.
+pub fn signed(v: f64) -> String { if v.abs() < 5e-3 { "+0.00".into() } else if v.abs() < 1e4 { format!("{v:+.2}") } else { format!("{}{}", if v > 0. { "+" } else { "-" }, rounded(v.abs(), v.abs())) } }
+/// Small engines in small units: the factor and the unit a value of this quantity is shown with.
+pub fn fitting(q: &Quantity, value: f64) -> (f64, &'static str) { let (f, unit) = q.shown; match unit { "kN" if (f * value).abs() < 0.5 => (1e3 * f, "N"), "MW" if (f * value).abs() < 0.5 => (1e3 * f, "kW"), _ => (f, unit) } }
 /// Units as people read them.
-pub fn people(unit: &'static str) -> (f64, &'static str) { match unit { "Pa" => (1e-5, "bar"), "W/m2" => (1e-6, "MW/m2"), "degrees" => (1., "deg"), u if u.starts_with("share") => (100., "%"), u => (1., u) } }
+pub fn people(unit: &'static str) -> (f64, &'static str) { match unit { "degrees" => (1., "deg"), u if u.starts_with("share") => (100., "%"), u => shown(u) } }
 /// One number of an answer, in the unit it is shown in.
 #[derive(Clone, Debug)]
 pub struct Found { pub key: &'static str, pub name: &'static str, pub unit: &'static str, pub meaning: &'static str, pub value: f64, pub band: Option<(f64, f64)>, /** From the core's unit to this one. */ pub factor: f64 }
 /// Every number there is, in the order of the core's own list, then what only cooled walls and cut spikes have.
 pub fn found(o: &Answer, a: Option<&Assessment>) -> Vec<Found> {
     let mut v: Vec<Found> = QUANTITIES.iter().filter_map(|q| {
-        let (mut f, mut unit) = q.shown;
         let band = a.and_then(|a| a.bands.get(q.key));
         let value = band.map(|b| b.central).or_else(|| a.and_then(|a| a.get(q.key))).or_else(|| o.numbers.get(q.key).copied())?;
-        // Small engines in small units.
-        for (big, small) in [("kN", "N"), ("MW", "kW")] { if unit == big && (f * value).abs() < 0.5 { (f, unit) = (1e3 * f, small); } }
+        let (f, unit) = fitting(q, value);
         Some(Found { factor: f, key: q.key, name: q.name, unit, meaning: q.meaning, value: f * value, band: band.map(|b| (f * b.lo(), f * b.hi())) })
     }).collect();
     let mut more = |key, name, unit, value, band| v.push(Found { key, name, unit, meaning: "", value, band, factor: 1. });
@@ -35,10 +48,7 @@ pub fn energy(l: &Ledger) -> Vec<Bar> {
     let kept = l.kept();
     let mut out: Vec<Bar> = vec![];
     let mut stage: Option<Stage> = None;
-    // A credit is counted with the losses of its stage.
-    let mut lines = l.lines();
-    lines.sort_by_key(|q| match (q.key, q.stage) { ("jet", _) => 0, (_, Some(s)) => 1 + s as usize, _ => 9 });
-    for q in lines {
+    for q in l.lines() {
         if q.key == "residual" && q.watts.abs() < 1e-4 * l.available { continue }
         if let (Some(s), true) = (q.stage, q.stage != stage) { out.push(Bar { name: format!("{}: {:.1}% goes on", s.name(), 100. * kept[s as usize]), from: 0., to: 0., hue: Hue::Quiet, text: String::new() }); stage = q.stage; }
         let share = 100. * q.watts / l.available;

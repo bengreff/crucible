@@ -1,13 +1,13 @@
 //! Drawing the solved flow: flat, or spun around the axis and cut open.
 use bevy::{asset::{embedded_asset, RenderAssetUsages}, mesh::{Indices, PrimitiveTopology}, prelude::*, render::render_resource::{AsBindGroup, Extent3d, ShaderType, TextureDimension, TextureFormat}, shader::ShaderRef};
 use crate::figure::Raster;
-use crucible::case::{Path, PathKind, View};
+use crucible::case::{Answer, Path, PathKind};
 use crate::{case::{people, plain}, figure::Hue};
 use std::{f32::consts::PI, sync::Arc};
 
 /// The grid a picture lives on: the corners of its cells as (z, r) in meters, `nr + 1` to a line across the flow, from the inner edge out.
 #[derive(Debug, Default, PartialEq)]
-pub struct Net { pub nz: usize, pub nr: usize, pub at: Vec<[f64; 2]>, /** Whether the inner and the outer edge are metal, cell by cell. */ pub solid: [Vec<bool>; 2], /** Coils as boxes: center (z, r), length and width. */ pub coils: Vec<[f64; 4]>, /** How far everything drawn reaches along the axis and out from it. */ pub reach: [f64; 3] }
+pub struct Net { pub nz: usize, pub nr: usize, pub at: Vec<[f64; 2]>, /** Whether the inner and the outer edge are metal, cell by cell. */ pub solid: [Vec<bool>; 2], /** Coils as boxes: center (z, r), length and width. */ pub coils: Vec<[f64; 4]>, /** Whether nothing closes the front end. */ pub open: bool, /** How far everything drawn reaches along the axis and out from it. */ pub reach: [f64; 3] }
 impl Net {
     /// One wall around an axis: planes, wall radius, and ring edges as a share of it.
     pub fn round(z: &[f64], rw: &[f64], s: &[f64]) -> Self {
@@ -68,9 +68,10 @@ pub const SHOCKS: &str = "shocks";
 #[derive(Clone, Debug)]
 pub struct Frame { pub net: Arc<Net>, pub layers: Arc<Vec<Layer>>, pub velocity: Arc<Vec<[f32; 2]>>, pub lines: Arc<Vec<Path>> }
 impl Frame {
-    pub fn of(v: &View) -> Self {
+    pub fn of(o: &Answer, outside: f64) -> Self {
+        let v = &o.view(outside);
         let layers = v.layers.iter().map(|l| { let (f, unit) = people(l.unit); Layer { key: l.key, name: l.name, unit, log: l.log, values: l.values.iter().map(|x| (f * x) as f32).collect() } }).collect();
-        let net = Net { nz: v.nz, nr: v.nr, at: v.nodes.clone(), solid: v.solid.clone(), coils: v.coils.clone(), reach: [0.; 3] }.measured(&v.lines);
+        let net = Net { nz: v.nz, nr: v.nr, at: v.nodes.clone(), solid: v.solid.clone(), coils: v.coils.clone(), open: o.gas().is_none(), reach: [0.; 3] }.measured(&v.lines);
         Frame { net: Arc::new(net), layers: Arc::new(layers), velocity: Arc::new(v.velocity.iter().map(|c| [c[0] as f32, c[1] as f32]).collect()), lines: Arc::new(v.lines.clone()) }
     }
     /// The resolved flow's cells, as `crucible_live::Snapshot` lays them out.
@@ -297,7 +298,7 @@ pub fn metal(n: &Net) -> Vec<Vec<[f64; 2]>> {
     let mut out = vec![];
     if !shell.is_empty() { out.push(shell.iter().map(|(x, _)| *x).chain(shell.iter().rev().map(|(x, o)| [x[0] + t * o[0], x[1] + t * o[1]])).collect()); }
     if let (Some(a), Some(b)) = (body.first(), body.last()) { out.push([[a.0[0], 0.]].into_iter().chain(body.iter().map(|b| b.0)).chain([[b.0[0], 0.]]).collect()); }
-    if n.walled() { out.push(plate(n).to_vec()); }
+    if n.walled() && !n.open { out.push(plate(n).to_vec()); }
     out
 }
 
@@ -339,7 +340,7 @@ pub fn wall(n: &Net, flat: bool) -> Mesh {
         // The shell's cut edge; the spike, solid down to the axis; the injector plate closing the front.
         strip(shell.iter().map(|(x, o)| [*x, [x[0] + t * o[0], x[1] + t * o[1]]]).collect());
         strip(body.iter().map(|(x, _)| [[x[0], 0.], *x]).collect());
-        if n.walled() { let [a, b, c, d] = plate(n); strip(vec![[a, b], [d, c]]); }
+        if n.walled() && !n.open { let [a, b, c, d] = plate(n); strip(vec![[a, b], [d, c]]); }
     }
     mesh(p, q, c, ix)
 }
