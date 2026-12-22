@@ -117,3 +117,12 @@ Only one result had been computed when these were written (case 1, reading 112).
 3. **Battery stop.** The batch was set to stop at a low charge (45%, then 38% to let the short reference runs finish). It stopped with 12 of the 22 case 7 runs done.
    The other 10 can be run later with the same files and build.
 4. The output folder is called `results`, because git ignores folders called `runs`.
+
+## Second batch (21 December 2026, evening, by the lead, before cases 1 and 7 were opened by anyone)
+Runs on backhouse with build 922c9c6. The solver was changed for robustness only: the gas model no longer fails below 200 K (no reactions there), and the steady solver shortens its step where it could not settle.
+No constant changed. The second batch adds what the first could not give; **the first batch stays THE prediction wherever it has a value.** Engine files are the same.
+- Case 1 readings 116, 117, 123 and 124, and the ten missing case 7 runs: same quantities, bands and tolerances as above.
+- **Wall static pressure**, cases 1 and 2, at the printed area ratios. The tool prints no band. Stand-in: 10% either way up to area ratio 500 and 20% beyond (guessed). Good result: 10% RMS up to 500.
+- **Wall heat flux** along the wall, cases 2 and 4. Stand-in band as for case 4's peak: 0.8 to 1.2 times the value, widened by the wall-temperature effect of the case 4 runs. Good result: 20% RMS. Case 2's wall is taken at 600 K everywhere;
+  the uncooled skirt was colder during the test, so its flux should come out a little higher than predicted.
+- Cases 2 and 4 are open to the lead (see `../README.md`): I have seen some of their outcomes, so these profiles are **not blind**. Nothing was adjusted to them.
