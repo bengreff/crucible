@@ -129,3 +129,39 @@ fn beamed_core_agrees_with_the_study() {
     let perfect = c.solve(&Assumptions::default().with(&c, "steering", "perfect"), &Solve::default());
     assert!((perfect.get("momentum_share") - 1.).abs() < 1e-9);
 }
+
+/// Told nothing but "more thrust per propellant", and started from a straight cone, a search draws the bell that Rao worked out by theory. The bell
+/// it is held against is the parabola engineers use in place of Rao's exact curve, with angles read from his chart, so a little better is right
+/// (0.09% here) and much better would be wrong.
+#[test]
+fn a_search_finds_raos_bell() {
+    use crucible::{contour::Nozzle, runs::*, spec::NozzleSpec};
+    let mut cone = Family::Gas.example();
+    let g = cone.gas_mut().unwrap();
+    // As long as an 80% bell.
+    g.shape.nozzle = NozzleSpec::Cone { half_deg: 18.6134 };
+    g.uncertain.clear();
+    let mut rao = cone.clone();
+    rao.gas_mut().unwrap().shape.nozzle = NozzleSpec::RaoBell { length: 0.8 };
+    let (start, over) = wall_search(&cone).unwrap();
+    let assume = Assumptions::default().with(&start, "layer", "none").with(&start, "chemistry", "equilibrium");
+    let run = Run { name: "wall".into(), engine: start, assume: assume.clone(), kind: Kind::Search { over, by: Goal::default(), tries: 230 }, effort: Effort::ByHand { nr: 16, band_nr: 16 }, machine: Machine::ThisMac, cores: 4 };
+    let folder = std::env::temp_dir().join(format!("crucible-test-search-{}", std::process::id()));
+    let shelf = Shelf::open(&folder).unwrap();
+    let (r, theirs) = std::thread::scope(|s| {
+        let theirs = s.spawn(|| assess_as(&rao, &assume, &PLAN, Watch::default()).unwrap().0);
+        let r = Record::new(run);
+        let id = r.id.clone();
+        shelf.add(r);
+        shelf.finish(&mut |_| {});
+        (shelf.one(&id).unwrap(), theirs.join().unwrap())
+    });
+    let _ = std::fs::remove_dir_all(&folder);
+    let climb = r.climb();
+    let (from, to, bell) = (climb[0], *climb.last().unwrap(), theirs.bands["isp_vac"].central);
+    let dots = |c: &Case| match c.gas().unwrap().chamber().drawn() { Nozzle::Drawn { start_deg, radii, .. } => (start_deg, radii), _ => unreachable!() };
+    let (mine, his) = (dots(&r.steps().iter().find(|s| s.key == "a").unwrap().engine), dots(&rao));
+    println!("cone {from:.2} s, found {to:.2} s in {} tries, Rao's bell {bell:.2} s\nfound {mine:.3?}\nRao's {his:.3?}", climb.len());
+    assert!(from < bell - 5. && to > bell - 0.2 && to < bell + 0.9, "{from} {to} {bell}");
+    for (a, b) in mine.1.iter().zip(&his.1) { assert!((a / b - 1.).abs() < 0.08, "{a} against {b}"); }
+}

@@ -1,5 +1,5 @@
 //! The published beamed-core nozzle (Keane and Zhang 2012: linear field, 12.5 T to 0 over 3.8 m, bore 1.5 m, birth at 75%) with
-//! pions of one speed and with the measured spectrum. NOT BLIND: the published value, about 0.855, is known.
+//! pions of one speed and with the measured spectrum. The published value is about 0.855.
 //! Usage: cargo run --release --example beamed_core -- data/reference/antiproton/spectrum_cbarrel_pip.csv
 use crucible::particles::*;
 

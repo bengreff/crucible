@@ -1,63 +1,60 @@
 # Session handoff
 
-**State, 22 December 2026, about 02:00.** Chemical engines work end to end on one general flow solver, aerospikes included, and the same solver now runs magnetized plasma. Plan: `docs/SCOPE.md`.
-Older states of this file are in git (last long one: 80c3aef).
+**State, 22 December 2026, evening.** One format for every engine family. Chemical and nuclear thermal engines, a plasma in a magnetic nozzle, and beamed-core antimatter all go through the same files, bands, sweeps, audits,
+comparisons, rankings, searches and four-stage ledger, on the command line and in the window. Plan: `docs/SCOPE.md`. Older states of this file are in git.
 
-**Pushing:** always allowed (Ben, 22 December), public remote included. The sealed-results rules are gone; `docs/validation/` is being reworked into open comparisons.
+**Pushing:** always allowed (Ben, 22 December), public remote included. Results are compared with measurements openly; there are no sealed or predict-first rules.
 
-## What Ben wants now (21 December, 23:20)
-- Chemical until 31 December, "really good", plus "the foundation for everything else". Then antimatter. No solid or hybrid motors. No plume, pumps or engine cycle.
-- "It should be far more generalized in terms of physics": one solver for any walls and any medium, every assumption named, switchable and measured. His review's point is that every tool carries its own family's assumptions.
+## What Ben wants now
+- 22 December: finish and polish chemical, make the tool fully versatile for any regime, start the other regimes and advanced tools, an efficient window, professional-grade software. He approved tonight's plan as written.
+- Chemical "really good" by 31 December. No solid or hybrid motors. No plume, pumps or engine cycle.
+- "It should be far more generalized in terms of physics": one solver for any walls and any medium, every assumption named, switchable and measured.
 - Exact values and design comparisons both matter; large and small engines equally. February experiments vary nozzle shape first, then propellant and mixture.
-- "You should be able to control what runs to do and all that" (built). Compute is entirely his choice, by time or by hand. The tool must be functional, not a show.
+- Compute is entirely his choice, by time or by hand. The tool must be functional, not a show.
 - Methodology paper due **19 February 2027**.
 
-## What exists
-- `crates/crucible`: the physics (f64, processor). `crates/live`: resolved bell flow with turbulence and separation (graphics chip). `crates/cli`, `crates/app`.
-- **`flow.rs` + `mesh.rs` + `region.rs`:** the general solver. Any mesh of four-sided cells; the medium is a trait (`Medium`): `HotGas` in `flow.rs`, `Plasma` in `plasma.rs`. Implicit march to the steady state.
-- **`engine.rs`:** gas engine around it: wall layers, chemistry, cooling, ledger. `spike.rs` builds aerospikes; `Plug::Walls` takes drawn walls. Thrust is the sum of wall forces.
-- **`magnetic.rs`:** a magnetic nozzle with free plasma around coils (`examples/magnetic_nozzle.rs`).
-- **`assume.rs`:** six named, switchable assumptions; `crucible audit` puts the textbook ones back one at a time. **`runs.rs`, `compare.rs`:** the list of runs (sweeps, maps, audits, comparisons), restartable, also on backhouse.
-- Input format: `spec.rs`, examples in `engines/`. `assess.rs` gives the band. Gas tables are shared between runs (`table.rs`, `Shelf`).
-- **Speed (Mac, one core, once a propellant's tables exist):** bell 0.25 s at 16 cells, 4.1 s at 64; aerospike 1.4 s at 16, 5.5 s at 32. A full band for a bell at 32 cells: 3.4 s on 8 cores.
-- App: `cargo build --profile app -p crucible-app` (not `--release`, which links for minutes). Off-screen shots: `--shot FILE --early [--spike SHARE] [--slice]`.
+## How it is put together
+- `crates/crucible`: the physics. `crates/live`: resolved bell flow with turbulence and separation (graphics chip). `crates/cli`: `crucible` alone prints what it can do. `crates/app`: the window.
+- **`case.rs` is the center.** A `Case` is an engine of one family. Each family (`gas.rs`, `magnetic.rs`, `beam.rs`) supplies: inputs with limits, assumptions with a textbook choice, causes of error, and `solve`, which gives an `Answer`
+  (numbers by name, ledger, curves, a picture, where the model holds, notes). Everything else is written once: `assess.rs` (bands), `compare.rs`, `runs.rs`, `search.rs`. **To add a family, add one file and one line in `Case`.**
+- `flow.rs` + `mesh.rs` + `region.rs`: the general steady solver. The medium is a trait: `HotGas`, `Plasma` (`plasma.rs`).
+- `ledger.rs`: release, convert, expand, detach (`docs/LEDGER.md`). Efficiency is given twice: of all power released, and of what a nozzle could steer.
+- A cause carries a key that says when two engines share it; shared causes move together in a comparison.
+- Walls can be cones, bells, drawn, plugs, or measured points (`{"points": {"wall": [[z, r], ...], "error": 0.004}}`).
+- `crucible search ENGINE.json` looks for the best wall, or with `--over` the best values of any inputs of any family. `crucible rank` marks engines that cannot be told from the best.
+
+## Working on it
+- Tests: `tools/test.sh` here, or `tools/far.sh tools/test.sh 8` on backhouse (about a minute; everything but the graphics chip's). `tools/far.sh COMMAND` runs anything there on the present files.
+- Window: `cargo build --profile app -p crucible-app` (not `--release`, which links for minutes). Always give a scratch `--runs FOLDER` when taking pictures: the default is Ben's own list.
+- After a change of file format: `tools/backhouse_install.sh`, so that the window's far runs use the same build.
+- `cargo run --release --example validate` rewrites `docs/VALIDATION.md`; `--example regress -- FOLDER` solves saved runs again and compares.
+- The Mac has gone down once from a run that grew to 52 GB. Long jobs go to backhouse.
 
 ## How good it is
-| Check | Result |
-|---|---|
-| NASA CEA, 153 points; Cantera kinetics, 9 cases | worst 0.0025%; within 0.1% |
-| New solver against the old one, 27 engines / 52 hot-fire cases | +0.06 to +0.31% Isp; ordinary nozzles within 0.3%, area ratio 1000 up to +0.9% thrust |
-| 27 engines, blind | 24 of 24 ratings in band, RMS 2.8%. **Do not quote as accuracy:** 22 are ratings, bands are about 6% |
-| Hot-fire cases 1 to 4, 7 (`hotfire/SCORES.md`) | small hydrogen engines with huge nozzles 2 to 4% low; storables 1%; wall heat of case 2 up to 1.7 times too high, unexplained |
-| **Aerospike, hot, 46 firings, blind** (`plug_hot/RESULT.md`) | **thrust +3.3% mean, RMS 4.4% (limit 4): failed narrowly;** 2% high above pressure ratio 56, 6.5% high below; base pressure 8%; ramp pressure 28% (limit 20): failed |
-| Aerospikes, cold, blind (`plug/RESULT.md`) | case B thrust RMS 1.34% (passed); case A thrust failed, source doubtful; base pressure failed, then replaced by the average of 13 plugs |
-| Film-cooled chamber, blind (`film/RESULT.md`) | heat ratio RMS 0.143 (passed, but guessing the average does as well) |
-| Calmed wall layers, blind (`calming/RULES.md`) | 2 to 3 times too much heat in small or low-pressure throats; four models tried, none qualifies; they widen the band |
-| JPL nozzle heat | RMS 12.7% |
-| Plasma: shock tubes, held column, magnetic nozzle | area rule within 0.5% (Mach 4.050 against 4.031); thrust against push on the coils 0.7 to 1.6% of thrust apart at 48 cells |
-
-**What limits a single engine's number:** how completely it burns (2 to 3% of Isp). **What limits a comparison:** only what differs between the two, so differences are known far better, except bell against aerospike:
-there the band is -12 to +11 s at sea level because of the test misses above.
+**All measured cases, with every miss: `docs/VALIDATION.md`.** In short:
+- **Between two nozzle shapes:** order right in all 32 pairs a test could tell apart; half of the differences within 0.25% of thrust, nine in ten within 0.64%. So a comparison of two shapes never claims better than 0.6%. Not shown below about 1 kN.
+- **One engine:** Isp within 1 to 3.5%, limited by how completely it burns. Thrust and flow of two engines with huge nozzles miss by 4 to 5%, outside their bands. Wall heat can be 1.5 to 2 times too high in low-pressure or quiet nozzles.
+- **Aerospikes:** thrust +3% hot, +1% cold; 7% high far below design pressure.
+- **Gas against NASA CEA:** 0.0025% at worst over 153 points, 0.0005% for 15 further propellant pairs.
+- **Magnetic nozzle: checked, not tested.** The thrust added up two ways agrees within 0.5% of thrust at 32 cells. No test exists in the range where one perfectly conducting fluid is right: laboratory thrusters are too thin (ion inertial length
+  1 to 30 plasma radii), fusion and antimatter exhausts are dense enough (below 0.02).
+- **Beamed core: checked, not tested.** Efficiency 22% of all energy released, 61% of the charged pions' motion, for the published nozzle. Published studies often do not say which they mean.
+- **Search:** from a straight cone it finds Rao's bell by itself, and beats the usual parabola by 0.1%.
 
 ## Next
-1. **Aerospikes far below design pressure** run 6 to 7% high because the pressure waves on the spike are too strong. Suspects: no mixing at the jet's edge (estimated to explain only part), and the hand-traced ramp (another fair
-   curve moves the taps by 16%). First find a hot aerospike with a printed contour; the DTIC reports likely to have one refuse automatic access (AD0384856, AD0380190, AD0383260), so Ben would have to fetch them.
-2. **Cooling for spikes.** Their walls are held at one temperature; `cooling.rs` finds the throat as the smallest radius, which fails on a spike.
-3. **Burning classes.** Recalibrated values and the acceptance rule are committed (`burning_classes/RULES.md`), not accepted: the second engine set was never made (the helper collecting it was stopped by a safety filter; do not
-   look for a way around that without Ben). Its downloads contain outcomes and were deleted.
-4. Case 2's wall heat. Hot-cone separation 11% late. Kerosene soot.
-5. Small known errors: chemistry follows the equilibrium flow's pressures, not the nozzle's areas (about 0.04% of Isp too much loss). Friction in very thick layers: two ways of adding up differ by 6% of the friction loss.
-6. **From 31 December, antimatter:** annihilation events from measured channels, real coils, added hydrogen as `Plasma`, relativistic ledger, coil and shield heating, a tab in the window. `coils.rs` and `particles.rs` are tested.
+1. The chemical misses above (heat in quiet nozzles, thrust and flow at area ratio 1025, 29 degree cones, soot): see the README of each folder in `docs/validation/`.
+2. **The map:** efficiency against energy per kilogram, every family on the same axes, with the best shape a search finds at each point. The pieces exist (`energy_per_kg`, `search`, `rank`).
+3. Early January: a second plasma medium with free ions and tied electrons, which opens the comparison with laboratory magnetic nozzles.
+4. Hydrogen-heated antimatter, then mirrors and field-reversed fusion, then pulsed fusion (`docs/SCOPE.md` section 9).
+5. Aerospikes: a hot test with a printed contour (AD0384856, AD0380190, AD0383260 refuse automatic access; Ben would have to fetch them). Cooling for spikes: `cooling.rs` finds the throat as the smallest radius, which fails there.
+6. Burning classes: a second set of engines was never collected; do not look for a way around the helper's safety filter without Ben.
+7. Small known errors: chemistry follows the equilibrium flow's pressures, not the nozzle's areas (about 0.04% of Isp). Friction in very thick layers: two ways of adding up differ by 6% of the friction loss.
 
-## Limits of the plasma solver
-One perfectly conducting fluid: no resistance, no separate electrons, no conduction, so how plasma finally lets go of the field is not decided by it. Settles for plasma pressure above about 0.3% of the field's. The space around the
-plasma is filled at 1% of its density. Needs 20 sweeps per step and Powell's terms; without them it blows up.
+## Open questions for Ben (nothing waits on them)
+- Confined fusion as mirrors only, leaving out field-reversed machines? Leave out engine mass estimates? Both would change the approved scope.
+- A license for the public repository: there is none.
 
-## Rules that matter
-- Compare with measurements openly and report the misses. Nothing is tuned to the engine being compared.
-- On 22 December a run of mine grew to 52 GB and nearly took the Mac down (a collapsing jet asked for endless grid cells; now refused). Run long jobs under a memory watcher.
-
-## Earlier decisions of Ben (21 December) still in force
+## Decisions of Ben still in force
 1. Steady, reduced models by default: "an incredibly reliable performance measure and a simulation of what is actually going on inside the 3d (from our 2d representation) chamber and nozzle".
 2. Rust core; the C++ engine in `checker/` only checks.
 3. Magnetic-nozzle thrusters are computed; Hall and ion thrusters are quoted.
@@ -68,8 +65,8 @@ plasma is filled at 1% of its density. Needs 20 sweeps per step and Powell's ter
 
 ## Facts worth not rediscovering
 - **Antimatter with hydrogen:** LaPointe (NASA CR-185131, 1989) heats hydrogen in a magnetic mirror; under 2% of the energy reaches the plasma at 1e16 per cm3; a perfect magnetic nozzle is assumed. That assumption is the opening.
-- **Antimatter mismatch** (0.769 against 0.855): the paper's 0.81c pions are slower than measured ones (0.88c) and its way of counting is probably favorable (`beamed_core/README.md`).
+- **Antimatter mismatch** (0.769 against 0.855): the paper's 0.81c pions are slower than measured ones (0.88c) and its way of counting is probably favorable (`docs/validation/beamed_core/README.md`).
 - **Geant4 antiproton models** miss carbon yields by about 7% in opposite directions (arXiv:2407.06721). For hydrogen use measured yields.
 - **Confined fusion** (derived, beta 0.6): self-heating needs 40 ms (10 T) to 160 ms (5 T) for D-T, 0.8 to 3.1 s for D-3He. Best linear machines (arXiv:2505.03834): C-2W 5 ms, GDT 0.6 ms, TMX-U 1 ms.
-- **Not blind:** published values for the ANU magnetic-nozzle thruster were seen.
+- **Plasma solver:** needs 20 sweeps per step and Powell's terms, or it blows up. The space around the plasma is filled at 1% of its density. A field line far enough out always loops back around the coil, so the grid's edge must leave it.
 - The old engine: 15 of 24 tests pass after the move, the same 8 fail as before (`checker/docs/evidence/`). Four tags starting `old/` keep side branches.

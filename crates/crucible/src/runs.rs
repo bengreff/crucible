@@ -2,7 +2,7 @@
 //!
 //! Each run is one JSON file. It is divided into steps that do not depend on each other, and every finished step is written at once,
 //! so a run cut off at any moment goes on from its last finished step and ends with the same numbers.
-use crate::{assess::*, away, case::*, compare::{compare, Comparison}, plan::{pairs, pilot, plan, Budget, Plan}};
+use crate::{assess::*, away, case::*, compare::{compare, Comparison}, ledger::Band, plan::{pairs, pilot, plan, Budget, Plan}, search};
 use rayon::prelude::*;
 use serde::{Deserialize, Serialize};
 use std::{collections::BTreeMap, fs, io, path::{Path, PathBuf}, sync::{atomic::{AtomicBool, Ordering}, Arc, Mutex}, time::{Instant, SystemTime, UNIX_EPOCH}};
@@ -22,6 +22,22 @@ impl Vary {
     }
 }
 
+/// One input a search may change, and how far.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Span { pub input: String, pub from: f64, pub to: f64 }
+/// What counts as better: more of a quantity, or less of it.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Goal { pub quantity: String, #[serde(default, skip_serializing_if = "std::ops::Not::not")] pub least: bool }
+impl Default for Goal { fn default() -> Self { Self { quantity: "isp_vac".into(), least: false } } }
+impl Goal {
+    fn score(&self, v: f64) -> f64 { if !v.is_finite() { f64::NEG_INFINITY } else if self.least { -v } else { v } }
+    fn check(&self) -> Result<(), String> {
+        match quantity(&self.quantity) { Some(q) if q.band => Ok(()), _ => Err(format!("engines can be ranked by {}, not by {}", QUANTITIES.iter().filter(|q| q.band).map(|q| q.key).collect::<Vec<_>>().join(", "), self.quantity)) }
+    }
+}
+
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case", deny_unknown_fields)]
 pub enum Kind {
@@ -33,10 +49,32 @@ pub enum Kind {
     Audit,
     /// This engine against another, with a band on the difference. `one_injector`: see `compare`.
     Compare { with: Box<Case>, #[serde(default)] with_assume: Assumptions, #[serde(default, skip_serializing_if = "Option::is_none")] one_injector: Option<bool> },
+    /// This engine and others, best first, with those that cannot be told from the best marked.
+    Rank { others: Vec<Case>, #[serde(default)] by: Goal },
+    /// Look for the best values of several inputs at once; then the best found against this engine, as a comparison.
+    Search { over: Vec<Span>, #[serde(default)] by: Goal, tries: usize },
 }
 impl Kind {
-    pub fn name(&self) -> &'static str { match self { Kind::Engine { .. } => "one engine", Kind::Sweep { .. } => "sweep", Kind::Map { .. } => "map", Kind::Audit => "assumption audit", Kind::Compare { .. } => "comparison" } }
+    pub fn name(&self) -> &'static str { match self { Kind::Engine { .. } => "one engine", Kind::Sweep { .. } => "sweep", Kind::Map { .. } => "map", Kind::Audit => "assumption audit", Kind::Compare { .. } => "comparison", Kind::Rank { .. } => "ranking", Kind::Search { .. } => "search" } }
 }
+/// The engine with its nozzle wall drawn by five numbers, and how far a search for a better wall may take each: from a little inside a straight
+/// cone to far outside any known bell, at the engine's own length and exit area. None for an engine without such a wall.
+pub fn wall_search(c: &Case) -> Option<(Case, Vec<Span>)> {
+    use crate::{contour::Nozzle, spec::NozzleSpec};
+    let mut c = c.clone();
+    let s = c.gas_mut()?;
+    if matches!(s.shape.nozzle, NozzleSpec::Spike { .. }) { return None }
+    let Nozzle::Drawn { start_deg, length, radii } = s.chamber().drawn() else { return None };
+    s.shape.nozzle = NozzleSpec::Drawn { start_deg, length, radii };
+    let wide = s.shape.expansion.sqrt() - 1.;
+    let mut v = vec![Span { input: "bell_start".into(), from: start_deg.min(8.), to: start_deg.max(50.) }];
+    for (k, r) in radii.iter().enumerate() {
+        let f = 0.2 * (k + 1) as f64;
+        v.push(Span { input: format!("wall_{}", 20 * (k + 1)), from: r.min(1. + 0.9 * wide * f.powf(1.15)).max(0.97), to: r.max(1. + wide * f.powf(0.25)) });
+    }
+    Some((c, v))
+}
+
 #[derive(Clone, Copy, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case", deny_unknown_fields)]
 pub enum Effort {
@@ -116,7 +154,20 @@ pub struct Record {
 
 /// One piece of a run that stands on its own.
 #[derive(Clone, Debug)]
-pub struct Step { pub key: String, pub label: String, pub at: Vec<f64>, pub engine: Case, pub assume: Assumptions, band: bool, whole: bool }
+pub struct Step { pub key: String, pub label: String, pub at: Vec<f64>, pub engine: Case, pub assume: Assumptions, band: bool, whole: bool, /** One of many tries, made on the grid of the error runs. */ rough: bool }
+/// An engine's place in a ranking.
+#[derive(Clone, Debug)]
+pub struct Place {
+    pub key: String,
+    pub name: String,
+    /// The number it is ranked by, with its band. None if it could not be solved; then `trouble` says why.
+    pub value: Option<[f64; 3]>,
+    /// The best engine's number less this one's, with the band on that difference.
+    pub behind: Option<Band>,
+    /// It may be as good as the best, or better: the band on the difference reaches zero.
+    pub tie: bool,
+    pub trouble: Option<String>,
+}
 
 impl Run {
     pub fn check(&self) -> Result<(), String> {
@@ -129,6 +180,23 @@ impl Run {
                 if x.input == y.input { return Err("a map needs two different inputs".into()) }
                 if x.points * y.points > 2500 { return Err("a map can have up to 2,500 points".into()) }
             }
+            Kind::Rank { others, by } => {
+                by.check()?;
+                if others.is_empty() || others.len() > 199 { return Err("a ranking takes 2 to 200 engines".into()) }
+                for o in others { o.check().map_err(|e| format!("{}: {e}", o.name()))?; }
+            }
+            Kind::Search { over, by, tries } => {
+                by.check()?;
+                if over.is_empty() || over.len() > 12 { return Err("a search changes 1 to 12 inputs".into()) }
+                for (k, s) in over.iter().enumerate() {
+                    let i = Vary { input: s.input.clone(), from: s.from, to: s.to, points: 1 }.check(&self.engine)?;
+                    let v = i.get(&self.engine).unwrap();
+                    if !(s.from < s.to) { return Err(format!("{}: a search needs a range, from less to more", i.name)) }
+                    if !(v >= s.from && v <= s.to) { return Err(format!("{} is {} in the engine to start from, outside the range to search, {} to {}", i.name, plain(v), plain(s.from), plain(s.to))) }
+                    if over[..k].iter().any(|o| o.input == s.input) { return Err(format!("{} is listed twice", i.name)) }
+                }
+                if *tries < 2 + search::ROUND || *tries > 5000 { return Err(format!("a search takes {} to 5,000 tries", 2 + search::ROUND)) }
+            }
             _ => {}
         }
         match self.effort {
@@ -139,10 +207,13 @@ impl Run {
     }
     pub fn cores(&self) -> usize { if self.cores == 0 { self.machine.cores() } else { self.cores } }
     /// Whether its engines come with error bands.
-    pub fn band(&self) -> bool { matches!(self.kind, Kind::Engine { band: true } | Kind::Sweep { band: true, .. } | Kind::Compare { .. }) }
-    /// The steps, in the order they are shown.
-    pub fn steps(&self) -> Vec<Step> {
-        let one = |key: String, label: String, at: Vec<f64>, engine: Case, assume: Assumptions| Step { key, label, at, engine, assume, band: self.band(), whole: matches!(self.kind, Kind::Engine { .. } | Kind::Compare { .. }) };
+    pub fn band(&self) -> bool { matches!(self.kind, Kind::Engine { band: true } | Kind::Sweep { band: true, .. } | Kind::Compare { .. } | Kind::Rank { .. } | Kind::Search { .. }) }
+    /// How many steps it takes, or at most takes.
+    pub fn size(&self) -> usize { if let Kind::Search { tries, .. } = self.kind { tries + 2 } else { self.steps().len() } }
+    /// The steps, in the order they are shown. A search's later steps depend on what the earlier ones found: `Record::steps` has them.
+    pub fn steps(&self) -> Vec<Step> { self.steps_after(&BTreeMap::new()) }
+    fn steps_after(&self, had: &BTreeMap<String, Part>) -> Vec<Step> {
+        let one = |key: String, label: String, at: Vec<f64>, engine: Case, assume: Assumptions| Step { key, label, at, engine, assume, band: self.band(), whole: matches!(self.kind, Kind::Engine { .. } | Kind::Compare { .. } | Kind::Rank { .. }), rough: false };
         match &self.kind {
             Kind::Engine { .. } => vec![one("engine".into(), self.engine.name().to_string(), vec![], self.engine.clone(), self.assume.clone())],
             Kind::Compare { with, with_assume, .. } => vec![one("a".into(), self.engine.name().to_string(), vec![], self.engine.clone(), self.assume.clone()), one("b".into(), with.name().to_string(), vec![], (**with).clone(), with_assume.clone())],
@@ -159,6 +230,28 @@ impl Run {
                 j.set(&mut s, v);
                 Some(one(format!("{}={u:.9} {}={v:.9}", i.key, j.key), format!("{} {}, {} {}", i.name, plain(u), j.name.to_lowercase(), plain(v)), vec![u, v], s, self.assume.clone()))
             }).collect(),
+            Kind::Rank { others, .. } => std::iter::once(&self.engine).chain(others).enumerate().map(|(k, c)| one(format!("engine {k}"), c.name().to_string(), vec![], c.clone(), self.assume.clone())).collect(),
+            Kind::Search { over, by, tries } => {
+                let spans: Vec<(&Input, &Span)> = over.iter().filter_map(|s| Some((self.engine.input(&s.input)?, s))).collect();
+                let start: Vec<f64> = spans.iter().map(|(i, s)| (i.get(&self.engine).unwrap_or(s.from) - s.from) / (s.to - s.from)).collect();
+                let score = |k: usize| had.get(&format!("try {k}")).map(|p| p.central(&by.quantity).map_or(f64::NEG_INFINITY, |v| by.score(v)));
+                let (all, over) = search::tries(&start, *tries, &score);
+                let mut v: Vec<Step> = all.iter().enumerate().map(|(k, x)| {
+                    let at: Vec<f64> = x.iter().zip(&spans).map(|(x, (_, s))| s.from + x * (s.to - s.from)).collect();
+                    let mut c = self.engine.clone();
+                    if k > 0 { for (v, (i, _)) in at.iter().zip(&spans) { i.set(&mut c, *v) } }
+                    Step { band: false, whole: false, rough: true, ..one(format!("try {k}"), if k == 0 { "the start".into() } else { format!("try {k}") }, at, c, self.assume.clone()) }
+                }).collect();
+                let best = (0..v.len()).filter_map(|k| Some((k, score(k)?))).filter(|b| b.1.is_finite()).max_by(|a, b| a.1.total_cmp(&b.1).then(b.0.cmp(&a.0)));
+                if let (true, true, Some((k, _))) = (over, (0..v.len()).all(|k| score(k).is_some()), best) {
+                    let mut c = v[k].engine.clone();
+                    c.rename(&format!("{}, best found", self.engine.name()));
+                    let at = v[k].at.clone();
+                    v.push(Step { whole: true, ..one("a".into(), c.name().to_string(), at, c, self.assume.clone()) });
+                    v.push(Step { whole: true, ..one("b".into(), self.engine.name().to_string(), v[0].at.clone(), self.engine.clone(), self.assume.clone()) });
+                }
+                v
+            }
             Kind::Audit => {
                 let up = self.assume.ladder(&self.engine).into_iter().map(|(l, a)| ("up", l, a));
                 let swap = self.assume.swapped(&self.engine).into_iter().map(|(l, a)| ("swap", l, a));
@@ -168,7 +261,8 @@ impl Run {
     }
     /// Two runs whose finished steps are interchangeable: the same but for what is varied, and housekeeping.
     fn same_solves(&self, o: &Run) -> bool {
-        let family = |k: &Kind| match k { Kind::Engine { band } => (0, *band), Kind::Sweep { band, .. } => (1, *band), Kind::Map { .. } => (2, false), Kind::Audit => (3, false), Kind::Compare { .. } => (4, true) };
+        let family = |k: &Kind| match k { Kind::Engine { band } => (0, *band), Kind::Sweep { band, .. } => (1, *band), Kind::Map { .. } => (2, false), Kind::Audit => (3, false), Kind::Compare { .. } => (4, true), Kind::Rank { .. } => (5, true), Kind::Search { .. } => (6, true) };
+        if family(&self.kind).0 > 4 { return self.engine == o.engine && self.assume == o.assume && self.effort == o.effort && self.kind == o.kind }
         let with = |k: &Kind| match k { Kind::Compare { with, with_assume, .. } => Some((with.clone(), with_assume.clone())), _ => None };
         self.engine == o.engine && self.assume == o.assume && self.effort == o.effort && family(&self.kind) == family(&o.kind) && with(&self.kind) == with(&o.kind)
     }
@@ -198,21 +292,42 @@ impl Record {
     }
     /// Take on an edited run, keeping the finished steps that are still true.
     pub fn edit(&mut self, run: Run) {
-        if !self.run.same_solves(&run) || (matches!(run.effort, Effort::Time { .. }) && self.run.steps().len() != run.steps().len()) { self.parts.clear(); self.plan = None; self.seconds = 0.; }
+        if !self.run.same_solves(&run) || (matches!(run.effort, Effort::Time { .. }) && self.run.size() != run.size()) { self.parts.clear(); self.plan = None; self.seconds = 0.; }
         self.run = run;
         if self.state == State::Done && !self.finished() { self.state = State::Paused; }
     }
-    pub fn finished(&self) -> bool { self.run.steps().iter().all(|s| self.parts.contains_key(&s.key)) }
+    /// All steps known so far, the finished ones and those that can be done now.
+    pub fn steps(&self) -> Vec<Step> { self.run.steps_after(&self.parts) }
+    pub fn finished(&self) -> bool { self.steps().iter().all(|s| self.parts.contains_key(&s.key)) }
     /// Steps with an answer or a reason why there is none, and all steps.
-    pub fn count(&self) -> (usize, usize) { let s = self.run.steps(); (s.iter().filter(|s| self.parts.contains_key(&s.key)).count(), s.len()) }
+    pub fn count(&self) -> (usize, usize) { let s = self.steps(); let n = s.iter().filter(|s| self.parts.contains_key(&s.key)).count(); (n, if n == s.len() { n } else { self.run.size().max(s.len()) }) }
     /// The finished steps in order.
-    pub fn found(&self) -> Vec<(Step, &Part)> { self.run.steps().into_iter().filter_map(|s| { let p = self.parts.get(&s.key)?; Some((s, p)) }).collect() }
+    pub fn found(&self) -> Vec<(Step, &Part)> { self.steps().into_iter().filter_map(|s| { let p = self.parts.get(&s.key)?; Some((s, p)) }).collect() }
     pub fn assessment(&self) -> Option<&Assessment> { ["engine", "a"].iter().find_map(|k| self.parts.get(*k)?.full.as_deref()) }
     /// The comparison this run asked for, once both engines are solved.
     pub fn comparison(&self) -> Option<Result<Comparison, String>> {
-        let Kind::Compare { one_injector, .. } = &self.run.kind else { return None };
+        // What a search found is the same engine with other numbers: the same injector unless the search changed it.
+        let one_injector = match &self.run.kind { Kind::Compare { one_injector, .. } => *one_injector, Kind::Search { .. } => None, _ => return None };
         let of = |k: &str| self.parts.get(k)?.full.as_deref();
-        Some(compare(of("a")?, of("b")?, *one_injector))
+        Some(compare(of("a")?, of("b")?, one_injector))
+    }
+    /// A ranking's engines, best first; those that could not be solved come last.
+    pub fn ranking(&self) -> Vec<Place> {
+        let Kind::Rank { by, .. } = &self.run.kind else { return vec![] };
+        let mut v: Vec<(Place, Option<&Assessment>)> = self.found().into_iter().map(|(s, p)| (Place { key: s.key, name: s.label, value: p.values.get(&by.quantity).copied(), behind: None, tie: false, trouble: p.trouble.clone() }, p.full.as_deref())).collect();
+        let score = |p: &Place| p.value.map_or(f64::NEG_INFINITY, |v| by.score(v[0]));
+        v.sort_by(|a, b| score(&b.0).total_cmp(&score(&a.0)));
+        let Some(top) = v.first().and_then(|f| f.1) else { return v.into_iter().map(|x| x.0).collect() };
+        v.into_iter().enumerate().map(|(k, (mut p, a))| {
+            if let Some(d) = a.filter(|_| k > 0).and_then(|a| compare(top, a, None).ok()?.difference.remove(&by.quantity)) { p.tie = d.lo() <= 0. && d.hi() >= 0.; p.behind = Some(d); }
+            p
+        }).collect()
+    }
+    /// How a search went: the best score so far after each try, with failures passed over.
+    pub fn climb(&self) -> Vec<f64> {
+        let Kind::Search { by, .. } = &self.run.kind else { return vec![] };
+        let mut best = f64::NEG_INFINITY;
+        (0..).map_while(|k| self.parts.get(&format!("try {k}"))).map(|p| { best = best.max(p.central(&by.quantity).map_or(f64::NEG_INFINITY, |v| by.score(v))); if by.least { -best } else { best } }).collect()
     }
     /// The audit: the textbook case and what each step up adds to the specific impulse [s]; then what each single swap does to the full model.
     #[allow(clippy::type_complexity)]
@@ -231,7 +346,7 @@ impl Record {
         let q: Vec<(&str, &str)> = QUANTITIES.iter().filter(|q| self.parts.values().any(|p| p.values.contains_key(q.key))).map(|q| (q.key, q.unit)).collect();
         let quote = |s: &str| format!("\"{}\"", s.replace('"', "'"));
         let mut head = vec!["step".to_string()];
-        match &self.run.kind { Kind::Sweep { vary, .. } => head.push(vary.input.clone()), Kind::Map { x, y } => head.extend([x.input.clone(), y.input.clone()]), _ => {} }
+        match &self.run.kind { Kind::Sweep { vary, .. } => head.push(vary.input.clone()), Kind::Map { x, y } => head.extend([x.input.clone(), y.input.clone()]), Kind::Search { over, .. } => head.extend(over.iter().map(|s| s.input.clone())), _ => {} }
         let wide = self.run.band();
         for (n, u) in &q { let n = if u.is_empty() { n.to_string() } else { format!("{n} [{u}]") }; if wide { head.extend([n.clone(), format!("{n} low"), format!("{n} high")]) } else { head.push(n) } }
         head.push("problem".into());
@@ -253,7 +368,7 @@ impl Record {
 
 /// Solve one step on the cores the caller runs on. None if it was stopped.
 fn solve(s: &Step, p: &Plan, watch: Watch) -> Option<Part> {
-    let p = Plan { band_nr: if s.band { p.band_nr } else { 0 }, ..*p };
+    let p = Plan { nr: if s.rough && p.band_nr > 0 { p.band_nr.max(16) } else { p.nr }, band_nr: if s.band { p.band_nr } else { 0 }, ..*p };
     let r = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| assess_here(&s.engine, &s.assume, &p, watch))).unwrap_or_else(|_| Err("outside what the models cover".into()));
     match r {
         Err(e) if e == "stopped" => None,
@@ -275,33 +390,38 @@ struct Live { stop: &'static AtomicBool, progress: Progress, seen: Instant }
 /// Work through a record's missing steps. `change` gets hold of the record to read or alter it, and is expected to keep it safe.
 fn work(change: &(dyn Fn(&mut dyn FnMut(&mut Record)) + Sync), stop: &'static AtomicBool, tell: &(dyn Fn(Progress) + Sync)) {
     let clock = Instant::now();
-    let (mut run, mut fixed, mut had, mut before) = (None, None, vec![], 0.);
-    change(&mut |r| { (run, fixed, had, before) = (Some(r.run.clone()), r.plan, r.parts.keys().cloned().collect(), r.seconds); });
+    let (mut run, mut fixed, mut had, mut before) = (None, None, 0, 0.);
+    change(&mut |r| { (run, fixed, had, before) = (Some(r.run.clone()), r.plan, r.parts.len(), r.seconds); });
     let run = run.unwrap();
-    let steps = run.steps();
-    let p = fixed.unwrap_or_else(|| { let p = run.plan(steps.len()); change(&mut |r| r.plan = Some(p)); p });
-    let todo: Vec<&Step> = steps.iter().filter(|s| !had.contains(&s.key)).collect();
-    let done = Mutex::new((steps.len() - todo.len()) as f64);
+    let size = run.size();
+    let p = fixed.unwrap_or_else(|| { let p = run.plan(size); change(&mut |r| r.plan = Some(p)); p });
+    let done = Mutex::new(had as f64);
     let hear = |share: f64| {
         let mut d = done.lock().unwrap();
         *d += share;
-        let f = (*d / steps.len() as f64).min(1.);
+        let f = (*d / size as f64).min(1.);
         let spent = before + clock.elapsed().as_secs_f64();
         tell(Progress { share: f, left: (f > 0.02 && spent > 1.).then(|| spent * (1. - f) / f) });
     };
     hear(0.);
     let Ok(pool) = rayon::ThreadPoolBuilder::new().num_threads(p.cores.max(1)).build() else { return };
     let last = Mutex::new(0.);
-    pool.install(|| todo.par_iter().with_max_len(1).for_each(|s| {
-        if stop.load(Ordering::Relaxed) { return }
-        let told = Mutex::new(0.);
-        let Some(part) = solve(s, &p, Watch { stop: Some(stop), tell: Some(&|share| { *told.lock().unwrap() += share; hear(share); }) }) else { return };
-        // A step that failed halfway is still finished.
-        hear(1. - told.into_inner().unwrap());
-        let now = clock.elapsed().as_secs_f64();
-        let more = { let mut l = last.lock().unwrap(); std::mem::replace(&mut *l, now) };
-        change(&mut |r| { r.parts.insert(s.key.clone(), part.clone()); r.seconds += (now - more).max(0.); });
-    }));
+    loop {
+        // A search has new steps once a round is finished; everything else is done in one go.
+        let mut todo: Vec<Step> = vec![];
+        change(&mut |r| todo = r.steps().into_iter().filter(|s| !r.parts.contains_key(&s.key)).collect());
+        if todo.is_empty() || stop.load(Ordering::Relaxed) { return }
+        pool.install(|| todo.par_iter().with_max_len(1).for_each(|s| {
+            if stop.load(Ordering::Relaxed) { return }
+            let told = Mutex::new(0.);
+            let Some(part) = solve(s, &p, Watch { stop: Some(stop), tell: Some(&|share| { *told.lock().unwrap() += share; hear(share); }) }) else { return };
+            // A step that failed halfway is still finished.
+            hear(1. - told.into_inner().unwrap());
+            let now = clock.elapsed().as_secs_f64();
+            let more = { let mut l = last.lock().unwrap(); std::mem::replace(&mut *l, now) };
+            change(&mut |r| { r.parts.insert(s.key.clone(), part.clone()); r.seconds += (now - more).max(0.); });
+        }));
+    }
 }
 
 /// Do a whole record's work in this thread, writing it to `file` after every step: the other computer's side of `Machine::Backhouse`.

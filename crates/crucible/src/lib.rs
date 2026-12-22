@@ -26,6 +26,7 @@ pub mod plasma;
 pub mod region;
 pub mod rocket1d;
 pub mod runs;
+pub mod search;
 pub mod spec;
 pub mod spike;
 pub mod table;

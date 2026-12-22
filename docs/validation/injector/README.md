@@ -1,7 +1,7 @@
 # Injector and burning: what the model was checked against
 
 Code: `crates/crucible/src/injector.rs`. Data: `data/calibration/injector_firings.csv` (96 rows: firings, or means of repeated firings, from NASA reports).
-Reproduce: `cargo run --release --example injector_fit -- [fit | count]` and `--example injector_engines`.
+Our values: `result.csv`, by `validate`. Fitting it again: `cargo run --release --example injector_fit -- fit`.
 
 ## The verdict
 
@@ -25,7 +25,7 @@ fixed efficiencies it was meant to replace** (last section).
 Chamber flows for 19800004908 and 19770012219 are derived from pressure, throat and measured efficiency. JP-10 burns as RP-1 in the gas and
 as JP-10 in the drop. In 19980231063 the second propellant came as gas or through many fine holes; it is taken as well mixed (assumed 0.95).
 
-"Held out" means left out of the fit of the numbers. It does not mean blind: every row was in view while the form of the model was being
+"Held out" means left out of the fit of the numbers. Every row was in view while the form of the model was being
 chosen, and the two single full-size injectors moved from held out to fitted after the first version missed them by 10 points.
 
 ## What was fitted
@@ -70,17 +70,9 @@ two-liquid coaxial elements, and coaxial elements outside Burick's range. The re
 Liquid properties: the first six entries of `LIQUIDS` are from CoolProp 7. The others, and several heat and mass
 transfer relations marked "recalled" in the code, are from memory and were not checked against a source.
 
-## Once, not blind: the opened engine set
+## On whole engines
 
-`injector_engines` swaps this model's efficiency for the fixed one in batch b3_rust (24 vacuum Isp values). No number was changed afterwards; only
-two warning notes were added.
-
-| | mean | RMS |
-|---|---|---|
-| fixed efficiencies | -0.27% | 2.84% |
-| this model, mostly default inputs | -4.59% | 8.47% |
-
-The element count was missing for 19 of the 24 and the chamber length for 21, so rules of thumb filled them in. The worst: J-2X (-21%; its "52 elements" is a printed
-count that makes posts about 11 mm wide, derived), LM descent pintle (-17%), SPS (-14%, count and element both assumed), LM ascent and R-4D unlike doublets (-11%).
-Shear coaxial engines with a plausible printed count: RS-25 -0.8%, J-2 -2.4%. The model reads low when elements are assumed large: at 100 kg/s
-of LOX/RP-1, going from 100 to 1600 like doublets raises predicted c* efficiency from 0.89 to 0.98 (calculated).
+With this model's efficiency in place of the class averages, the 24 vacuum Isp values of `../engines` come out at mean -4.6%, RMS 8.5% instead of -0.3 and 2.8% (21 December 2026, one run). The element count was missing for 19 of the 24 and
+the chamber length for 21, so rules of thumb filled them in. The worst: J-2X (-21%; its "52 elements" is a printed count that makes posts about 11 mm wide, derived), LM descent pintle (-17%), SPS (-14%, count and element both assumed), LM
+ascent and R-4D unlike doublets (-11%). Shear coaxial engines with a plausible printed count: RS-25 -0.8%, J-2 -2.4%. The model reads low when elements are assumed large: at 100 kg/s of LOX/RP-1, going from 100 to 1600 like doublets
+raises c* efficiency from 0.89 to 0.98 (calculated).

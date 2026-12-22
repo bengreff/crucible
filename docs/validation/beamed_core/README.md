@@ -1,6 +1,6 @@
-# The beamed-core antimatter nozzle: why the old prediction missed (not blind)
+# The beamed-core antimatter nozzle: why the old engine and the published number differ
 
-21 December 2026. The C++ engine predicted 0.769 where Keane and Zhang (arXiv:1205.2281) publish about 0.855 (`checker/docs/evidence/ANTIMATTER_COMPARISON.md`). Same nozzle here:
+21 December 2026. The old C++ engine gave 0.769 where Keane and Zhang (arXiv:1205.2281) publish about 0.855 (`checker/docs/evidence/ANTIMATTER_COMPARISON.md`). Same nozzle here:
 linear field from 12.5 T to zero over 3.8 m, bore 1.5 m, births on the axis at 75%. Number: axial momentum carried out over the summed momentum magnitudes at birth.
 Driver: `crates/crucible/examples/beamed_core.rs`, 60,000 pions per case, statistical error about 0.002 (estimated).
 

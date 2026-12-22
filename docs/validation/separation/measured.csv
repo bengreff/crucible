@@ -1,0 +1,8 @@
+# cold: Hunter, AIAA 98-3107, fig. 8: flat cold-air nozzle, where the wall pressure leaves the attached curve, read within 0.02.
+# hot: JPL PR 4-103, text p. 1: nitric acid and aniline, 15 degree cones, "about".
+test,pressure,separation
+cold,2.4,1.45
+cold,3.0,1.62
+cold,3.4,1.72
+hot,200,5.5
+hot,350,8.3

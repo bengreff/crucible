@@ -1,4 +1,4 @@
-//! Where the flow leaves the wall. Two published tests, inputs in docs/validation/hotfire/INPUTS.md:
+//! Where the flow leaves the wall. Two published tests, described in docs/validation/separation/README.md:
 //!   separation cold NR NPR[,NPR...]   Hunter's flat cold-air nozzle (AIAA 98-3107), nozzle pressure ratios
 //!   separation hot NR EPS HALF_DEG PC_PSIA[,PC...]   JPL's nitric acid and aniline cones (PR 4-103); kerosene-like fuel chemistry of the pair
 //! Prints JSON: wall pressures and the separation point.

@@ -8,9 +8,7 @@ struct Case { name: String, lt: LayerTable, ed: Vec<Edge>, z: Vec<f64>, wall: Ve
 fn main() {
     let y = 0.21 * 31.999 / (0.21 * 31.999 + 0.79 * 28.013);
     let enthalpy = |t: f64| y * gas_enthalpy("O2", t) + (1. - y) * gas_enthalpy("N2", t);
-    let sealed = std::fs::read_to_string("docs/validation/calming/SEALED_outcomes.md").unwrap();
-    let measured = |title: &str| -> Vec<Vec<f64>> { sealed.split(title).nth(1).unwrap().split("\n#").next().unwrap().lines().filter(|l| l.starts_with('|')).skip(2).map(|l| l.split('|').skip(1).filter_map(|c| c.trim().parse().ok()).collect()).collect() };
-    let runs: Vec<(&str, &str, usize, f64, f64)> = [("30deg", "### A1a", [(206.8, 539.3), (109.6, 539.6), (75.8, 537.9), (51.9, 540.4), (30.9, 539.0), (20.1, 538.3)]), ("60deg", "### A1b", [(206.8, 539.2), (110.6, 539.2), (75.8, 539.2), (52.0, 539.2), (30.6, 539.2), (20.3, 539.2)])].into_iter().flat_map(|(n, t, v)| v.into_iter().enumerate().map(move |(k, (p, q))| (n, t, k, p, q))).collect();
+    let runs: Vec<(&str, &str, usize, f64, f64)> = [("30deg", "heat_30deg.csv", [(206.8, 539.3), (109.6, 539.6), (75.8, 537.9), (51.9, 540.4), (30.9, 539.0), (20.1, 538.3)]), ("60deg", "heat_60deg.csv", [(206.8, 539.2), (110.6, 539.2), (75.8, 539.2), (52.0, 539.2), (30.6, 539.2), (20.3, 539.2)])].into_iter().flat_map(|(n, t, v)| v.into_iter().enumerate().map(move |(k, (p, q))| (n, t, k, p, q))).collect();
     let cases: Vec<Case> = runs.par_iter().map(|(shape, title, col, p, t)| {
         let wall = table(&format!("contour_{shape}.csv"));
         let x0 = wall[0][0];
@@ -31,7 +29,7 @@ fn main() {
         let ed: Vec<Edge> = (0..l.at.len()).map(|k| { x += if k == 0 { l.layer[0].x } else { ((l.at[k][0] - l.at[k - 1][0]).powi(2) + (l.at[k][1] - l.at[k - 1][1]).powi(2)).sqrt() }; Edge { x, r: l.at[k][1], p: l.p[k], u: o.edge_speed[k], h0: o.chamber.h } }).collect();
         let at = |z: f64| { let k = wall_t.partition_point(|q| q.0 <= z).clamp(1, wall_t.len() - 1); let (a, b) = (wall_t[k - 1], wall_t[k]); a.1 + ((z - a.0) / (b.0 - a.0)).clamp(0., 1.) * (b.1 - a.1) };
         let w = l.at.iter().zip(&ed).map(|(q, e)| Wall::Enthalpy(lt.h_at_t(e.p, at(q[0])))).collect();
-        let m = measured(title);
+        let m = table(title);
         let meas = m.iter().zip(&temps).map(|(m, t)| (m[1] * 0.01, m[2 + col], t[2 + col])).collect();
         Case { name: format!("{shape} {p}"), lt, ed, z: l.at.iter().map(|q| q[0]).collect(), wall: w, meas }
     }).collect();
