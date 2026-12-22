@@ -190,7 +190,7 @@ impl Lab {
             let (c, assume) = (self.now.clone(), self.assume.clone());
             self.sent = Some((c.clone(), assume.clone(), felt));
             std::thread::spawn(move || {
-                let _ = tx.send(case::quick(&c, &assume, air_for(felt)).map(|o| Solved { found: case::found(&o, None), frame: Frame::of(&o.view(felt)), out: o, full: None, burn: c.gas().and_then(|s| s.burn()), felt, case: c, assume }));
+                let _ = tx.send(case::quick(&c, &assume, air_for(felt)).map(|o| Solved { found: case::found(&o, None), frame: Frame::of(&o, felt), out: o, full: None, burn: c.gas().and_then(|s| s.burn()), felt, case: c, assume }));
             });
             (self.job, self.moved) = (Some(Mutex::new(rx)), Instant::now());
         }
@@ -201,7 +201,7 @@ impl Lab {
             match (&mut self.got, r) {
                 (Some(s), Ok((a, o))) if s.case == i && s.assume == assume => {
                     // A plug nozzle's picture stays the quick one unless this run knows the altitude on show.
-                    if let Some(o) = o.filter(|o| o.gas().is_none_or(|o| !o.feels_air() || o.outside.iter().any(|q| (q.0 - s.felt).abs() < 1.))) { (s.frame, s.out) = (Frame::of(&o.view(s.felt)), o); }
+                    if let Some(o) = o.filter(|o| o.gas().is_none_or(|o| !o.feels_air() || o.outside.iter().any(|q| (q.0 - s.felt).abs() < 1.))) { (s.frame, s.out) = (Frame::of(&o, s.felt), o); }
                     s.found = case::found(&s.out, Some(&a));
                     (s.full, self.band_error, self.dirty) = (Some(a), None, true);
                     self.weigh();

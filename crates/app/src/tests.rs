@@ -261,7 +261,7 @@ fn every_family_works() {
 #[test]
 fn figures_carry_their_engine() {
     let folder = scratch("figures");
-    let l = figure::Lines { x: "Expansion ratio".into(), y: "Specific impulse (s)".into(), curves: vec![figure::Curve { name: "one".into(), hue: figure::Hue::First, band: true, dots: true, at: (0..9).map(|k| (k as f64, [400. + k as f64, 398., 411.])).collect() }], best: Some((8., 408., "highest 408 s at 8".into())), ..Default::default() };
+    let l = figure::Lines { x: "Expansion ratio".into(), y: "Specific impulse (s)".into(), curves: vec![figure::Curve { name: "one".into(), hue: figure::Hue::First, band: true, dots: true, at: (0..9).map(|k| (k as f64, [400. + k as f64, 398., 411.])).collect() }], best: Some((Some((8., 408.)), "highest 408 s at 8".into())), ..Default::default() };
     for kind in export::Kind::ALL {
         let paper = Paper { kind, caption: true, ..Default::default() };
         let mut s = start();
