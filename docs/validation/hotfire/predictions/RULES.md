@@ -100,3 +100,17 @@ A **hit** is a measured value between the low and high given in `PREDICTIONS.md`
 Trends count separately: the sign of the change of Isp or c\* with mixture ratio, and in case 3 the change of c\* efficiency from L* 32.6 to 62.5 in, within 1.5 points.
 
 If a run fails, the message goes to `failures.txt` and the point stays unpredicted. Any later change to these rules is added below with its reason.
+
+## Changes after the rules were committed (21 December 2026, before any outcome was opened)
+Only one result had been computed when these were written (case 1, reading 112).
+1. **Build.** The lead replaced the simulator with a corrected build, `crucible_v2` (sha256 4c9679f8...1d0f8). The first build (sha256 7630d058...fdf7) lost
+   the wall's heat in engines cooled by their own propellant through a `cooling` block. The bug was found by comparing two of our solvers. No engine here has a
+   `cooling` block, so no change is expected. Everything is run with the new build; the one earlier run is kept in `superseded/` and rerun.
+2. **Fewer runs.** A run takes about 40 s on a laptop on battery, not a few seconds, so runs that add little were dropped:
+   - Class-average values for cases 3, 4 and 7, and the "what the tool picks alone" values for cases 1 and 2, are derived. The simulator applies burning as
+     one factor b: Isp and c\* scale with b, flow with 1/b, thrust not at all. b of a run follows from its saved energy ledger: b = (1 + unmixed / jet)^-0.5.
+     The derived band keeps the run's other sources and replaces the burning source.
+   - Case 2, injector variant: readings 569, 570 and 602 only, without input ranges.
+   - Case 3: mixture 1.4, 1.8 and 2.2. Values between come from a parabola through the three.
+   - Case 7: five mixtures at 370 kPa; 4, 6 and 8 at 255 and 500 kPa.
+   - No c\* efficiency for case 2: its comparison list has c\* and flow only.

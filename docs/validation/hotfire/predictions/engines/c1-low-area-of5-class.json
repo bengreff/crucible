@@ -1,0 +1,41 @@
+{
+ "name": "c1 low area of5 class",
+ "feed": {
+  "burned": {
+   "oxidizer": "O2",
+   "fuel": {
+    "H2": 1.0
+   },
+   "mixture_ratio": 5.0
+  }
+ },
+ "pressure_mpa": 2.44,
+ "shape": {
+  "throat_radius_mm": 12.7,
+  "contraction": 4.22,
+  "expansion": 1.4,
+  "cylinder": 12.0,
+  "converge_deg": 25,
+  "upstream_radius": 2.0,
+  "downstream_radius": 0.4,
+  "nozzle": {
+   "cone": {
+    "half_deg": 15
+   }
+  }
+ },
+ "wall": {
+  "temperature_k": 500,
+  "regenerative": false
+ },
+ "burning": [
+  0.98,
+  0.978,
+  0.99
+ ],
+ "uncertain": {
+  "wall_k": 200,
+  "mixture_ratio": 0.035,
+  "pressure_mpa": 0.0122
+ }
+}

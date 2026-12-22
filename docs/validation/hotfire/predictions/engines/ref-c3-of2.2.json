@@ -1,0 +1,37 @@
+{
+ "name": "ref c3 of2.2",
+ "feed": {
+  "burned": {
+   "oxidizer": "N2O4(L)",
+   "fuel": {
+    "N2H4(L)": 0.5,
+    "C2H8N2(L),UDMH": 0.5
+   },
+   "mixture_ratio": 2.2
+  }
+ },
+ "pressure_mpa": 0.68948,
+ "shape": {
+  "throat_radius_mm": 1000,
+  "contraction": 10,
+  "expansion": 3,
+  "cylinder": 2,
+  "converge_deg": 20,
+  "upstream_radius": 10,
+  "downstream_radius": 2,
+  "nozzle": {
+   "cone": {
+    "half_deg": 15
+   }
+  }
+ },
+ "wall": {
+  "temperature_k": 1500,
+  "regenerative": false
+ },
+ "burning": [
+  1.0,
+  1.0,
+  1.0
+ ]
+}

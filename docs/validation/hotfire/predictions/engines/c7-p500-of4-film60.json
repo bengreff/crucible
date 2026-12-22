@@ -1,0 +1,42 @@
+{
+ "name": "c7 p500 of4 film60",
+ "feed": {
+  "burned": {
+   "oxidizer": "O2",
+   "fuel": {
+    "H2": 1.0
+   },
+   "mixture_ratio": 4
+  }
+ },
+ "pressure_mpa": 0.4935,
+ "shape": {
+  "throat_radius_mm": 6.35,
+  "contraction": 4.0,
+  "expansion": 33,
+  "cylinder": 15.8,
+  "converge_deg": 30,
+  "nozzle": {
+   "cone": {
+    "half_deg": 19
+   }
+  }
+ },
+ "wall": {
+  "temperature_k": 450,
+  "regenerative": false
+ },
+ "injector": {
+  "element": "shear_coax",
+  "elements": 40,
+  "gas": "fuel",
+  "hole_oxidizer_mm": 0.2,
+  "film": 0.6,
+  "mixing": 0.95
+ },
+ "uncertain": {
+  "wall_k": 150,
+  "mixture_ratio": 0.04,
+  "pressure_mpa": 0.00494
+ }
+}

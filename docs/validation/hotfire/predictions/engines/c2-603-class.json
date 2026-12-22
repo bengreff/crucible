@@ -1,0 +1,43 @@
+{
+ "name": "c2 603 class",
+ "feed": {
+  "burned": {
+   "oxidizer": "O2(L)",
+   "fuel": {
+    "H2": 1.0
+   },
+   "mixture_ratio": 4.01
+  }
+ },
+ "pressure_mpa": 12.581,
+ "shape": {
+  "throat_radius_mm": 12.62,
+  "contraction": 4.274,
+  "expansion": 440,
+  "cylinder": 12.0761,
+  "converge_deg": 25,
+  "upstream_radius": 2.0,
+  "downstream_radius": 0.4,
+  "nozzle": {
+   "bell": {
+    "start_deg": 42.5,
+    "end_deg": 15.0,
+    "length": 0.5988
+   }
+  }
+ },
+ "wall": {
+  "temperature_k": 600,
+  "regenerative": false
+ },
+ "burning": [
+  0.98,
+  0.978,
+  0.99
+ ],
+ "uncertain": {
+  "wall_k": 200,
+  "mixture_ratio": 0.02807,
+  "pressure_mpa": 0.06291
+ }
+}

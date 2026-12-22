@@ -1,0 +1,42 @@
+{
+ "name": "c4 29b injector",
+ "feed": {
+  "burned": {
+   "oxidizer": "O2(L)",
+   "fuel": {
+    "RP-1": 1.0
+   },
+   "mixture_ratio": 3.006
+  }
+ },
+ "pressure_mpa": 4.25639,
+ "shape": {
+  "throat_radius_mm": 32.95,
+  "contraction": 3.43,
+  "expansion": 5.8,
+  "cylinder": 1.945,
+  "converge_deg": 8.7,
+  "nozzle": {
+   "cone": {
+    "half_deg": 15
+   }
+  }
+ },
+ "wall": {
+  "temperature_k": 600,
+  "regenerative": false
+ },
+ "injector": {
+  "element": "triplet",
+  "elements": 37,
+  "hole_oxidizer_mm": 1.489,
+  "hole_fuel_mm": 1.702,
+  "oxidizer_k": 100,
+  "fuel_k": 298
+ },
+ "uncertain": {
+  "wall_k": 200,
+  "mixture_ratio": 0.03006,
+  "pressure_mpa": 0.04256
+ }
+}
