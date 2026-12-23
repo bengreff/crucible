@@ -1,5 +1,5 @@
 //! The right side: what came out for the engine on the controls, what to know before using it, and where its energy goes.
-use crate::{case::{self, digits, number, rounded, Weight}, figure::{self, Figure, Space}, lab::*, panels::*};
+use crate::{case::{self, digits, number, plain, rounded, Weight}, figure::{self, Figure, Space}, lab::*, panels::*};
 use bevy_egui::egui::{self, Color32, RichText};
 
 const UP: Color32 = Color32::from_rgb(120, 200, 140);
@@ -97,7 +97,7 @@ fn model(ui: &mut egui::Ui, lab: &Lab) {
     let out = v.iter().filter(|v| !v.holds()).count();
     egui::CollapsingHeader::new(RichText::new(if out == 0 { "The model applies here".to_string() } else { format!("Outside the model's range in {out} of {}", v.len()) }).color(if out == 0 { Color32::from_gray(200) } else { WARN })).id_salt("model").show(ui, |ui| for q in v {
         ui.label(RichText::new(format!("{}: {}", q.name, number(q.value))).color(if q.holds() { UP } else { WARN })).on_hover_text(&q.meaning);
-        ui.colored_label(DIM, match (q.from > 0., q.to < 1e300) { (true, true) => format!("should lie between {} and {}", number(q.from), number(q.to)), (true, false) => format!("should be above {}", number(q.from)), _ => format!("should be below {}", number(q.to)) });
+        ui.colored_label(DIM, match (q.from > 0., q.to < 1e300) { (true, true) => format!("should lie between {} and {}", plain(q.from), plain(q.to)), (true, false) => format!("should be above {}", plain(q.from)), _ => format!("should be below {}", plain(q.to)) });
     });
 }
 /// Paint a figure as wide as there is room.

@@ -169,7 +169,17 @@ fn rings(ui: &mut egui::Ui, v: &mut [Coil], n: &view::Net) {
 /// The coils of an engine that has any.
 pub fn coils(c: &mut Case) -> Option<&mut Vec<Coil>> { match c { Case::MagneticNozzle(t) => Some(&mut t.coils), Case::Beam(b) => if let BeamField::Coils { coils, .. } = &mut b.field { Some(coils) } else { None }, _ => None } }
 pub fn editor(ui: &mut egui::Ui, lab: &mut Lab) {
-    if lab.now.check().is_err() { ui.colored_label(DIM, "The shape can be drawn once the engine can be solved."); return }
+    if let Err(e) = lab.now.check() {
+        // Only the wall is at fault where the same engine with a plain cone would do. Then it stays under the hand, with what is wrong beside it.
+        let mut plain = lab.now.clone();
+        if let Some(s) = plain.gas_mut() { s.shape.nozzle = NozzleSpec::Cone { half_deg: 15. }; }
+        let Some(s) = lab.now.gas_mut().filter(|s| !matches!(s.shape.nozzle, NozzleSpec::Spike { .. }) && plain.check().is_ok()) else { ui.colored_label(DIM, format!("The shape can be drawn once the engine can be solved: {e}.")); return };
+        let area = ui.available_rect_before_wrap();
+        round(ui, s);
+        let t = ui.painter().layout(format!("{}. The picture above is of the last wall that worked.", crate::panels::capital(&e)), egui::FontId::proportional(13.), crate::panels::WARN, 0.45 * area.width());
+        ui.painter().galley(area.min + egui::vec2(4., 4.), t, crate::panels::WARN);
+        return
+    }
     let net = lab.got.as_ref().filter(|g| g.case.family() == lab.now.family()).map(|g| (g.frame.net.clone(), g.case.clone()));
     if let Some(s) = lab.now.gas_mut() {
         if !matches!(s.shape.nozzle, NozzleSpec::Spike { .. }) { round(ui, s) } else if let Some((n, Case::Gas(was))) = &net { spike(ui, s, n, was) }

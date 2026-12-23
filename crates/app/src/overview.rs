@@ -1,12 +1,12 @@
 //! Every kind of engine on the same axes: efficiency against energy per kilogram, from the finished runs and the engine on the controls.
 use crate::{case, export::{version, Tag}, figure::{self, At, Figure, Hue, Mark, Plane, Space}, lab::*, panels::*};
 use bevy_egui::egui::{self, RichText};
-use crucible::{case::{quantity, Family, Level}, runs::*};
+use crucible::{assess::Assessment, case::{quantity, Family, Level}, runs::*};
 use std::{collections::BTreeSet, sync::Arc};
 
 /// One engine: energy per kilogram [MJ/kg] and both efficiencies [%], each as value, low and high end.
 #[derive(Clone)]
-pub struct Dot { name: String, key: String, x: [f64; 3], y: [[f64; 3]; 2] }
+pub struct Dot { name: String, key: String, /** Its value of the input a line follows. */ mark: String, /** What makes its efficiency most uncertain. */ why: String, x: [f64; 3], y: [[f64; 3]; 2] }
 /// What one run puts on the chart: engines on their own, or a line through them.
 #[derive(Clone)]
 pub struct Series { id: String, name: String, family: Family, line: bool, dots: Vec<Dot> }
@@ -17,14 +17,23 @@ fn dot(name: &str, key: &str, get: impl Fn(&str) -> Option<[f64; 3]>) -> Option<
     let of = |k: &str| { let f = quantity(k)?.shown.0; get(k).map(|v| v.map(|x| f * x)).filter(|v| v[0].is_finite()) };
     let all = of("efficiency")?;
     // Hot gas has no such number of its own, because a wall can turn all of it.
-    Some(Dot { name: name.into(), key: key.into(), x: of("energy_per_kg").filter(|v| v[0] > 0.)?, y: [all, of("efficiency_steerable").unwrap_or(all)] })
+    Some(Dot { name: name.into(), key: key.into(), mark: String::new(), why: String::new(), x: of("energy_per_kg").filter(|v| v[0] > 0.)?, y: [all, of("efficiency_steerable").unwrap_or(all)] })
+}
+/// The widest cause of an engine's band on its efficiency, if the whole answer was kept.
+fn why(a: Option<&Assessment>) -> String {
+    let Some(b) = a.and_then(|a| a.bands.get("efficiency")) else { return String::new() };
+    b.sources.iter().map(|s| (s, 100. * s.low_end.min(s.high_end).min(0.), 100. * s.low_end.max(s.high_end).max(0.))).max_by(|a, b| (a.2 - a.1).total_cmp(&(b.2 - b.1))).filter(|s| s.2 - s.1 > 0.05).map_or(String::new(), |(s, lo, hi)| format!("most of the band: {} ({lo:+.1} to {hi:+.1})", s.name))
 }
 fn series(r: &Record) -> Option<Series> {
+    let along = match &r.run.kind { Kind::Sweep { vary, .. } | Kind::Frontier { along: vary, .. } => r.run.engine.input(&vary.input), _ => None };
     let wants = |k: &str| match &r.run.kind { Kind::Map { .. } | Kind::Audit => false, Kind::Search { .. } => k == "a", Kind::Frontier { .. } => k.starts_with("best "), _ => true };
     let dots: Vec<(Dot, Family)> = r.steps().iter().filter(|s| wants(&s.key)).filter_map(|s| {
         let p = r.parts.get(&s.key)?;
         let alone = matches!(r.run.kind, Kind::Engine { .. });
-        Some((dot(if alone { &r.run.name } else { &s.label }, &s.key, |k| p.values.get(k).copied())?, s.engine.family()))
+        let mut d = dot(if alone { &r.run.name } else { &s.label }, &s.key, |k| p.values.get(k).copied())?;
+        d.why = why(p.full.as_deref());
+        if let (Some(i), Some(v)) = (along, s.at.first()) { let (f, u) = case::people(i.unit); d.mark = format!("{} {u}", case::plain(f * v)).trim_end().into(); }
+        Some((d, s.engine.family()))
     }).collect();
     let family = dots.first()?.1;
     Some(Series { id: r.id.clone(), name: r.run.name.clone(), family, line: matches!(r.run.kind, Kind::Sweep { .. } | Kind::Frontier { .. }), dots: dots.into_iter().map(|d| d.0).collect() })
@@ -85,13 +94,20 @@ fn chart(s: &Space, v: &[&Series], steer: bool, fit: bool) -> (Figure, Vec<(At, 
     }
     // Names beside the points, where they cover neither a point nor another name; the rest can be pointed at.
     let mut full: Vec<[f32; 4]> = place.iter().map(|(c, ..)| [c[0] - 4. * u, c[1] - 4. * u, c[0] + 4. * u, c[1] + 4. * u]).collect();
-    for (c, i, k) in &place {
+    // A line's own name goes first, so that it finds room before the names of its points.
+    let mut order: Vec<&(At, usize, usize)> = place.iter().collect();
+    order.sort_by_key(|(_, i, k)| k + 1 != v[*i].dots.len());
+    for (c, i, k) in order {
         let s = v[*i];
-        if s.line && *k + 1 < s.dots.len() { continue }
-        let t = figure::cut(if s.line { &s.name } else { &s.dots[*k].name }, 0.92 * g, 0.4 * (p.max[0] - p.min[0]));
+        // Points on an upright line say which they are, since nothing else tells them apart. Moved up or down, such a name would seem to belong
+        // to its neighbor, so it stands at the point's own height or not at all.
+        let (last, upright) = (*k + 1 == s.dots.len(), s.line && !wide(s));
+        if s.line && !last && !upright { continue }
+        let t = if upright { if last { format!("{}: {}", s.name, s.dots[*k].mark) } else { s.dots[*k].mark.clone() } } else if s.line { s.name.clone() } else { s.dots[*k].name.clone() };
+        let t = figure::cut(&t, 0.92 * g, 0.4 * (p.max[0] - p.min[0]));
         let (w, h) = (figure::width(&t, 0.92 * g), 1.05 * g);
         let gap = 8. * u;
-        for (x, y) in [(c[0] + gap, c[1]), (c[0] - gap - w, c[1]), (c[0] + gap, c[1] - 1.2 * g), (c[0] + gap, c[1] + 1.2 * g), (c[0] - gap - w, c[1] - 1.2 * g), (c[0] - gap - w, c[1] + 1.2 * g), (c[0] + gap, c[1] - 2.4 * g), (c[0] + gap, c[1] + 2.4 * g)] {
+        for (x, y) in [(c[0] + gap, c[1]), (c[0] - gap - w, c[1]), (c[0] + gap, c[1] - 1.2 * g), (c[0] + gap, c[1] + 1.2 * g), (c[0] - gap - w, c[1] - 1.2 * g), (c[0] - gap - w, c[1] + 1.2 * g), (c[0] + gap, c[1] - 2.4 * g), (c[0] + gap, c[1] + 2.4 * g)].into_iter().take(if upright && !last { 2 } else { 8 }) {
             let r = [x, y - 0.5 * h, x + w, y + 0.5 * h];
             if r[0] < p.min[0] || r[2] > p.max[0] || r[1] < p.min[1] || r[3] > p.max[1] || full.iter().any(|q| r[0] < q[2] && q[0] < r[2] && r[1] < q[3] && q[1] < r[3]) { continue }
             f.text([x, y], 0.92 * g, Hue::Text, -1, 0, t);
@@ -109,9 +125,9 @@ pub fn panels(root: &mut egui::Ui, lab: &mut Lab) -> [f32; 3] {
     if lab.overview.had.as_ref().is_none_or(|h| h.0 != turn) { lab.overview.had = Some((turn, Arc::new(lab.desk.shelf.read(|v| v.iter().flat_map(split).collect())))); }
     let runs = lab.overview.had.as_ref().unwrap().1.clone();
     let mut all: Vec<Series> = runs.to_vec();
-    if let Some(g) = lab.got.as_ref().filter(|g| lab.current(g)) {
-        let get = |k: &str| g.full.as_ref().and_then(|a| a.bands.get(k)).map(|b| [b.central, b.lo(), b.hi()]).or_else(|| g.out.numbers.get(k).map(|v| [*v; 3]));
-        if let Some(d) = dot(g.case.name(), "", get) { all.push(Series { id: "now".into(), name: format!("On the controls: {}", g.case.name()), family: g.case.family(), line: false, dots: vec![d] }); }
+    // A quick look has no place beside finished answers: the engine on the controls joins them once its band is in.
+    if let Some((g, a)) = lab.got.as_ref().filter(|g| lab.current(g)).and_then(|g| Some((g, g.full.as_ref()?))) {
+        if let Some(mut d) = dot(g.case.name(), "", |k| a.bands.get(k).map(|b| [b.central, b.lo(), b.hi()]).or_else(|| a.get(k).map(|v| [v; 3]))) { d.why = why(Some(a)); all.push(Series { id: "now".into(), name: format!("On the controls: {}", g.case.name()), family: g.case.family(), line: false, dots: vec![d] }); }
     }
     let left = egui::Panel::left("shown engines").resizable(false).exact_size(330.).show(root, |ui| egui::ScrollArea::vertical().auto_shrink(false).show(ui, |ui| {
         ui.add_space(6.);
@@ -122,6 +138,7 @@ pub fn panels(root: &mut egui::Ui, lab: &mut Lab) -> [f32; 3] {
         let o = &mut lab.overview;
         ui.radio_value(&mut o.steer, false, "all the energy set free").on_hover_text(quantity("efficiency").map_or("", |q| q.meaning));
         ui.radio_value(&mut o.steer, true, "what the nozzle could steer").on_hover_text("Leaves out what no nozzle of that kind can turn, such as gamma rays. For hot gas both are the same.");
+        if o.steer && all.iter().any(|s| s.family == Family::Gas && !o.off.contains(&s.id)) { ui.colored_label(DIM, "For hot gas both efficiencies are the same number, because a wall can turn all of the gas."); }
         ui.checkbox(&mut o.fit, "zoom in on what is shown");
         ui.add_space(6.);
         ui.separator();
@@ -135,6 +152,7 @@ pub fn panels(root: &mut egui::Ui, lab: &mut Lab) -> [f32; 3] {
                 if c.changed() { if on { o.off.remove(&s.id); } else { o.off.insert(s.id.clone()); } }
             });
         }
+        if !all.iter().any(|s| s.id == "now") { ui.colored_label(DIM, format!("{} joins as soon as its error band is worked out.", lab.now.name())); }
         if runs.is_empty() { ui.colored_label(DIM, "Finished runs appear here by themselves: single engines, comparisons and rankings as points, sweeps as lines."); }
     })).response.rect.width();
     egui::CentralPanel::default().frame(egui::Frame::NONE.fill(egui::Color32::from_gray(24)).inner_margin(12.)).show(root, |ui| {
@@ -153,7 +171,11 @@ pub fn panels(root: &mut egui::Ui, lab: &mut Lab) -> [f32; 3] {
         let (e, x) = (d.y[steer as usize], d.x);
         let to = |v: [f64; 3], n: &dyn Fn(f64) -> String| if v[1] < v[2] { format!(" ({} to {})", n(v[1]), n(v[2])) } else { String::new() };
         if resp.clicked() && s.id != "now" { lab.desk.choose(&s.id); lab.desk.point = Some(d.key.clone()).filter(|k| !k.is_empty()); lab.desk.whole = false; }
-        resp.on_hover_text(format!("{}\n{}\nefficiency {:.1}%{}\n{} MJ/kg{}\n{}, {}", d.name, s.name, e[0], to(e, &|v| format!("{v:.1}")), case::four(x[0]), to(x, &case::four), s.family.name(), s.family.level().name()));
+        // An upright line is read as a table.
+        let mut more = if e[1] == e[2] { "\nsolved without an error band".to_string() } else if d.why.is_empty() { String::new() } else { format!("\n{}", d.why) };
+        let (a, b) = s.dots.iter().fold((f64::MAX, f64::MIN), |(a, b), d| (a.min(d.x[0]), b.max(d.x[0])));
+        if s.line && b < 1.2 * a { more += "\n"; for d in s.dots.iter().take(24) { more += &format!("\n{}: {:.1}%", d.mark, d.y[steer as usize][0]); } }
+        resp.on_hover_text(format!("{}\n{}\nefficiency {:.1}%{}\n{} MJ/kg{}\n{}, {}{more}", d.name, s.name, e[0], to(e, &|v| format!("{v:.1}")), case::four(x[0]), to(x, &case::four), s.family.name(), s.family.level().name()));
     });
     [left, 0., 0.]
 }
