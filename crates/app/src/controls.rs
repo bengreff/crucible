@@ -82,6 +82,7 @@ pub fn all(ui: &mut egui::Ui, lab: &mut Lab) {
     ui.add_space(12.);
 }
 fn hot_gas(ui: &mut egui::Ui, lab: &mut Lab) {
+    let mut find = false;
     let c = &mut lab.now;
     section(ui, "Propellants", true, |ui| {
         if let Some(s) = c.gas_mut() { feed::editor(ui, s); }
@@ -90,6 +91,7 @@ fn hot_gas(ui: &mut egui::Ui, lab: &mut Lab) {
     section(ui, "Shape", true, |ui| {
         for k in ["throat_radius_mm", "contraction", "chamber_length", "expansion"] { input(ui, c, k); }
         shape::nozzle(ui, c, &mut lab.memory);
+        if crate::rank::walled(c) { find = ui.button("Find the best wall").on_hover_text("Tries some hundreds of walls of this length and exit area, and compares the best one with yours. It takes some minutes; you can watch it under Runs.").clicked(); }
         egui::CollapsingHeader::new("Throat and corners").show(ui, |ui| {
             let Some(s) = c.gas_mut().map(|s| &mut s.shape) else { return };
             named(ui, "Converging angle", |ui| number(ui, &mut s.converge_deg, (15., 60., false), 5.0..=80., "deg"));
@@ -100,6 +102,7 @@ fn hot_gas(ui: &mut egui::Ui, lab: &mut Lab) {
     });
     if let Some(Feed::Burned { .. }) = c.gas().map(|s| &s.feed) { section(ui, "Injector and burning", false, |ui| injector(ui, c, lab.got.as_ref().and_then(|g| g.burn.as_ref()))); }
     section(ui, "Cooling", false, |ui| wall(ui, c));
+    if find { crate::rank::best_wall(lab); }
 }
 /// One coil just outside the bore at the closed end, with the same peak field on the axis.
 fn ring(peak: f64, bore: f64, (from, to): (f64, f64)) -> BeamField {
@@ -365,11 +368,15 @@ pub fn vary_box(ui: &mut egui::Ui, salt: &str, v: &mut crucible::runs::Vary, c: 
         if ui.selectable_label(v.input == i.key, i.label()).clicked() && v.input != i.key { if let Some(n) = crucible::runs::Vary::new(i, c, v.points) { *v = n; } }
     });
 }
-/// From, to, and how many points.
-pub fn vary_ends(ui: &mut egui::Ui, v: &mut crucible::runs::Vary, c: &Case, most: usize) {
+/// From and to.
+pub fn ends(ui: &mut egui::Ui, v: &mut crucible::runs::Vary, c: &Case) {
     let Some(i) = c.input(&v.input) else { return };
     let one = |x: &mut f64, ui: &mut egui::Ui| { let speed = (x.abs() * 0.01).max(1e-9); ui.add(egui::DragValue::new(x).speed(speed).range(i.limits.0..=i.limits.1).clamp_existing_to_range(false).update_while_editing(false).custom_formatter(|v, _| plain(v))); };
     ui.label("from"); one(&mut v.from, ui);
     ui.label("to"); one(&mut v.to, ui);
+}
+/// From, to, and how many points.
+pub fn vary_ends(ui: &mut egui::Ui, v: &mut crucible::runs::Vary, c: &Case, most: usize) {
+    ends(ui, v, c);
     ui.label("in"); ui.add(egui::DragValue::new(&mut v.points).speed(0.1).range(2..=most)); ui.label("points");
 }

@@ -19,6 +19,8 @@ pub struct Opened { id: String, key: String, pub name: String, pub case: Case, p
 impl Opened {
     pub fn what(&self) -> String { format!("{}, {} cells across{}", self.name, self.nr, if self.nr < self.full { format!(" (its numbers used {})", self.full) } else { String::new() }) }
 }
+/// One line of the list: its id, its name, what it is, how it stands in words, and its state.
+type Listed = (String, String, String, (String, Color32), State);
 /// Copies of chosen records, made again only when the list has changed.
 type Seen = Option<(u64, Arc<Record>)>;
 pub struct Desk {
@@ -37,6 +39,12 @@ pub struct Desk {
     unlocked: Option<String>,
     said: Option<String>,
     seen: [Seen; 2],
+    /// What a ranking is looked at by, when not by its own goal.
+    pub by: Option<Goal>,
+    /// The steps and the ranking of a record: they take some work, so they are kept until it changes.
+    steps: Option<(Arc<Record>, Arc<Vec<Step>>)>,
+    places: Option<(Arc<Record>, Goal, Arc<Vec<Place>>)>,
+    rows: Option<(u64, bool, Arc<Vec<Listed>>)>,
     looked: Instant,
 }
 impl Default for Desk {
@@ -48,7 +56,7 @@ impl Desk {
             Ok(s) => (s, None),
             Err(e) => { let t = std::env::temp_dir().join("crucible-queue"); (Shelf::open(&t).expect("a folder for temporary files"), Some(format!("Runs cannot be kept in {} ({e}); they go to {} for now.", folder.display(), t.display()))) }
         };
-        Self { on: false, chart: true, shelf, pick: None, other: None, opened: None, opening: None, quantity: 0, point: None, asking: None, unlocked: None, said, seen: [None, None], looked: Instant::now() }
+        Self { on: false, chart: true, shelf, pick: None, other: None, opened: None, opening: None, quantity: 0, point: None, asking: None, unlocked: None, said, seen: [None, None], by: None, steps: None, places: None, rows: None, looked: Instant::now() }
     }
     /// Keep the runs going. True if a new picture has come in.
     pub fn tick(&mut self) -> bool {
@@ -65,6 +73,18 @@ impl Desk {
         if self.seen[slot].as_ref().is_none_or(|(t, r)| *t != turn || r.id != id) { self.seen[slot] = self.shelf.one(&id).map(|r| (turn, Arc::new(r))); }
         self.seen[slot].as_ref().map(|s| s.1.clone())
     }
+    pub fn steps(&mut self, r: &Arc<Record>) -> Arc<Vec<Step>> {
+        if self.steps.as_ref().is_none_or(|s| !Arc::ptr_eq(&s.0, r)) { self.steps = Some((r.clone(), Arc::new(r.steps()))); }
+        self.steps.as_ref().unwrap().1.clone()
+    }
+    pub fn places(&mut self, r: &Arc<Record>, g: &Goal) -> Arc<Vec<Place>> {
+        if self.places.as_ref().is_none_or(|p| !Arc::ptr_eq(&p.0, r) || p.1 != *g) {
+            let mut n = (**r).clone();
+            if let Kind::Rank { by, .. } = &mut n.run.kind { *by = g.clone(); }
+            self.places = Some((r.clone(), g.clone(), Arc::new(n.ranking())));
+        }
+        self.places.as_ref().unwrap().2.clone()
+    }
     pub fn picked(&mut self) -> Option<Arc<Record>> { self.record(0) }
     /// The picked run's name, for a file.
     pub fn name(&mut self) -> String { self.picked().map_or("runs".into(), |r| r.run.name.clone()) }
@@ -72,20 +92,22 @@ impl Desk {
     pub fn settled(&self) -> bool { self.opening.is_none() }
     pub fn choose(&mut self, id: &str) {
         if self.pick.as_deref() == Some(id) { return }
-        (self.pick, self.point, self.other, self.asking, self.unlocked, self.chart) = (Some(id.into()), None, None, None, None, true);
+        (self.pick, self.point, self.other, self.asking, self.unlocked, self.chart, self.by) = (Some(id.into()), None, None, None, None, true, None);
     }
     /// Work out the flow inside one engine of a run again, for the picture. The solver always gives the same answer, so nothing needs storing.
     pub fn look_inside(&mut self, r: &Record, key: &str) {
-        let Some(s) = r.run.steps().into_iter().find(|s| s.key == key) else { return };
+        let all = r.steps();
+        let many = all.len() > 1;
+        let Some(s) = all.into_iter().find(|s| s.key == key) else { return };
         if self.opened.as_ref().is_some_and(|o| o.id == r.id && o.key == key) { self.chart = false; return }
         let full = r.plan.map_or(24, |p| p.nr);
         // Up to 48 cells across takes seconds; the picture gains nothing from more.
         let nr = full.min(48);
-        let (id, key, name) = (r.id.clone(), key.to_string(), if r.run.steps().len() > 1 { format!("{}: {}", r.run.name, s.label) } else { r.run.name.clone() });
+        let (id, key, name) = (r.id.clone(), key.to_string(), if many { format!("{}: {}", r.run.name, s.label) } else { r.run.name.clone() });
         let (tx, rx) = mpsc::channel();
         std::thread::spawn(move || {
             let o = crucible::assess::solve(&s.engine, &s.assume, &Solve { nr, parallel: true, ..Default::default() });
-            let _ = tx.send(match o { Ok(o) if o.converged => Ok(Opened { id, key, name, case: s.engine.clone(), frame: Frame::of(&o, 0.), nr, full }), _ => Err("The flow inside this engine could not be drawn.".into()) });
+            let _ = tx.send(match o { Ok(o) if o.trouble().is_none() => Ok(Opened { id, key, name, case: s.engine.clone(), frame: Frame::of(&o, 0.), nr, full }), _ => Err("The flow inside this engine could not be drawn.".into()) });
         });
         self.opening = Some(Mutex::new(rx));
     }
@@ -136,10 +158,12 @@ fn list(ui: &mut egui::Ui, lab: &mut Lab) {
     if let Some(t) = &d.said { ui.colored_label(WARN, t); }
     ui.separator();
     // Only words are copied out of the list, not the results.
-    let rows: Vec<_> = d.shelf.read(|v| v.iter().map(|r| (r.id.clone(), r.run.name.clone(), format!("{}, {}, {}", r.run.kind.name(), effort(&r.run.effort), r.run.machine.name()), state(r, held), r.state)).collect());
+    let turn = d.shelf.turn();
+    if d.rows.as_ref().is_none_or(|r| r.0 != turn || r.1 != held) { d.rows = Some((turn, held, Arc::new(d.shelf.read(|v| v.iter().map(|r| (r.id.clone(), r.run.name.clone(), format!("{}, {}, {}", r.run.kind.name(), effort(&r.run.effort), r.run.machine.name()), state(r, held), r.state)).collect())))); }
+    let rows = d.rows.as_ref().unwrap().2.clone();
     if rows.is_empty() { ui.colored_label(DIM, "Nothing here yet. Set an engine under Engine, then press New run."); }
     let last = rows.len().saturating_sub(1);
-    for (k, (id, name, what, (word, hue), st)) in rows.into_iter().enumerate() {
+    for (k, (id, name, what, (word, hue), st)) in rows.iter().cloned().enumerate() {
         let on = d.pick.as_deref() == Some(id.as_str());
         let f = egui::Frame::NONE.fill(if on { Color32::from_gray(52) } else { Color32::from_gray(33) }).corner_radius(4.).inner_margin(7.).show(ui, |ui| {
             ui.set_width(ui.available_width());
@@ -192,14 +216,18 @@ fn settings(ui: &mut egui::Ui, lab: &mut Lab, r: &Record, run: &mut Run) {
         pick(ui, "map", run, &|r| two(&r.engine).map(|(x, y)| Kind::Map { x, y }));
         pick(ui, "assumption audit", run, &|_| Some(Kind::Audit));
         pick(ui, "comparison", run, &|r| Some(Kind::Compare { with: Box::new(r.engine.clone()), with_assume: r.assume.clone(), one_injector: None }));
+        let pinned = lab.pinned.as_ref().map(|p| p.case.clone());
+        pick(ui, Kind::Rank { others: vec![], by: Goal::default() }.name(), run, &|r| { let mut c = pinned.clone().unwrap_or_else(|| lab.now.clone()); if c.name() == r.engine.name() { let t = format!("{} (other)", c.name()); c.rename(t); } Some(Kind::Rank { others: vec![c], by: Goal::default() }) });
+        if ui.selectable_label(matches!(run.kind, Kind::Search { .. }), Kind::Search { over: vec![], by: Goal::default(), tries: 0 }.name()).clicked() && !matches!(run.kind, Kind::Search { .. }) { if let Some((c, k)) = crate::rank::search(run) { (run.engine, run.kind) = (c, k); } }
     });
     let s = run.engine.clone();
     match &mut run.kind {
         Kind::Engine { band } => { ui.checkbox(band, "with its error band"); }
         Kind::Sweep { vary: v, band } => { vary(ui, "sweep", v, &s, 200); ui.checkbox(band, "with an error band at every point (several times the work)"); }
         Kind::Map { x, y } => { ui.colored_label(DIM, "across"); vary(ui, "x", x, &s, 50); ui.colored_label(DIM, "upward"); vary(ui, "y", y, &s, 50); }
-        Kind::Rank { others, .. } => { ui.colored_label(DIM, format!("This engine and {} others, best first.", others.len())); }
-        Kind::Search { over, tries, .. } | Kind::Frontier { over, tries, .. } => { ui.colored_label(DIM, format!("Up to {tries} tries over {} inputs.", over.len())); }
+        Kind::Rank { others, by } => crate::rank::rank_settings(ui, lab, r, others, by),
+        Kind::Search { over, by, tries } => crate::rank::search_settings(ui, &s, over, by, tries),
+        Kind::Frontier { over, tries, .. } => { ui.colored_label(DIM, format!("At every value, up to {tries} tries over {} inputs.", over.len())); }
         Kind::Audit => { ui.colored_label(DIM, "Starts from the textbook case and puts the real effects back one by one, then swaps each assumption alone."); }
         Kind::Compare { with, with_assume, one_injector } => {
             ui.label("against");
@@ -253,7 +281,9 @@ fn detail(ui: &mut egui::Ui, lab: &mut Lab) {
     ui.colored_label(DIM, case::line(&r.run.engine));
     crate::results::level(ui, &r.run.engine);
     let (word, hue) = state(&r, lab.desk.shelf.held.load(Ordering::Relaxed));
-    let (n, all) = r.count();
+    let steps = lab.desk.steps(&r);
+    let n = steps.iter().filter(|s| r.parts.contains_key(&s.key)).count();
+    let all = if n == steps.len() { n } else if let Kind::Search { tries, .. } = r.run.kind { tries + 2 } else { steps.len() };
     ui.horizontal(|ui| {
         ui.colored_label(hue, word);
         if r.seconds > 0. { ui.colored_label(DIM, format!("{} spent{}", spell(r.seconds), r.plan.map_or(String::new(), |p| format!(", {} cells across", p.nr)))); }
@@ -304,21 +334,30 @@ fn numbers(ui: &mut egui::Ui, p: &Part, wide: bool) {
         crate::results::row(ui, q.name, q.meaning, format!("{mid} {u}"), side.clone(), DIM, side);
     }
 }
+/// An engine of a run under a name that says which one it is.
+fn called(s: &Step) -> Case { let mut c = s.engine.clone(); if !s.at.is_empty() && s.key != "a" && s.key != "b" { c.rename(format!("{}, {}", s.engine.name(), s.label.to_lowercase())); } c }
 fn results(ui: &mut egui::Ui, lab: &mut Lab, r: &Arc<Record>) {
     let wide = r.run.band();
-    let found = r.found();
-    // What a sweep or map found at the chosen point; one engine speaks for itself.
-    let key = lab.desk.point.clone().or_else(|| (matches!(r.run.kind, Kind::Engine { .. } | Kind::Compare { .. })).then(|| found[0].0.key.clone()));
+    let steps = lab.desk.steps(r);
+    let found: Vec<(&Step, &Part)> = steps.iter().filter_map(|s| Some((s, r.parts.get(&s.key)?))).collect();
+    // What a sweep or map found at the chosen point; one engine speaks for itself, and so does the best of many.
+    let key = lab.desk.point.clone().or_else(|| match &r.run.kind {
+        Kind::Engine { .. } | Kind::Compare { .. } => Some(found[0].0.key.clone()),
+        Kind::Rank { by, .. } => { let g = lab.desk.by.clone().unwrap_or_else(|| by.clone()); lab.desk.places(r, &g).first().map(|p| p.key.clone()) }
+        Kind::Search { by, .. } => if r.parts.contains_key("a") { Some("a".into()) } else { crate::rank::top(r, &steps, by).map(|s| s.key.clone()) },
+        _ => None,
+    });
+    let pair = matches!(r.run.kind, Kind::Compare { .. }) || r.parts.contains_key("a");
     match key.and_then(|k| found.iter().find(|(s, _)| s.key == k)) {
         Some((s, p)) => {
-            if matches!(r.run.kind, Kind::Compare { .. }) { for (s, _) in &found { if ui.add(egui::Button::selectable(lab.desk.point.as_deref().unwrap_or("a") == s.key, &s.label).truncate()).clicked() { lab.desk.point = Some(s.key.clone()); } } } else { ui.strong(&s.label); }
+            if pair { for (s, _) in found.iter().filter(|f| ["a", "b"].contains(&f.0.key.as_str())) { if ui.add(egui::Button::selectable(lab.desk.point.as_deref().unwrap_or("a") == s.key, &s.label).truncate()).clicked() { lab.desk.point = Some(s.key.clone()); } } } else { ui.strong(&s.label); }
             if let Some(t) = &p.trouble { ui.colored_label(WARN, format!("No answer: {t}.")); }
             numbers(ui, p, wide);
             ui.horizontal(|ui| {
                 if lab.desk.opening.is_some() { ui.spinner(); ui.label("drawing the flow..."); }
                 else if p.trouble.is_none() {
                     for (flat, n) in [(true, "See the flow, 2D"), (false, "See the slice")] { if ui.button(n).clicked() { lab.flat = flat; lab.dirty = true; lab.desk.look_inside(r, &s.key); } }
-                    if !s.at.is_empty() && ui.button("Put on the controls").on_hover_text("Bring the engine at this point to the Engine tab").clicked() { let mut c = s.engine.clone(); c.rename(format!("{}, {}", s.engine.name(), s.label.to_lowercase())); lab.put_on(c, s.assume.clone()); }
+                    if (!s.at.is_empty() || matches!(r.run.kind, Kind::Rank { .. })) && ui.button("Put on the controls").on_hover_text("Bring this engine to the Engine tab").clicked() { lab.put_on(called(s), s.assume.clone()); }
                 }
             });
             if let Some(a) = &p.full { for n in &a.notes { ui.colored_label(match n.weight { Weight::Wrong => Color32::from_rgb(255, 140, 110), Weight::Untested => WARN, _ => DIM }, capital(&n.text)); } }
@@ -326,6 +365,11 @@ fn results(ui: &mut egui::Ui, lab: &mut Lab, r: &Arc<Record>) {
         None if matches!(r.run.kind, Kind::Sweep { .. } | Kind::Map { .. }) => { ui.colored_label(DIM, "Click a point in the chart to read it and to see the flow inside that engine."); if let Some(t) = apart(r) { ui.colored_label(DIM, t); } }
         None => {}
     }
+    if let (Kind::Sweep { .. }, 2..=200) = (&r.run.kind, found.len()) { if ui.button("Rank these points").on_hover_text("Solve each of them with its error band and put them in order, with those that cannot be told from the best marked").clicked() {
+        let v = found.iter().filter(|f| f.1.trouble.is_none()).map(|f| called(f.0)).collect::<Vec<_>>();
+        if v.len() > 1 { crate::rank::these(lab, format!("Ranking: {}", r.run.name), v, r.run.assume.clone()); }
+        return
+    } }
     // Two finished runs side by side: sweeps over the same input share a chart, single engines are compared.
     let fits = |o: &Record| o.id != r.id && match (&r.run.kind, &o.run.kind) { (Kind::Sweep { vary: a, .. }, Kind::Sweep { vary: b, .. }) => a.input == b.input && !o.parts.is_empty(), (Kind::Engine { .. } | Kind::Compare { .. }, Kind::Engine { .. } | Kind::Compare { .. }) => o.assessment().is_some(), _ => false };
     let others: Vec<(String, String)> = lab.desk.shelf.read(|v| v.iter().filter(|o| fits(o)).map(|o| (o.id.clone(), o.run.name.clone())).collect());
@@ -345,8 +389,8 @@ fn results(ui: &mut egui::Ui, lab: &mut Lab, r: &Arc<Record>) {
 // The middle of the window.
 
 /// What stands behind a run's results.
-fn tag(r: &Record) -> Tag {
-    let what = match &r.run.kind { Kind::Sweep { vary, .. } => format!("{} from {} to {} in {} points; ", r.run.engine.input(&vary.input).map_or("", |i| i.name).to_lowercase(), plain(vary.from), plain(vary.to), vary.points), Kind::Compare { with, .. } => format!("against {} ({}); ", with.name(), case::line(with)), Kind::Audit => "assumption audit; ".into(), _ => String::new() };
+pub fn tag(r: &Record) -> Tag {
+    let what = match &r.run.kind { Kind::Sweep { vary, .. } => format!("{} from {} to {} in {} points; ", r.run.engine.input(&vary.input).map_or("", |i| i.name).to_lowercase(), plain(vary.from), plain(vary.to), vary.points), Kind::Compare { with, .. } => format!("against {} ({}); ", with.name(), case::line(with)), Kind::Audit => "assumption audit; ".into(), Kind::Rank { others, .. } => format!("ranked with {} others; ", others.len()), Kind::Search { over, tries, .. } => format!("search over {} inputs, at most {tries} tries; ", over.len()), _ => String::new() };
     let simple = r.run.assume.simplified(&r.run.engine);
     Tag { name: r.run.name.clone(), settings: format!("{}; {}; {what}{}{}", case::line(&r.run.engine), r.run.engine.family().level().name(), r.plan.map_or(String::new(), |p| format!("steady solver on {} cells across{}", p.nr, if p.band_nr > 0 { format!(", error runs on {}", p.band_nr) } else { String::new() })), if simple.is_empty() { String::new() } else { format!("; simplified: {}", simple.join(", ")) }), version: version(), engine: case::write(&r.run.engine) }
 }
@@ -371,15 +415,15 @@ fn center(ui: &mut egui::Ui, lab: &mut Lab) {
     match &r.run.kind {
         Kind::Sweep { vary, band } => sweep(ui, lab, &r, other.as_deref(), vary, *band),
         Kind::Map { x, y } => map(ui, lab, &r, x, y),
-        Kind::Rank { .. } => for (n, p) in r.ranking().iter().enumerate() { ui.label(format!("{}{} {}  {}", n + 1, if p.tie { " =" } else { "" }, p.name, p.value.map_or("no answer".into(), |v| plain(v[0])))); },
+        Kind::Rank { .. } => crate::rank::ranking(ui, lab, &r),
+        Kind::Search { .. } => crate::rank::searching(ui, lab, &r),
         Kind::Frontier { .. } => for (_, s, p) in r.frontier() { ui.label(format!("{}: {}", s.label, p.central("efficiency").map_or("no answer".into(), |v| format!("{:.2}%", 100. * v)))); },
-        Kind::Search { .. } => match r.comparison() { Some(Ok(c)) => versus(ui, lab, tag(&r), &c), Some(Err(e)) => { ui.colored_label(WARN, e); } None => { ui.label(format!("{} tries so far", r.climb().len())); } },
         Kind::Audit => audit(ui, lab, &r),
         Kind::Compare { .. } => match r.comparison() { Some(Ok(c)) => versus(ui, lab, tag(&r), &c), Some(Err(e)) => { ui.colored_label(WARN, e); } None => empty(ui, &r) },
         Kind::Engine { .. } => match r.parts.get("engine") { Some(p) => causes(ui, lab, &r, p), None => empty(ui, &r) },
     }
 }
-fn empty(ui: &mut egui::Ui, r: &Record) { ui.centered_and_justified(|ui| ui.colored_label(DIM, match r.state { State::Running => "Working on it...", State::Waiting => "Waiting for its turn.", _ => "Not started yet. Set it up on the right, then press Start." })); }
+pub fn empty(ui: &mut egui::Ui, r: &Record) { ui.centered_and_justified(|ui| ui.colored_label(DIM, match r.state { State::Running => "Working on it...", State::Waiting => "Waiting for its turn.", _ => "Not started yet. Set it up on the right, then press Start." })); }
 /// Choose what a chart shows.
 fn quantity(ui: &mut egui::Ui, lab: &mut Lab, r: &Record) {
     let has = |k: &str| r.parts.values().any(|p| p.values.contains_key(k));
@@ -553,21 +597,29 @@ fn audit(ui: &mut egui::Ui, lab: &mut Lab, r: &Record) {
     });
 }
 
-fn versus(ui: &mut egui::Ui, lab: &mut Lab, t: Tag, c: &Comparison) {
-    egui::ScrollArea::vertical().show(ui, |ui| {
-        ui.heading(format!("{} against {}", c.a, c.b));
+fn versus(ui: &mut egui::Ui, lab: &mut Lab, t: Tag, c: &Comparison) { egui::ScrollArea::vertical().show(ui, |ui| against(ui, lab, t, c, None)); }
+/// One engine against another: the numbers of both, the differences with their bands, and what stands behind those.
+pub fn against(ui: &mut egui::Ui, lab: &mut Lab, t: Tag, c: &Comparison, called: Option<[&str; 2]>) {
+    {
+        let headed = called.is_none();
+        let [a, b] = called.unwrap_or([&c.a, &c.b]);
+        if headed { ui.heading(format!("{} against {}", c.a, c.b)); }
         let q = if c.difference.contains_key(QUANTITIES[lab.desk.quantity].key) { lab.desk.quantity } else { 0 };
-        ui.label(c.verdict(if c.difference.contains_key(QUANTITIES[q].key) { QUANTITIES[q].key } else { "isp_vac" }));
+        if headed { ui.label(c.verdict(if c.difference.contains_key(QUANTITIES[q].key) { QUANTITIES[q].key } else { "isp_vac" })); }
         ui.add_space(8.);
         egui::Grid::new("versus").num_columns(5).striped(true).spacing([18., 5.]).show(ui, |ui| {
-            for t in ["", &c.a, &c.b, "Difference", "Between"] { ui.scope(|ui| { ui.set_max_width(210.); ui.add(egui::Label::new(egui::RichText::new(t).color(DIM)).truncate()).on_hover_text(t); }); }
+            for t in ["", a, b, "Difference", "Between"] { ui.scope(|ui| { ui.set_max_width(150.); ui.add(egui::Label::new(egui::RichText::new(t).color(DIM)).truncate()).on_hover_text(t); }); }
             ui.end_row();
             for q in QUANTITIES {
-                let (Some(v), Some(d), (f, u)) = (c.values.get(q.key), c.difference.get(q.key), q.shown) else { continue };
+                let (Some(v), Some(d), (f, u)) = (c.values.get(q.key), c.difference.get(q.key), c.values.get(q.key).map_or(q.shown, |v| case::fitting(q, v[0].abs().max(v[1].abs())))) else { continue };
                 let (big, w) = (f * v[0].abs().max(v[1].abs()), f * (d.hi() - d.lo()));
                 let p = if big < 10. { 3 } else if big < 1000. { 2 } else { 1 };
-                let (is, by) = (|x: f64| if big < 1e5 { format!("{:.p$}", f * x) } else { case::rounded(f * x, w) }, |x: f64| if big < 1e5 { format!("{:+.p$}", f * x) } else { format!("{}{}", if x < 0. { "" } else { "+" }, case::rounded(f * x, w)) });
+                let (is, by) = (|x: f64| if big < 0.01 { plain(f * x) } else if big < 1e5 { format!("{:.p$}", f * x) } else { case::rounded(f * x, w) }, |x: f64| if big < 0.01 { format!("{}{}", if x < 0. { "" } else { "+" }, plain(f * x)) } else if big < 1e5 { format!("{:+.p$}", f * x) } else { format!("{}{}", if x < 0. { "" } else { "+" }, case::rounded(f * x, w)) });
                 ui.label(format!("{} ({u})", q.name)); ui.monospace(is(v[0])); ui.monospace(is(v[1]));
+                // Nothing left of a difference at the digits shown.
+                let least = if (0.01..1e5).contains(&big) { 0.5 * 10f64.powi(-(p as i32)) } else { 1e-5 * big };
+                let same = [d.central, d.lo(), d.hi()].iter().all(|x| (f * x).abs() < least);
+                if same { ui.colored_label(DIM, "the same"); ui.label(""); ui.end_row(); continue }
                 let sure = d.lo() > 0. || d.hi() < 0.;
                 ui.colored_label(if sure { GOOD } else { WARN }, by(d.central));
                 ui.monospace(format!("{} to {}{}", by(d.lo()), by(d.hi()), if sure { "" } else { "   too close to call" }));
@@ -586,7 +638,7 @@ fn versus(ui: &mut egui::Ui, lab: &mut Lab, t: Tag, c: &Comparison) {
         for t in &c.together { ui.colored_label(DIM, capital(t)); }
         if !c.apart.is_empty() { ui.add_space(6.); ui.strong("Moved in one engine at a time"); for t in &c.apart { ui.colored_label(DIM, capital(t)); } }
         for n in &c.notes { ui.colored_label(WARN, n); }
-    });
+    }
 }
 
 /// Everything between the menus and the status line while the list is on show. Returns the room taken at the left, the right and the top.
