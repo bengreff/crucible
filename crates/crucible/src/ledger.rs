@@ -225,6 +225,10 @@ pub struct Band {
     pub sources: Vec<Source>,
 }
 impl Band {
+    /// The source behind most of the band's width.
+    pub fn widest(&self) -> Option<&Source> {
+        self.sources.iter().zip(self.sides()).filter(|(_, (a, b))| b > a).max_by(|(_, a), (_, b)| (a.1 - a.0).total_cmp(&(b.1 - b.0))).map(|s| s.0)
+    }
     fn sides(&self) -> impl Iterator<Item = (f64, f64)> + '_ {
         self.sources.iter().map(|s| (s.low_end.min(s.high_end).min(0.), s.low_end.max(s.high_end).max(0.)))
     }

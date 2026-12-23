@@ -246,8 +246,7 @@ fn a_better_wall_and_a_ranking() {
     assert!(h.lab.desk.on && matches!(&h.run().run.kind, Kind::Search { over, .. } if over.len() == 5));
     smaller(&mut h, |r| if let Kind::Search { over, tries, seeds, .. } = &mut r.kind { (*tries, *over) = (50, over[2..4].to_vec()); seeds.clear(); });
     h.until("the first tries", |h| h.run().parts.len() > 1);
-    for _ in 0..3 { h.frame(vec![]); }
-    assert!(h.find("Put the best on the controls").is_some());
+    h.until("the first try that worked", |h| h.find("Put the best on the controls").is_some());
     h.until("the end of the search", |h| h.run().state == State::Done);
     for _ in 0..3 { h.frame(vec![]); }
     let c = h.run().comparison().unwrap().unwrap();
@@ -272,6 +271,22 @@ fn a_better_wall_and_a_ranking() {
     assert!(h.run().seconds == had && h.run().state == State::Done);
     let _ = std::fs::remove_dir_all(folder);
 }
+/// A wall that is no nozzle says what is wrong beside its dots, which stay there to be dragged back, and the last answer stays on show.
+#[test]
+fn a_bad_wall_says_why() {
+    let mut h = Hand::new(&scratch("bad"));
+    h.solving = true;
+    h.until("the first answer", |h| h.lab.fresh_answer());
+    let isp = h.lab.got.as_ref().unwrap().found[0].value;
+    let mut c = h.lab.now.clone();
+    c.gas_mut().unwrap().shape.nozzle = NozzleSpec::Drawn { start_deg: 30., length: 0.8, radii: [3., 0.7, 4., 5.] };
+    h.lab.now = c;
+    h.until("the refusal", |h| h.lab.error.is_some());
+    for _ in 0..3 { h.frame(vec![]); }
+    let said = h.page.iter().find(|p| p.0.contains("the last wall that worked")).map(|p| p.0.clone());
+    println!("{}", said.as_deref().unwrap_or("nothing"));
+    assert!(said.is_some() && h.lab.got.as_ref().unwrap().found[0].value == isp);
+}
 /// The best shapes along an input, from the button to the chart of all engines, where the engine on the controls stands too.
 #[test]
 fn all_engines_on_one_chart() {
@@ -293,6 +308,12 @@ fn all_engines_on_one_chart() {
     for _ in 0..3 { h.frame(vec![]); }
     assert!(h.lab.desk.whole && h.find("All engines").is_some());
     let name = format!("On the controls: {}", h.lab.now.name());
+    h.until("the band of the engine on the controls", |h| h.lab.got.as_ref().unwrap().full.is_some());
+    for _ in 0..3 { h.frame(vec![]); }
+    // Point along the right side, where antimatter stands, until something is under the mouse.
+    let read = (0..600).find_map(|k| { h.frame(vec![Event::PointerMoved(egui::pos2(1440. + 6. * (k % 6) as f32, 150. + 12. * (k / 6) as f32))]); h.time += 1.; h.frame(vec![]); h.page.iter().find(|p| p.0.contains("MJ/kg (") || p.0.contains("MJ/kg\n")).map(|p| p.0.clone()) });
+    println!("{}", read.as_deref().unwrap_or("nothing under the mouse"));
+    assert!(read.is_some_and(|t| t.contains("efficiency") && t.contains("checked, not tested")));
     assert!(h.page.iter().any(|p| p.0 == name), "the engine on the controls is not listed");
     h.click("what the nozzle could steer");
     assert!(h.lab.overview.steer);
@@ -382,15 +403,15 @@ fn every_propellant_works() {
     assert!(bad.is_empty());
 }
 
-/// How long the quick look takes, by family, grid and use of the cores: the best of three. Run it alone: cargo test ... quick_looks -- --ignored --nocapture
+/// How long the quick look takes, as the window asks for it, by family and grid: the best of three. Run it alone: cargo test ... quick_looks -- --ignored --nocapture
 #[test]
 #[ignore]
 fn quick_looks() {
     for (name, text) in crate::guide::EXAMPLES {
         let c = Case::read(text).unwrap();
-        for (nr, parallel) in [(12, false), (12, true), (8, false), (8, true)] {
-            let took = (0..3).map(|_| { let t = Instant::now(); let o = crucible::assess::solve(&c, &Default::default(), &crucible::case::Solve { nr, parallel, ..Default::default() }).unwrap(); (t.elapsed().as_secs_f64(), o) }).min_by(|a, b| a.0.total_cmp(&b.0)).unwrap();
-            println!("{name:34} {nr:2} cells {} {:6.0} ms, Isp {:.2} s, {} steps", if parallel { "all cores" } else { "one core " }, 1e3 * took.0, took.1.numbers["isp_vac"], took.1.steps);
+        for nr in [12, 8] {
+            let took = (0..3).map(|_| { let t = Instant::now(); let o = case::quick(&c, &Default::default(), [101_325., 0., 0., 0.], nr, None).unwrap(); (t.elapsed().as_secs_f64(), o) }).min_by(|a, b| a.0.total_cmp(&b.0)).unwrap();
+            println!("{name:34} {nr:2} cells {:6.0} ms, Isp {:.2} s, {} steps", 1e3 * took.0, took.1.numbers["isp_vac"], took.1.steps);
         }
     }
 }

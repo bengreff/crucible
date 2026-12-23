@@ -4,6 +4,8 @@ use crate::figure::{Bar, Hue};
 use std::sync::atomic::{AtomicBool, Ordering};
 use crucible::{assess::Assessment, ledger::{Ledger, Stage}, runs::Record, spec::*};
 
+/// A quantity's name inside a sentence.
+pub fn said(q: &Quantity) -> String { q.name.to_lowercase().replace(", vacuum", " in vacuum").replace(", sea level", " at sea level") }
 /// Thousands apart.
 pub fn grouped(v: f64) -> String { let t = format!("{:.0}", v.abs()); let n = t.len(); let mut o: String = if v < 0. { "-".into() } else { String::new() }; for (k, c) in t.chars().enumerate() { if k > 0 && (n - k) % 3 == 0 { o.push(','); } o.push(c); } o }
 pub fn digits(v: f64) -> usize { if v.abs() < 1. { 3 } else if v.abs() < 100. { 2 } else if v.abs() < 1000. { 1 } else { 0 } }
@@ -40,7 +42,7 @@ pub fn found(o: &Answer, a: Option<&Assessment>) -> Vec<Found> {
             more("peak_wall_k", "Hottest wall", "K", w.sites.iter().map(|s| s.t_peak).fold(0., f64::max), w.bands.get("peak_wall_k").map(|b| (b.lo(), b.hi())));
             if let Some(k) = w.circuits.first() { more("coolant_out", "Coolant leaves at", "K", k.t_out, None); more("coolant_drop", "Coolant pressure lost", "MPa", (k.p_in - k.p_out) / 1e6, None); }
         }
-        if let Some(b) = &o.base { more("base", "Push on the cut spike's end", "kN", b.force / 1e3, None); }
+        if let Some(b) = &o.base { more("base", "Push on the spike's end", "kN", b.force / 1e3, None); }
     }
     v
 }
@@ -82,10 +84,11 @@ pub fn read(bytes: &[u8]) -> Result<Opened, String> {
 }
 pub fn write(c: &Case) -> String { serde_json::to_string_pretty(c).unwrap_or_default() + "\n" }
 
-/// The quick steady answer, on `nr` cells across.
+/// The quick steady answer, on `nr` cells across. A plasma may stop settling at a thousandth, which moves its specific impulse by about
+/// 0.05% and takes a fifth of the steps; the other families do not look at that number.
 pub fn quick(c: &Case, a: &Assumptions, outside: [f64; 4], nr: usize, stop: Option<&'static AtomicBool>) -> Result<Answer, String> {
     c.check()?;
-    match crucible::assess::solve(c, a, &Solve { nr, outside, stop, ..Default::default() }) { Ok(o) if o.trouble().is_none() => Ok(o), _ if stop.is_some_and(|s| s.load(Ordering::Relaxed)) => Err("stopped".into()), Ok(o) => Err(o.trouble().unwrap_or_default()), Err(e) => Err(e) }
+    match crucible::assess::solve(c, a, &Solve { nr, outside, stop, model: vec![("tolerance", 1e-3)], ..Default::default() }) { Ok(o) if o.trouble().is_none() => Ok(o), _ if stop.is_some_and(|s| s.load(Ordering::Relaxed)) => Err("stopped".into()), Ok(o) => Err(o.trouble().unwrap_or_default()), Err(e) => Err(e) }
 }
 /// An engine in one line.
 pub fn line(c: &Case) -> String {

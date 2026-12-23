@@ -6,7 +6,7 @@
 //! fitted through the tries near the best guess; if the surface is wrong, those two lose and no harm is done. The tries follow from the scores alone: asked again with the same scores it gives the same tries,
 //! which is how a search cut off halfway goes on.
 use crate::particles::Rng;
-use std::f64::consts::PI;
+use std::{f64::consts::PI, hash::{DefaultHasher, Hash, Hasher}, sync::{Arc, Mutex}};
 
 pub struct Tries {
     pub points: Vec<Vec<f64>>,
@@ -20,8 +20,26 @@ pub const ROUND: usize = 12;
 
 /// All tries decided so far, the start first, each input running from 0 to 1. `seeds` are tried next, and the climb begins from the best of all
 /// these: a hill can have more than one top, and it only finds the one it stands on. `score` gives a finished try's score, higher being better and minus
-/// infinity a failure, or None while it is missing: then the search has got no further than that round.
-pub fn tries(start: &[f64], seeds: &[Vec<f64>], most: usize, score: &dyn Fn(usize) -> Option<f64>) -> Tries {
+/// infinity a failure, or None while it is missing: then the search has got no further than that round. What follows from finished rounds is
+/// remembered, so asking again costs next to nothing.
+pub fn tries(start: &[f64], seeds: &[Vec<f64>], most: usize, score: &dyn Fn(usize) -> Option<f64>) -> Arc<Tries> {
+    // Only whole rounds count, in order: whatever else is finished early waits, so that a search cut off anywhere goes on along the same path.
+    let mut scores: Vec<f64> = (0..most).map_while(score).collect();
+    let first = 1 + seeds.len();
+    scores.truncate(if scores.len() < first { 0 } else { first + (scores.len() - first) / ROUND * ROUND });
+    let mut h = DefaultHasher::new();
+    (start.len(), most, seeds.len()).hash(&mut h);
+    for v in start.iter().chain(seeds.iter().flatten()).chain(&scores) { v.to_bits().hash(&mut h) }
+    let key = h.finish();
+    static KNOWN: Mutex<Vec<(u64, Arc<Tries>)>> = Mutex::new(vec![]);
+    if let Some(t) = KNOWN.lock().unwrap().iter().find(|t| t.0 == key) { return t.1.clone() }
+    let t = Arc::new(follow(start, seeds, most, &|k| scores.get(k).copied()));
+    let mut known = KNOWN.lock().unwrap();
+    if known.len() >= 64 { known.remove(0); }
+    known.push((key, t.clone()));
+    t
+}
+fn follow(start: &[f64], seeds: &[Vec<f64>], most: usize, score: &dyn Fn(usize) -> Option<f64>) -> Tries {
     let n = start.len();
     let nf = n as f64;
     let inside = |x: &[f64]| x.iter().map(|v| v.clamp(0., 1.)).collect::<Vec<_>>();
@@ -56,7 +74,14 @@ pub fn tries(start: &[f64], seeds: &[Vec<f64>], most: usize, score: &dyn Fn(usiz
         }).collect();
         let meant: Vec<Vec<f64>> = cloud.iter().map(|(_, d)| mean.iter().zip(d).map(|(a, b)| a + size * b).collect()).collect();
         all.extend(meant.iter().map(|x| inside(x)));
-        let Some(s) = (0..ROUND).map(|k| score(from + k)).collect::<Option<Vec<f64>>>() else { return Tries { points: all, over: false, settled: false } };
+        let Some(s) = (0..ROUND).map(|k| score(from + k)).collect::<Option<Vec<f64>>>().filter(|_| score(0).is_some()) else { return Tries { points: all, over: false, settled: false } };
+        // Mostly failures teach nothing but that the cloud is too wide: draw it in around the best point there is.
+        if s.iter().filter(|v| v.is_finite()).count() < ROUND / 3 {
+            if let Some(b) = (0..all.len()).filter_map(|k| Some((k, score(k)?))).filter(|b| b.1.is_finite()).max_by(|a, b| a.1.total_cmp(&b.1).then(b.0.cmp(&a.0))) { mean = all[b.0].clone(); }
+            (size, path) = (0.5 * size, vec![0.; n]);
+            if size < 2e-4 { break }
+            continue
+        }
         // Points beyond the edge were tried at the edge; the farther they were meant to go, the later they come in line.
         let good: Vec<f64> = s.iter().copied().filter(|v| v.is_finite()).collect();
         let spread = good.iter().copied().fold(f64::MIN, f64::max) - good.iter().copied().fold(f64::MAX, f64::min);
@@ -149,12 +174,33 @@ mod tests {
     fn best(start: &[f64], most: usize, f: &dyn Fn(&[f64]) -> f64) -> (Vec<f64>, f64, usize) {
         let mut seen: Vec<f64> = vec![];
         loop {
-            let Tries { points: all, over: done, .. } = tries(start, &[], most, &|k| seen.get(k).copied());
+            let t = tries(start, &[], most, &|k| seen.get(k).copied());
+            let (all, done) = (&t.points, t.over);
             // The same scores give the same tries.
-            assert_eq!(all, tries(start, &[], most, &|k| seen.get(k).copied()).points);
+            assert_eq!(*all, follow(start, &[], most, &|k| seen.get(k).copied()).points);
             for x in &all[seen.len()..] { seen.push(f(x)) }
             if done { let k = (0..seen.len()).max_by(|a, b| seen[*a].total_cmp(&seen[*b])).unwrap(); return (all[k].clone(), seen[k], seen.len()) }
         }
+    }
+    /// Whatever order the tries finish in, and wherever the search is cut off, it makes the same tries.
+    #[test]
+    fn the_order_does_not_matter() {
+        let f = |x: &[f64]| -(x[0] - 0.6).powi(2) - 3. * (x[1] - 0.4).powi(2) - x[0] * x[1];
+        let go = |backwards: bool| {
+            let mut had = std::collections::BTreeMap::new();
+            loop {
+                let t = tries(&[0.2, 0.8], &[], 90, &|k| had.get(&k).copied());
+                if t.over && had.len() == t.points.len() { return t.points.clone() }
+                let left: Vec<usize> = (0..t.points.len()).filter(|k| !had.contains_key(k)).collect();
+                // One at a time, asking again after each, as if it were cut off there.
+                let k = if backwards { left[left.len() - 1] } else { left[0] };
+                had.insert(k, f(&t.points[k]));
+            }
+        };
+        assert_eq!(go(false), go(true));
+        let clock = std::time::Instant::now();
+        for _ in 0..100 { tries(&[0.2, 0.8], &[], 90, &|k| Some(k as f64)); }
+        assert!(clock.elapsed().as_secs_f64() < 0.5, "{:?}", clock.elapsed());
     }
     #[test]
     fn finds_what_is_known() {
@@ -175,6 +221,10 @@ mod tests {
         let seeds = vec![vec![0.9, 0.1], vec![0.75, 0.75]];
         let top = loop { let t = tries(&[0.25, 0.2], &seeds, 150, &|k| seen.get(k).copied()); for x in &t.points[seen.len()..] { seen.push(two(x)) } if t.over { break seen.iter().copied().fold(f64::MIN, f64::max) } };
         assert!(top > 1.9999, "{top}");
+        // A hill that is only there close by: everything farther off fails.
+        let (x, _, n) = best(&[0.45, 0.45, 0.45, 0.45], 250, &|x| { let far = x.iter().map(|v| (v - 0.5).powi(2)).sum::<f64>(); if far > 0.015 { f64::NEG_INFINITY } else { -far } });
+        println!("{x:.4?} in {n} tries, most of them failures at first");
+        assert!(x.iter().all(|v| (v - 0.5).abs() < 0.005));
         let (x, _, n) = best(&[0.2, 0.2], 300, &|x| if (x[0] * 7.).fract() > 0.7 { f64::NEG_INFINITY } else { -(x[0] - 0.62).powi(2) - (x[1] - 0.6).powi(2) });
         println!("{x:.4?} in {n} tries");
         assert!((x[0] - 0.62).abs() < 0.01 && (x[1] - 0.6).abs() < 0.01);

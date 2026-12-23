@@ -386,7 +386,9 @@ impl Thruster {
         if path > 1. { notes.push(Note::untested("Electrons hardly collide here, so heat runs along the field from the source. The band reaches to that case.")) }
         if !(perfect || flat) && o.alfven_mach < 1. { notes.push(Note::untested("At the end of the calculation the field still holds the plasma. How a plasma lets go is not settled physics; the band shows what ending the nozzle earlier or later does.")) }
         notes.push(Note::aside("The power counted is what the plasma carries when it enters. What a source wastes in making the plasma is not included."));
-        Answer { refused: None, numbers, ledger: l, converged: o.converged && l.thrust.is_finite(), steps: o.steps, seconds: clock.elapsed().as_secs_f64(), profile: vec![], curves: o.curves(), validity, notes, detail: Detail::Plasma(Box::new(o)) }
+        let apart = if perfect || flat { 0. } else { ((o.enters + o.on_coils + o.own_field) / o.leaves - 1.).abs() };
+        let refused = (apart > 0.05).then(|| format!("two ways of adding up the thrust, from the exhaust and from the push on the coils, differ by {:.0}%: the grid is too coarse for this plasma, or it is too wide for its coils", 100. * apart));
+        Answer { refused, numbers, ledger: l, converged: o.converged && l.thrust.is_finite(), steps: o.steps, seconds: clock.elapsed().as_secs_f64(), profile: vec![], curves: o.curves(), validity, notes, detail: Detail::Plasma(Box::new(o)) }
     }
     fn numbers(&self, l: &Ledger, enters: f64) -> Numbers {
         [("isp_vac", l.thrust / l.mdot / G0), ("thrust_vac", l.thrust), ("mdot", l.mdot), ("efficiency", l.eta()), ("efficiency_steerable", l.eta_steerable()), ("nozzle_gain", l.thrust / enters - 1.), ("energy_per_kg", l.available / l.mdot), ("power", l.available)].map(|(k, v)| (k.to_string(), v)).into()

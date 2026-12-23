@@ -363,8 +363,9 @@ impl<'a, const N: usize, M: Medium<N>> Flow<'a, N, M> {
             let ramp = if self.warm { 20. * 1.3f64.powi(s as i32) } else if s <= 20 { 1. * 1.3f64.powi(s as i32) } else { 5. * 1.3f64.powi(s as i32 - 20) };
             let r = self.step(ramp.min(top), s % every == 0 || s <= 60, sweeps, par);
             if !r.is_finite() { return Settled { steps: s, change: f64::NAN, converged: false } }
+            // At every step: on a fine grid ten of them take a second or more.
+            if stop.is_some_and(|x| x.load(Relaxed)) { return Settled { steps: s, change, converged: false } }
             if s % 10 == 0 {
-                if stop.is_some_and(|x| x.load(Relaxed)) { return Settled { steps: s, change, converged: false } }
                 let t = watch(self);
                 let mass: f64 = [Side::Inlet, Side::Exit, Side::Free, Side::Jet].iter().map(|k| self.through(*k)[0]).sum();
                 let scale = self.through(Side::Inlet)[0].abs();

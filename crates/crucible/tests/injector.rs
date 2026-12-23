@@ -78,10 +78,16 @@ fn full_size_injectors_match_firings() {
     assert!((triplet - 0.995).abs() < 0.015, "{triplet}");
     assert!((doublet - 0.935).abs() < 0.03, "{doublet}");
 }
+/// Processor time of this thread [s]: what the work costs, however many other programs share the machine.
+fn cost() -> f64 {
+    let mut t = libc::timespec { tv_sec: 0, tv_nsec: 0 };
+    assert_eq!(unsafe { libc::clock_gettime(libc::CLOCK_THREAD_CPUTIME_ID, &mut t) }, 0);
+    t.tv_sec as f64 + 1e-9 * t.tv_nsec as f64
+}
 #[test]
 fn fast_enough() {
-    // The best of several tries: a busy machine slows some of them, never speeds one up.
-    let one = || { let t = std::time::Instant::now(); burn(&Injector::new(Element::LikeDoublet, GasSide::None), &kerosene(), 6e6, FLOW, &chamber(0.025, 3., 0.3), 20.); t.elapsed().as_secs_f64() };
+    let one = || { let t = cost(); burn(&Injector::new(Element::LikeDoublet, GasSide::None), &kerosene(), 6e6, FLOW, &chamber(0.025, 3., 0.3), 20.); cost() - t };
     let best = (0..8).map(|_| one()).fold(f64::MAX, f64::min);
+    println!("{best:.4} s of processor time");
     assert!(best < if cfg!(debug_assertions) { 3. } else { 0.1 }, "{best} s");
 }
