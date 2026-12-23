@@ -54,6 +54,35 @@ fn real_engines_pass_the_checks() {
     assert!(n >= 5);
 }
 
+/// The same numbers, to the last bit, on one core and on several: the answer must not depend on the computer.
+#[test]
+fn cores_do_not_matter() {
+    let mut engines: Vec<Case> = ["hydrogen-oxygen", "aerospike"].iter().map(|n| Case::read(&std::fs::read_to_string(format!("{}/../../engines/{n}.json", env!("CARGO_MANIFEST_DIR"))).unwrap()).unwrap()).collect();
+    engines.push(Family::MagneticNozzle.example());
+    for (c, nr) in engines.iter().zip([32, 24, 12]) {
+        let on = |cores: usize| rayon::ThreadPoolBuilder::new().num_threads(cores).build().unwrap().install(|| { let o = c.solve(&Assumptions::default(), &Solve { nr, parallel: cores > 1, ..Default::default() }); (o.get("isp_vac").to_bits(), o.steps) });
+        let one = on(1);
+        println!("{}: {} s in {} steps", c.name(), f64::from_bits(one.0), one.1);
+        assert_eq!([on(3), on(8)], [one; 2], "{}", c.name());
+    }
+}
+
+/// The same numbers whatever was solved before: tables are shared between engines, so they must not carry traces of the one that asked first.
+#[test]
+fn earlier_engines_do_not_matter() {
+    let solve = |input: &str, v: f64| {
+        let mut e = Family::Gas.example();
+        e.input(input).unwrap().set(&mut e, v);
+        e.solve(&Assumptions::default(), &Solve { nr: 8, ..Default::default() }).get("isp_vac").to_bits()
+    };
+    let first = solve("expansion", 40.);
+    // Enough other mixtures to push the shared tables out, then a neighbor that makes them anew. This one used to change the last digits, and
+    // where a flow has two near-equal ways to come to rest, last digits decide.
+    for k in 0..14 { solve("mixture_ratio", 3. + 0.1 * k as f64); }
+    solve("expansion", 42.);
+    assert_eq!(solve("expansion", 40.), first);
+}
+
 /// Numbers are shown as finely as they are known.
 #[test]
 fn numbers_are_rounded_to_what_is_known() {

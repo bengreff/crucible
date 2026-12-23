@@ -37,15 +37,16 @@ impl LayerTable {
         let first = (p_lo.ln() / DL).floor();
         let nl = (((chamber.p * 1.05).ln() / DL).ceil() - first) as usize + 1;
         let p = chamber.p.log2().ceil().exp2();
-        let cold = gas.at_pt(p, 220., chamber);
+        let from = start(gas);
+        let cold = gas.at_pt(p, 220., &from);
         let dh = rung_up(1.05 * (chamber.h - cold.h), 8.) / 255.;
-        SHELF.get((who(gas), [first, p, dh].map(f64::to_bits), nl), || Self::over(gas, chamber, first * DL, DL, nl, cold.h, dh, 256))
+        SHELF.get((who(gas), [first, p, dh].map(f64::to_bits), nl), || Self::over(gas, &from, first * DL, DL, nl, cold.h, dh, 256))
     }
     #[allow(clippy::too_many_arguments)]
-    fn over(gas: &Mixture, chamber: &State, l0: f64, dl: f64, nl: usize, h0: f64, dh: f64, nh: usize) -> Self {
+    fn over(gas: &Mixture, from: &State, l0: f64, dl: f64, nl: usize, h0: f64, dh: f64, nh: usize) -> Self {
         let d = crate::table::rows(nl, |i| {
-            // Each row starts from the same place whichever engine asked: a hot gas at this pressure.
-            let mut st = gas.at_pt((l0 + i as f64 * dl).exp(), 3000., chamber);
+            // Each row starts from a hot gas at this pressure.
+            let mut st = gas.at_pt((l0 + i as f64 * dl).exp(), 3000., from);
             let p = (l0 + i as f64 * dl).exp();
             let mut row = vec![[0.; 4]; nh];
             for j in (0..nh).rev() {

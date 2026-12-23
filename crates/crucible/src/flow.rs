@@ -7,7 +7,7 @@
 //! What flows is a `Medium`: a hot gas here, a magnetized plasma in `plasma.rs`. What surrounds it is a rule for boundary faces.
 use crate::{mesh::*, table::{Isentrope, Table}};
 use rayon::prelude::*;
-use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering::Relaxed};
 
 /// A medium described by `N` numbers per cell. `w` holds the primitive ones (density first, then velocity along z and r),
 /// `u` the conserved ones per volume.
@@ -58,6 +58,8 @@ pub struct Flow<'a, const N: usize, M: Medium<N>> {
     /// than its sound, needs about 20 to settle at all.
     pub sweeps: usize,
     warm: bool,
+    /// Every cell touches only the next ones in its row and column of one block, numbered row by row.
+    in_rows: bool,
     fx: Vec<[f64; N]>,
     lam: Vec<f64>,
     res: Vec<[f64; N]>,
@@ -104,7 +106,9 @@ impl<'a, const N: usize, M: Medium<N>> Flow<'a, N, M> {
     pub fn new(mesh: Mesh, medium: &'a M, edge: Boundary<'a, N>, w: Vec<[f64; N]>) -> Self {
         let (nf, nc) = (mesh.faces.len(), mesh.cells.len());
         assert_eq!(w.len(), nc);
-        Self { mesh, medium, edge, w, first_order: false, cfl: 1000., sweeps: 2, warm: false, jl: vec![], jr: vec![], inv: vec![], fx: vec![[0.; N]; nf], lam: vec![0.; nf], res: vec![[0.; N]; nc] }
+        let nj = mesh.nj as u32;
+        let in_rows = mesh.ni * mesh.nj == nc && mesh.faces.iter().filter(|f| f.r < AXIS).all(|f| { let (a, b) = (f.l.min(f.r), f.l.max(f.r)); b - a == nj || (b - a == 1 && a / nj == b / nj) });
+        Self { mesh, medium, edge, w, first_order: false, cfl: 1000., sweeps: 2, warm: false, in_rows, jl: vec![], jr: vec![], inv: vec![], fx: vec![[0.; N]; nf], lam: vec![0.; nf], res: vec![[0.; N]; nc] }
     }
     /// Take over another solution of (nearly) the same engine, by interpolation between cell centers along and across the flow.
     pub fn restart_from<const K: usize, O: Medium<K>>(&mut self, other: &Flow<K, O>) {
@@ -272,6 +276,47 @@ impl<'a, const N: usize, M: Medium<N>> Flow<'a, N, M> {
         });
         (self.jl, self.jr, self.inv) = (left, right, inv);
     }
+    /// The change of cell `c` that balances it, given its neighbors' changes.
+    #[inline(always)]
+    fn relax(&self, c: usize, change: impl Fn(usize) -> [f64; N]) -> [f64; N] {
+        let m = &self.mesh;
+        let mut rhs = self.res[c];
+        let tie = M::TIED.map(|_| self.medium.tied(&self.w[c], c));
+        for k in m.of[c] {
+            let f = &m.faces[k as usize];
+            if f.r == NONE || f.s == 0. { continue }
+            let mine = f.l as usize == c;
+            let d = change(if mine { f.r } else { f.l } as usize);
+            let (j, sg) = if mine { (&self.jr[k as usize], 1.) } else { (&self.jl[k as usize], -1.) };
+            for p in 0..N { for q in 0..N { rhs[p] -= sg * j[p][q] * d[q] } }
+            if let (Some(t), Some(row)) = (&tie, M::TIED) { let x: f64 = (0..N).map(|q| j[row][q] * d[q]).sum(); for p in 0..N { rhs[p] += sg * t[p] * x } }
+        }
+        let i = &self.inv[c];
+        std::array::from_fn(|p| (0..N).map(|q| i[p][q] * rhs[q]).sum())
+    }
+    /// The sweeps on several cores, with the very numbers one core gives. A cell needs the new values of the cells before it, along the flow
+    /// and across it, so tiles along a diagonal can be done side by side once the diagonal before is finished. (Blocks that see each other's
+    /// last values are simpler, but took up to three times the steps, and the answer hung on the number of cores.)
+    fn sweep_in_tiles(&self, dw: &mut [[f64; N]], sweeps: usize) {
+        let (ni, nj) = (self.mesh.ni, self.mesh.nj);
+        let (long, wide) = (24, 12);
+        let (a, b) = (ni.div_ceil(long), nj.div_ceil(wide));
+        let now: Vec<[AtomicU64; N]> = dw.iter().map(|d| std::array::from_fn(|q| AtomicU64::new(d[q].to_bits()))).collect();
+        let get = |o: usize| -> [f64; N] { std::array::from_fn(|q| f64::from_bits(now[o][q].load(Relaxed))) };
+        let one = |c: usize| { let d = self.relax(c, get); for q in 0..N { now[c][q].store(d[q].to_bits(), Relaxed) } };
+        for sweep in 0..2 * sweeps {
+            let back = sweep % 2 == 1;
+            for d in 0..a + b - 1 {
+                let d = if back { a + b - 2 - d } else { d };
+                (d.saturating_sub(a - 1)..d.min(b - 1) + 1).into_par_iter().with_max_len(1).for_each(|y| {
+                    let x = d - y;
+                    let (rows, across) = (x * long..((x + 1) * long).min(ni), y * wide..((y + 1) * wide).min(nj));
+                    if back { for i in rows.rev() { for j in across.clone().rev() { one(i * nj + j) } } } else { for i in rows { for j in across.clone() { one(i * nj + j) } } }
+                });
+            }
+        }
+        for (d, n) in dw.iter_mut().zip(now) { *d = n.map(|x| f64::from_bits(x.into_inner())) }
+    }
     /// One implicit step: the linearized balance solved by a few sweeps with and against the flow. Returns the root-mean-square
     /// relative imbalance of mass per cell crossing time.
     pub fn step(&mut self, cfl: f64, fresh: bool, sweeps: usize, par: bool) -> f64 {
@@ -279,35 +324,12 @@ impl<'a, const N: usize, M: Medium<N>> Flow<'a, N, M> {
         if fresh || self.inv.is_empty() { self.linearize(cfl, par) }
         let m = &self.mesh;
         let nc = m.cells.len();
-        // Blocks of cells are solved side by side; each block sees its neighbors' last values.
-        let blocks = if par { (nc / 1500).clamp(1, rayon::current_num_threads()) } else { 1 };
-        let size = nc.div_ceil(blocks);
         let mut dw = vec![[0.; N]; nc];
-        let mut old = vec![];
-        for sweep in 0..2 * sweeps {
-            if blocks > 1 { old.clone_from(&dw) }
-            let old = &old;
-            dw.par_chunks_mut(size).enumerate().for_each(|(b, dw)| {
-                let from = b * size;
-                let to = from + dw.len();
-                let mut one = |c: usize| {
-                    let mut rhs = self.res[c];
-                    let tie = M::TIED.map(|_| self.medium.tied(&self.w[c], c));
-                    for k in m.of[c] {
-                        let f = &m.faces[k as usize];
-                        if f.r == NONE || f.s == 0. { continue }
-                        let mine = f.l as usize == c;
-                        let o = if mine { f.r } else { f.l } as usize;
-                        let d = if o < from || o >= to { &old[o] } else { &dw[o - from] };
-                        let (j, sg) = if mine { (&self.jr[k as usize], 1.) } else { (&self.jl[k as usize], -1.) };
-                        for p in 0..N { for q in 0..N { rhs[p] -= sg * j[p][q] * d[q] } }
-                        if let (Some(t), Some(row)) = (&tie, M::TIED) { let x: f64 = (0..N).map(|q| j[row][q] * d[q]).sum(); for p in 0..N { rhs[p] += sg * t[p] * x } }
-                    }
-                    let i = &self.inv[c];
-                    dw[c - from] = std::array::from_fn(|p| (0..N).map(|q| i[p][q] * rhs[q]).sum());
-                };
-                if sweep % 2 == 0 { (from..to).for_each(&mut one) } else { (from..to).rev().for_each(&mut one) }
-            });
+        if par && self.in_rows && nc > 2000 && rayon::current_num_threads() > 1 { self.sweep_in_tiles(&mut dw, sweeps) } else {
+            for sweep in 0..2 * sweeps {
+                let mut one = |c: usize| dw[c] = self.relax(c, |o| dw[o]);
+                if sweep % 2 == 0 { (0..nc).for_each(&mut one) } else { (0..nc).rev().for_each(&mut one) }
+            }
         }
         let mut sum = 0.;
         for c in 0..nc {

@@ -42,6 +42,9 @@ pub fn rung_up(x: f64, rungs: f64) -> f64 { ((x.log2() * rungs).ceil() / rungs).
 pub type Who = (Vec<String>, [u64; MAX_EL], Option<Vec<u64>>);
 pub fn who(gas: &Mixture) -> Who { (gas.species.iter().map(|s| s.name.clone()).collect(), gas.b.map(f64::to_bits), gas.frozen.as_ref().map(|v| v.iter().map(|x| x.to_bits()).collect())) }
 
+/// Where every shared table's iterations begin, whichever engine asks.
+pub fn start(gas: &Mixture) -> State { gas.at(3000., 1., None) }
+
 pub const NODES_PER_OCTAVE: usize = 32;
 pub const N_E: usize = 640;
 
@@ -89,7 +92,8 @@ impl Table {
         let (lo, hi) = (rho_lo.log2().floor().exp2(), rho_hi.log2().ceil().exp2());
         let t_lo = (1. / rung_up(1. / t_lo, 4.)).max(5.);
         let p = near.p.log2().floor().exp2();
-        let e_lo = gas.at_pt(p, t_lo, near).e;
+        // Found from a fixed start: from the engine that happens to ask first, its last digits would differ from run to run.
+        let e_lo = gas.at_pt(p, t_lo, &start(gas)).e;
         let span = rung_up(e_hi - e_lo, 8.);
         SHELF.get((who(gas), [lo, hi, p, t_lo, span].map(f64::to_bits)), || Self::build(gas, lo, hi, e_lo, e_lo + span))
     }

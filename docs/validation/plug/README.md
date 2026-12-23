@@ -16,5 +16,5 @@
 - Wall pressure is right within 0.055 of chamber pressure. The waves sit in the right places and are too strong: our jet edge does not mix with the air.
 - **The plug cut to nothing gives no answer from 20 cells across up** (14 of the 47 high-pressure points; all settle at 18 and below). The flow is not the problem: at pressure ratio 280 thrust reads 20,943 N at 18 cells and 20,945, 20,944, 20,939 and
   20,919 N at 20, 24, 28 and 32, none of which met the settling test. A small ripple where the jet turns the corner is the likely cause (guess).
-- One point is not repeatable: the full plug at pressure ratio 4.03 settles at either 1,746 or 1,753 N from the same code. The cause was not looked for.
+- The full plug at pressure ratio 4.03 used to settle at either 1,746 or 1,753 N from the same code: the flow there has two near-equal ways to come to rest, and the number of cores and the order of the runs tipped it. Since 22 December 2026 neither can change any answer (tests `cores_do_not_matter`, `earlier_engines_do_not_matter`), so it always gives the same one. The 0.4% between the two is real doubt about this point.
 - All of this is cold gas and a full ring; real designs are mostly rows of separate small nozzles.
