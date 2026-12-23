@@ -11,5 +11,15 @@
 
 **What the misses mean**
 - Order right in all six, size within 0.5 points RMS, on differences of 2.5 to 5%.
-- **The 29 degree cone loses 0.4 to 0.8 points more in the test than ours.** Not explained. The throat arc is not the cause: anything from 0.8 to
-  2.5 throat radii moves the difference from the 25 degree cone by 0.3 points at most. The report used one flow coefficient for all three cones; a difference between them would show up here (guess). The simple rule (1 + cos)/2 misses it the same way.
+- **The 29 degree cone loses 0.4 to 0.8 points more in the test than ours. The report's own wall pressures say this is not the divergence.** Its fig. 8 gives the measured push on each cone past the throat, near area ratio 10. As a part of the thrust
+  coefficient (read off within 0.002, which is 0.13 points; ours from 32 cells, carried to an endless grid):
+
+| Cone | measured: whole, past the throat, up to the throat | ours: past the throat, up to the throat |
+|---|---|---|
+| 15.3 degrees | 1.632, 0.377, 1.255 | 0.352, 1.250 |
+| 25 degrees | 1.589, 0.335, 1.255 | 0.304, 1.253 |
+| 29 degrees | 1.549, 0.300, 1.249 | 0.276, 1.253 |
+
+  From 15.3 to 29 degrees the push past the throat falls by 0.077 in the test and by 0.077 in ours. What disagrees is the 25 degree cone's push, 0.006 high (0.4 points), and the 29 degree cone's part up to the throat, 0.006 low (0.35 points), where
+  the cone's angle cannot act yet. The report measured one flow coefficient for all three nozzles, called it 1% too low, and gave throat diameters to 0.01 in (0.15% in area). An error of that size in one nozzle's throat is enough (likely, not proven).
+- Every measured push is 0.024 to 0.031 above ours. That is common to all cones and drops out of a difference. The condensing water raises the pressure in the test.

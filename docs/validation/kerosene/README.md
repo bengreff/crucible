@@ -8,5 +8,6 @@
 
 **What the misses mean**
 - **c* efficiency is right within half a point.**
-- **Throat heat flux is right at 8.9 MPa and 1.15 to 1.6 times too high at 4.3 MPa, worst at the fuel-rich end.** The report found soot on the wall. These runs assume a clean wall; the program can add a carbon layer
+- **Throat heat flux is right at 8.9 MPa and 1.15 to 1.6 times too high at 4.3 MPa, worst at the fuel-rich end.** The report found soot on the wall and puts the
+  coated wall's heat coefficient about 40% below a clean one's; ours needs 24%, so soot alone is enough. Calming by the throat is not it: the acceleration never reaches where that begins. These runs assume a clean wall; the program can add a carbon layer
   (`cooling.rs`), but its constant comes from this same report, so using it here would prove nothing.

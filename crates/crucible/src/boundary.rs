@@ -115,8 +115,8 @@ pub struct Options {
     pub acceleration: bool,
     /// The four numbers of `CALMING`; the error band varies them through `calming`.
     pub calming: [f64; 4],
-    /// Whether the layer is calmed so. None: yes, unless the engine burns a liquid spray (decided in `engine::run`). `Station::survives` is
-    /// worked out either way.
+    /// Whether the layer is calmed so. None: yes here, and in `engine::run` only for engines known to be fed with gas. `Station::survives`
+    /// is worked out either way.
     pub calm: Option<bool>,
     /// How turbulence is worked out.
     pub model: Turbulence,
@@ -129,6 +129,7 @@ pub struct Options {
 /// Checked, not fitted, on a gas-fed hydrogen engine at 2.4 to 6.9 MPa (docs/validation/hydrogen_gas): right at the low end, too little
 /// calming at the high end. Not used for engines that burn a liquid spray: a hydrogen and liquid oxygen chamber (NASA TN D-6638, 14 firings
 /// at 1 to 6 MPa, docs/validation/film) stayed turbulent under acceleration that calms heated air. Only that one chamber says so.
+/// None of these runs had a pressure rise; where one would lift a laminar layer off the wall, the calming ends at once (assumed).
 /// The form, a local target approached over a length in layer thicknesses, is of the kind of the lag equations in STAN5 (NASA CR-2742, 1976).
 pub const CALMING: [f64; 4] = [4.7e-6, 8.6e-6, 6.4, 590.];
 /// The same with the acceleration counted this many times: 1 is the measured average, 0 never calms.
@@ -269,6 +270,8 @@ pub fn march_seen(gas: &dyn LayerGas, edge: &[Edge], wall: &[Wall], opt: Options
             let target = ((all - me / re / (e.u * e.u) * due_dx) / (all - starts)).clamp(0., 1.);
             let thick: f64 = out.last().map_or(1., |l: &Station| l.delta);
             share = target + (share - target) * (-(e.x - edge[k - 1].x) / (thick * if target < share { down } else { up })).exp();
+            // Where the pressure rises so fast that a laminar layer would leave the wall (Thwaites, 1949), a calmed one turns turbulent at once.
+            if out.last().is_some_and(|l: &Station| re / me * l.theta * l.theta * due_dx < -0.09) { share = 1. }
         }
         let alive = if opt.calm.unwrap_or(true) { share } else { 1. };
         let mut start_carrying = false;

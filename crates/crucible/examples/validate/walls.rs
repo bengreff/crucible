@@ -133,12 +133,13 @@ impl Solved {
         let th = ed.iter().min_by(|a, b| a.r.total_cmp(&b.r)).unwrap();
         Solved { k, re: 2. * th.r * th.u / nu(th), lt, ed, z, wall: w, t, o }
     }
-    /// Left open, an engine that burns a spray is not calmed, as in `engine::run`.
-    pub fn used(&self, o: Options) -> Options { Options { calm: Some(o.calm.unwrap_or(!self.t.e.sprays())), ..o } }
+    /// Left open, only what is fed with gas is calmed, as in `engine::run`. The air nozzles name no propellant.
+    fn gas(&self) -> bool { self.t.e.flows.is_empty() || self.t.e.gas_fed() }
+    pub fn used(&self, o: Options) -> Options { Options { calm: Some(o.calm.unwrap_or(self.gas())), ..o } }
     /// Ours over measured, station by station, with the ends of the program's own band.
     pub fn banded(&self) -> Vec<[f64; 3]> {
         let d = Options::default();
-        let ends = if self.t.e.sprays() { vec![Options { calm: Some(true), ..d }] } else { vec![Options { calming: calming(0.), ..d }, Options { calming: calming(1.5), ..d }] };
+        let ends = if !self.gas() { vec![Options { calm: Some(true), ..d }] } else { vec![Options { calming: calming(0.), ..d }, Options { calming: calming(1.5), ..d }] };
         let (mid, lo, hi) = (ratio(self, d), ratio(self, Options { eddy_scale: 0.8, ..d }), ratio(self, Options { eddy_scale: 1.2, ..d }));
         let calm: Vec<Vec<f64>> = ends.into_iter().map(|o| ratio(self, o)).collect();
         (0..mid.len()).map(|k| { let c = |up: f64| calm.iter().map(|v| up * (v[k] - mid[k])).fold(0., f64::max); [mid[k], lo[k] - c(-1.), hi[k] + c(1.)] }).collect()

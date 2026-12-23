@@ -134,7 +134,7 @@ pub fn causes(s: &Spec, a: &Assumptions) -> Vec<Cause> {
     }
     // How much the throat's acceleration calms the wall layer. Fed with gas: not at all, or as if it were 1.5 times stronger. Burning a
     // spray: as much as if it were fed with gas. And fully laminar for engines whose layer is thin enough for that.
-    if turbulent { v.push(model("calmed", "how calm the wall layer is", if !s.engine().sprays() { vec![End::Model("calmed", 0.), End::Model("calmed", 1.5), End::Model("laminar", 1.)] } else { vec![End::Model("calmed", 1.), End::Model("laminar", 1.)] }, true, same("both use the same model of the wall layer"))); }
+    if turbulent { v.push(model("calmed", "how calm the wall layer is", if s.engine().gas_fed() { vec![End::Model("calmed", 0.), End::Model("calmed", 1.5), End::Model("laminar", 1.)] } else { vec![End::Model("calmed", 1.), End::Model("laminar", 1.)] }, true, same("both use the same model of the wall layer"))); }
     v
 }
 pub fn applies(a: &Answer, model: &str) -> bool { model != "laminar" || a.gas().is_some_and(|o| doubtful_layer(o).is_some()) }
@@ -335,7 +335,7 @@ fn notes(spec: &Spec, o: &Outcome) -> Vec<Note> {
         say(Note::untested(format!("The wall layer is so thin for its speed that it may be laminar in places (Reynolds over Mach number {x:.0}, below 300). Friction and wall heat are computed as fully turbulent and may be well too high; the band reaches to the laminar answer.")));
     } else if let Some(l) = o.layer.get(throat).filter(|l| l.survives < 0.95) {
         let left = 100. * l.survives;
-        say(Note::untested(if !spec.engine().sprays() {
+        say(Note::untested(if spec.engine().gas_fed() {
             format!("Acceleration through the throat calms the wall layer here: {left:.0}% of its turbulence is left at the throat, by a rule measured on heated air in cooled nozzles. On a gas-fed hydrogen engine it gave the wall heat within 3% at 2.4 MPa and 46% too high at 6.9 MPa. The band reaches from no calming to calming 1.5 times as strong.")
         } else {
             format!("In an engine fed with gas, a throat this small or at this pressure would calm the wall layer and leave {left:.0}% of its turbulence. The one chamber measured with a liquid spray stayed fully turbulent, so this one is computed that way; the band reaches to the calmed answer.")

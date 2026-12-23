@@ -7,18 +7,34 @@
 `data.md`: conditions, definitions, errors, other reports looked at. `contour_*`, `stations_*`, `wall_temperature_*`, `plate_kearney_*`: inputs. `heat_*.csv`, `plate_stanton.csv`: measurements. `result.csv`: ours.
 
 **What the misses mean**
-- **At 1.1 and 2.1 MPa the heat is right on average, with 32% RMS. Below 0.8 MPa it is about twice too high.** Both nozzles go quiet below throat Reynolds numbers of 1.3 million (30 degrees) to 2 million (60 degrees). The program's wall
-  layer takes its turbulence from the local flow and cannot remember that the throat calmed it.
-- **Small engines and cold gas are where this matters.** For them the program's band reaches down to a calmed layer.
+- **Below 0.8 MPa both nozzles go quiet, and so now does ours, not quite enough.** Heat was 84% too high on average and 131% RMS; now 20% and 54%. The 60 degree entry stays 10 to 60% too high, the 30 degree one is within 20%.
+- At 1.1 and 2.1 MPa 7% low, 29% RMS (was 1% low, 32%). The rule takes away a little too much at 2.1 MPa.
+- The flat wall is not calmed by the rule: its acceleration stays below where the rule begins. Miss as before, 24% RMS.
 
-**Three other models were tried on 22 December 2026; none became the default** (RMS error)
+**The rule** (`boundary.rs`, `CALMING`): where the acceleration K = nu/u2 du/dx passes 4.7 millionths, turbulence begins to fade; past 8.6 millionths none would be left. It fades over 6 layer thicknesses and comes back over about 590, so a layer
+calmed ahead of the throat stays calm far past it. The four numbers were fitted to these two nozzles and JPL's 20 runs (`../heat_flux_jpl`), 32 runs in all and no engine. Typical error of a run: a factor of 1.64 without the rule, 1.39 with it.
+Redo it with `cargo run --release --example wall_models fit`.
 
-| Model | These two nozzles | Flat accelerated wall | JPL nozzle (`../heat_flux_jpl`) |
-|---|---|---|---|
-| in use: turbulence from the local flow | 108% | 24% | 12% |
-| turbulence carried along (Jones and Launder) | 50% | 7% | 34% |
-| lagging wall damping (STAN5) | 114% | 11% | not recorded |
-| fading share, four numbers fitted to these two nozzles (`examples/fade_fit.rs`) | 45% | 21% | 41% |
+**What it does to runs it never saw** (wall heat, mean miss)
 
-Whatever fixes these nozzles spoils JPL's. JPL's air came out of a burner, these nozzles' out of a quiet pipe, so how rough the incoming gas is probably decides. A rocket chamber is more like JPL's, so the turbulent model stays the central
-answer, and the fitted fading model (`boundary.rs`) marks the other end of the band. **That is what was learned from this case.**
+| Runs | never calmed | with the rule |
+|---|---|---|
+| gas-fed hydrogen engine, 2.4 MPa (`../hydrogen_gas`) | +89% | +1% |
+| the same engine, 4.5 to 5.2 MPa | +63% | +34% |
+| the same engine, 6.9 MPa | +50% | +46% |
+| hydrogen and liquid oxygen chamber, 1 to 3 MPa (`../film`) | +9% | **-40%** |
+| the same chamber, 3.6 to 6 MPa | +1% | **-22%** |
+
+**So the rule is used for engines fed with gas and not for those that burn a liquid spray.** That chamber stayed turbulent down to 1 MPa under an acceleration that calms heated air. The likely reason is that burning drops keep stirring the layer
+(guess). It rests on one chamber: 14 firings. For sprays the band reaches down to the calmed answer; for gas it runs from no calming to calming 1.5 times as strong.
+
+**Other models tried on 22 December 2026, none kept**
+
+| Model | Why not |
+|---|---|
+| a rule in wall units (pressure gradient over wall friction), fitted to the same 32 runs | fits air as well and leaves the chamber alone, but does nothing for the gas-fed engine (+88%) |
+| one energy budget for the whole layer (McDonald and Fish; NASA CR-2370, 1974), its published numbers unchanged | right on flat plates, then calms the chamber by up to 58% and still leaves these nozzles 51% high |
+| turbulence carried along (Jones and Launder) | these nozzles 56% RMS, but JPL's at high pressure 29% low |
+| lagging wall damping (STAN5) | no better here than no calming |
+
+The code of the energy budget is in git at `fabea41`; the last two are still choices in `boundary.rs`.

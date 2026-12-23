@@ -69,8 +69,8 @@ pub enum Plug {
     Walls { inner: Vec<[f64; 2]>, outer: Vec<[f64; 2]>, throat: usize, beyond: Vec<[f64; 2]> },
 }
 impl Engine {
-    /// Whether any propellant goes in as a liquid.
-    pub fn sprays(&self) -> bool { let gases = &crate::thermo::library().gas; self.flows.iter().any(|f| gases.iter().all(|g| g.name != f.0)) }
+    /// Whether every propellant is known to go in as a gas. An engine that does not name its propellants is not taken to.
+    pub fn gas_fed(&self) -> bool { let gases = &crate::thermo::library().gas; !self.flows.is_empty() && self.flows.iter().all(|f| gases.iter().any(|g| g.name == f.0)) }
     pub fn chamber(supply: Supply, p0: f64, c: &Chamber, wall_t: Option<f64>, regenerative: bool) -> Self {
         Self { supply, p0, contour: c.contour(), wall_t: wall_t.map(|t| (0., t)).into_iter().collect(), regenerative, cooling: None, flows: vec![], plug: None }
     }
@@ -338,8 +338,8 @@ pub const CLOSED_WAKE: [f64; 3] = [0.49, 0.36, 0.64];
 pub const OPEN_WAKE: f64 = 1.05;
 
 pub fn run(e: &Engine, s: &Settings) -> Outcome {
-    // Burning sprays keep the wall layer stirred; gas feeds let the throat calm it (see `boundary::CALMING`).
-    let s = &Settings { layer: Options { calm: Some(s.layer.calm.unwrap_or(!e.sprays())), ..s.layer }, ..*s };
+    // Gas feeds let the throat calm the wall layer; burning sprays keep it stirred (see `boundary::CALMING`).
+    let s = &Settings { layer: Options { calm: Some(s.layer.calm.unwrap_or(e.gas_fed())), ..s.layer }, ..*s };
     let c = &e.contour;
     let (rt, eps) = (c.throat().1, c.expansion());
     let at = PI * rt * rt;
@@ -417,8 +417,8 @@ pub fn run(e: &Engine, s: &Settings) -> Outcome {
         walls_of.iter().map(|side| {
             let (ed, at) = (edges(f, &g.isen, *side, throat_t), places(f, *side));
             let layer = march(lt, &ed, &wall_states(wall_t, &at, &ed, lt), s.layer);
-            // A layer that could not be computed must never pass as a thin one.
-            if layer.iter().any(|l| !(l.disp.is_finite() && l.tau.is_finite() && l.q.is_finite())) { broken.set(true) }
+            // A layer that could not be computed must never pass as a thin one. Nowhere does a gas rub harder than it presses.
+            if layer.iter().zip(&ed).any(|(l, q)| !(l.disp.is_finite() && l.tau.abs() < q.p && l.q.is_finite())) { broken.set(true) }
             WallLine { side: *side, heat: heat_of(&layer, &ed), lacking: ed.iter().zip(&layer).map(|(q, l)| g.isen.at(q.p).0 * q.u * q.u * l.theta).collect(), p: ed.iter().map(|q| q.p).collect(), at, layer }
         }).collect()
     };

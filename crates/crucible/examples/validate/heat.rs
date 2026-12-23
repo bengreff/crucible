@@ -40,6 +40,7 @@ fn quiet(ask: &Ask) -> Vec<Point> {
         wall_t.extend(temps.iter().map(|q| (num(q, "x_cm") * 0.01, num(q, &format!("Tw_K_P0_{col}")))));
         let e = walled(air(*t), p * 1e4, Contour { z, r }, wall_t);
         let one = |layer: Options| {
+            let layer = Options { calm: Some(true), ..layer };
             let o = run(&e, &Settings { nr: ask.nr.max(20), kinetics: false, layer, ..Default::default() });
             let line = |f: &dyn Fn(usize) -> f64| o.wall_p.iter().enumerate().map(|(k, w)| (w.0, f(k))).collect::<Vec<_>>();
             let (q, half) = (line(&|k| o.layer[k].q), line(&|k| 0.5 * o.edge_speed[k].powi(2)));
