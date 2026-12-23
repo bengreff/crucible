@@ -92,7 +92,8 @@ fn fit(all: &[Solved]) {
         println!("from {start:?}: K {:.2e} to {:.2e}, fades over {:.1} thicknesses, comes back over {:.0}: {fx:.4}", x[0], x[1], x[2], x[3]);
         found.push((fx, x));
     }
-    let best = found.into_iter().min_by(|a, b| a.0.total_cmp(&b.0)).unwrap().1;
+    let best = found.into_iter().min_by(|a, b| a.0.total_cmp(&b.0)).unwrap().1; compare(all, best) }
+fn compare(all: &[Solved], best: [f64; 4]) {
     for s in all { let g = |o| { let r = ratio(s, o); r.iter().sum::<f64>() / r.len() as f64 }; println!("{:34} K {:.1e} Re {:.1e}  in use {:.2}  refit {:.2}  laminar {:.2}", s.t.name, s.k, s.re, g(Options::default()), g(Options { model: Turbulence::Fading, fade: best, ..Default::default() }), g(Options { turbulent: false, ..Default::default() })) }
 }
 struct Solved { t: Test, lt: LayerTable, ed: Vec<Edge>, z: Vec<f64>, wall: Vec<Wall>, k: f64, re: f64 }
@@ -127,6 +128,7 @@ fn main() {
     models.extend([("b 1%", budget(0.01)), ("b 3%", budget(0.03)), ("b 10%", budget(0.1)), ("b 20%", budget(0.2))]);
     models.retain(|m| !args.iter().any(|a| a.starts_with("only=")) || args.iter().any(|a| a.strip_prefix("only=").is_some_and(|x| x.split(',').any(|x| x == m.0))));
     if args.iter().any(|a| a == "fit") { return fit(&solved) }
+    if args.iter().any(|a| a == "new") { return compare(&solved, [4.7e-6, 8.6e-6, 6.4, 590.]) }
     if let Some(who) = args.iter().find_map(|a| a.strip_prefix("trace=")) {
         for s in solved.iter().filter(|s| s.t.name.starts_with(who)) { for m in &models {
             let l = march(&s.lt, &s.ed, &s.wall, m.1);
