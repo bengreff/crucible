@@ -403,15 +403,15 @@ fn every_propellant_works() {
     assert!(bad.is_empty());
 }
 
-/// How long the quick look takes, by family, grid and use of the cores: the best of three. Run it alone: cargo test ... quick_looks -- --ignored --nocapture
+/// How long the quick look takes, as the window asks for it, by family and grid: the best of three. Run it alone: cargo test ... quick_looks -- --ignored --nocapture
 #[test]
 #[ignore]
 fn quick_looks() {
     for (name, text) in crate::guide::EXAMPLES {
         let c = Case::read(text).unwrap();
-        for (nr, parallel) in [(12, false), (12, true), (8, false), (8, true)] {
-            let took = (0..3).map(|_| { let t = Instant::now(); let o = crucible::assess::solve(&c, &Default::default(), &crucible::case::Solve { nr, parallel, ..Default::default() }).unwrap(); (t.elapsed().as_secs_f64(), o) }).min_by(|a, b| a.0.total_cmp(&b.0)).unwrap();
-            println!("{name:34} {nr:2} cells {} {:6.0} ms, Isp {:.2} s, {} steps", if parallel { "all cores" } else { "one core " }, 1e3 * took.0, took.1.numbers["isp_vac"], took.1.steps);
+        for nr in [12, 8] {
+            let took = (0..3).map(|_| { let t = Instant::now(); let o = case::quick(&c, &Default::default(), [101_325., 0., 0., 0.], nr, None).unwrap(); (t.elapsed().as_secs_f64(), o) }).min_by(|a, b| a.0.total_cmp(&b.0)).unwrap();
+            println!("{name:34} {nr:2} cells {:6.0} ms, Isp {:.2} s, {} steps", 1e3 * took.0, took.1.numbers["isp_vac"], took.1.steps);
         }
     }
 }

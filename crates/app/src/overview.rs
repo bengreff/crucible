@@ -94,16 +94,20 @@ fn chart(s: &Space, v: &[&Series], steer: bool, fit: bool) -> (Figure, Vec<(At, 
     }
     // Names beside the points, where they cover neither a point nor another name; the rest can be pointed at.
     let mut full: Vec<[f32; 4]> = place.iter().map(|(c, ..)| [c[0] - 4. * u, c[1] - 4. * u, c[0] + 4. * u, c[1] + 4. * u]).collect();
-    for (c, i, k) in &place {
+    // A line's own name goes first, so that it finds room before the names of its points.
+    let mut order: Vec<&(At, usize, usize)> = place.iter().collect();
+    order.sort_by_key(|(_, i, k)| k + 1 != v[*i].dots.len());
+    for (c, i, k) in order {
         let s = v[*i];
-        // Points on an upright line say which they are, since nothing else tells them apart.
+        // Points on an upright line say which they are, since nothing else tells them apart. Moved up or down, such a name would seem to belong
+        // to its neighbor, so it stands at the point's own height or not at all.
         let (last, upright) = (*k + 1 == s.dots.len(), s.line && !wide(s));
         if s.line && !last && !upright { continue }
         let t = if upright { if last { format!("{}: {}", s.name, s.dots[*k].mark) } else { s.dots[*k].mark.clone() } } else if s.line { s.name.clone() } else { s.dots[*k].name.clone() };
         let t = figure::cut(&t, 0.92 * g, 0.4 * (p.max[0] - p.min[0]));
         let (w, h) = (figure::width(&t, 0.92 * g), 1.05 * g);
         let gap = 8. * u;
-        for (x, y) in [(c[0] + gap, c[1]), (c[0] - gap - w, c[1]), (c[0] + gap, c[1] - 1.2 * g), (c[0] + gap, c[1] + 1.2 * g), (c[0] - gap - w, c[1] - 1.2 * g), (c[0] - gap - w, c[1] + 1.2 * g), (c[0] + gap, c[1] - 2.4 * g), (c[0] + gap, c[1] + 2.4 * g)] {
+        for (x, y) in [(c[0] + gap, c[1]), (c[0] - gap - w, c[1]), (c[0] + gap, c[1] - 1.2 * g), (c[0] + gap, c[1] + 1.2 * g), (c[0] - gap - w, c[1] - 1.2 * g), (c[0] - gap - w, c[1] + 1.2 * g), (c[0] + gap, c[1] - 2.4 * g), (c[0] + gap, c[1] + 2.4 * g)].into_iter().take(if upright && !last { 2 } else { 8 }) {
             let r = [x, y - 0.5 * h, x + w, y + 0.5 * h];
             if r[0] < p.min[0] || r[2] > p.max[0] || r[1] < p.min[1] || r[3] > p.max[1] || full.iter().any(|q| r[0] < q[2] && q[0] < r[2] && r[1] < q[3] && q[1] < r[3]) { continue }
             f.text([x, y], 0.92 * g, Hue::Text, -1, 0, t);

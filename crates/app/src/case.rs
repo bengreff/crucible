@@ -42,7 +42,7 @@ pub fn found(o: &Answer, a: Option<&Assessment>) -> Vec<Found> {
             more("peak_wall_k", "Hottest wall", "K", w.sites.iter().map(|s| s.t_peak).fold(0., f64::max), w.bands.get("peak_wall_k").map(|b| (b.lo(), b.hi())));
             if let Some(k) = w.circuits.first() { more("coolant_out", "Coolant leaves at", "K", k.t_out, None); more("coolant_drop", "Coolant pressure lost", "MPa", (k.p_in - k.p_out) / 1e6, None); }
         }
-        if let Some(b) = &o.base { more("base", "Push on the cut spike's end", "kN", b.force / 1e3, None); }
+        if let Some(b) = &o.base { more("base", "Push on the spike's end", "kN", b.force / 1e3, None); }
     }
     v
 }
