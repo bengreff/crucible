@@ -284,7 +284,8 @@ impl Run {
         // By what a try surely reaches: the worse for every bit its two grids disagree. A search would otherwise climb onto the grid's errors.
         let score = |k: usize| had.get(&format!("{mark}try {k}")).map(|p| p.values.get(&by.quantity).map_or(f64::NEG_INFINITY, |v| by.score(v[0]) - (v[2] - v[1])));
         let seeds: Vec<Vec<f64>> = seeds.iter().map(|s| s.iter().zip(&spans).map(|(v, (_, s))| (v - s.from) / (s.to - s.from)).collect()).collect();
-        let search::Tries { points: all, over, settled } = search::tries(&from, &seeds, most, &score);
+        let t = search::tries(&from, &seeds, most, &score);
+        let (all, over, settled) = (&t.points, t.over, t.settled);
         let v: Vec<Step> = all.iter().enumerate().map(|(k, x)| {
             let at: Vec<f64> = x.iter().zip(&spans).map(|(x, (_, s))| s.from + x * (s.to - s.from)).collect();
             let mut engine = start.clone();
@@ -336,7 +337,12 @@ impl Record {
     pub fn steps(&self) -> Vec<Step> { self.run.steps_after(&self.parts) }
     pub fn finished(&self) -> bool { self.steps().iter().all(|s| self.parts.contains_key(&s.key)) }
     /// Steps with an answer or a reason why there is none, and all steps.
-    pub fn count(&self) -> (usize, usize) { let s = self.steps(); let n = s.iter().filter(|s| self.parts.contains_key(&s.key)).count(); (n, if n == s.len() { n } else { self.run.size().max(s.len()) }) }
+    pub fn count(&self) -> (usize, usize) {
+        // The window asks at every frame, and a search's steps are many.
+        if let Kind::Search { .. } | Kind::Frontier { .. } = self.run.kind { let n = self.parts.len(); return (n, if self.state == State::Done { n } else { self.run.size().max(n) }) }
+        let s = self.steps();
+        (s.iter().filter(|s| self.parts.contains_key(&s.key)).count(), s.len())
+    }
     /// The finished steps in order.
     pub fn found(&self) -> Vec<(Step, &Part)> { self.steps().into_iter().filter_map(|s| { let p = self.parts.get(&s.key)?; Some((s, p)) }).collect() }
     pub fn assessment(&self) -> Option<&Assessment> { ["engine", "a"].iter().find_map(|k| self.parts.get(*k)?.full.as_deref()) }
