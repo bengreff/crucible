@@ -595,23 +595,29 @@ fn audit(ui: &mut egui::Ui, lab: &mut Lab, r: &Record) {
     });
 }
 
-fn versus(ui: &mut egui::Ui, lab: &mut Lab, t: Tag, c: &Comparison) { egui::ScrollArea::vertical().show(ui, |ui| against(ui, lab, t, c)); }
+fn versus(ui: &mut egui::Ui, lab: &mut Lab, t: Tag, c: &Comparison) { egui::ScrollArea::vertical().show(ui, |ui| against(ui, lab, t, c, None)); }
 /// One engine against another: the numbers of both, the differences with their bands, and what stands behind those.
-pub fn against(ui: &mut egui::Ui, lab: &mut Lab, t: Tag, c: &Comparison) {
+pub fn against(ui: &mut egui::Ui, lab: &mut Lab, t: Tag, c: &Comparison, called: Option<[&str; 2]>) {
     {
-        ui.heading(format!("{} against {}", c.a, c.b));
+        let headed = called.is_none();
+        let [a, b] = called.unwrap_or([&c.a, &c.b]);
+        if headed { ui.heading(format!("{} against {}", c.a, c.b)); }
         let q = if c.difference.contains_key(QUANTITIES[lab.desk.quantity].key) { lab.desk.quantity } else { 0 };
-        ui.label(c.verdict(if c.difference.contains_key(QUANTITIES[q].key) { QUANTITIES[q].key } else { "isp_vac" }));
+        if headed { ui.label(c.verdict(if c.difference.contains_key(QUANTITIES[q].key) { QUANTITIES[q].key } else { "isp_vac" })); }
         ui.add_space(8.);
         egui::Grid::new("versus").num_columns(5).striped(true).spacing([18., 5.]).show(ui, |ui| {
-            for t in ["", &c.a, &c.b, "Difference", "Between"] { ui.scope(|ui| { ui.set_max_width(210.); ui.add(egui::Label::new(egui::RichText::new(t).color(DIM)).truncate()).on_hover_text(t); }); }
+            for t in ["", a, b, "Difference", "Between"] { ui.scope(|ui| { ui.set_max_width(150.); ui.add(egui::Label::new(egui::RichText::new(t).color(DIM)).truncate()).on_hover_text(t); }); }
             ui.end_row();
             for q in QUANTITIES {
-                let (Some(v), Some(d), (f, u)) = (c.values.get(q.key), c.difference.get(q.key), q.shown) else { continue };
+                let (Some(v), Some(d), (f, u)) = (c.values.get(q.key), c.difference.get(q.key), c.values.get(q.key).map_or(q.shown, |v| case::fitting(q, v[0].abs().max(v[1].abs())))) else { continue };
                 let (big, w) = (f * v[0].abs().max(v[1].abs()), f * (d.hi() - d.lo()));
                 let p = if big < 10. { 3 } else if big < 1000. { 2 } else { 1 };
-                let (is, by) = (|x: f64| if big < 1e5 { format!("{:.p$}", f * x) } else { case::rounded(f * x, w) }, |x: f64| if big < 1e5 { format!("{:+.p$}", f * x) } else { format!("{}{}", if x < 0. { "" } else { "+" }, case::rounded(f * x, w)) });
+                let (is, by) = (|x: f64| if big < 0.01 { plain(f * x) } else if big < 1e5 { format!("{:.p$}", f * x) } else { case::rounded(f * x, w) }, |x: f64| if big < 0.01 { format!("{}{}", if x < 0. { "" } else { "+" }, plain(f * x)) } else if big < 1e5 { format!("{:+.p$}", f * x) } else { format!("{}{}", if x < 0. { "" } else { "+" }, case::rounded(f * x, w)) });
                 ui.label(format!("{} ({u})", q.name)); ui.monospace(is(v[0])); ui.monospace(is(v[1]));
+                // Nothing left of a difference at the digits shown.
+                let least = if (0.01..1e5).contains(&big) { 0.5 * 10f64.powi(-(p as i32)) } else { 1e-5 * big };
+                let same = [d.central, d.lo(), d.hi()].iter().all(|x| (f * x).abs() < least);
+                if same { ui.colored_label(DIM, "the same"); ui.label(""); ui.end_row(); continue }
                 let sure = d.lo() > 0. || d.hi() < 0.;
                 ui.colored_label(if sure { GOOD } else { WARN }, by(d.central));
                 ui.monospace(format!("{} to {}{}", by(d.lo()), by(d.hi()), if sure { "" } else { "   too close to call" }));

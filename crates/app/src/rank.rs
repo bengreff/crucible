@@ -176,6 +176,8 @@ pub fn searching(ui: &mut egui::Ui, lab: &mut Lab, r: &Arc<Record>) {
     let start = r.parts.get("try 0").and_then(|p| p.central(q.key)).map(|v| f * v);
     let now = f * r.parts[&best.key].central(q.key).unwrap_or(f64::NAN);
     let all = climb.iter().map(|v| f * v).enumerate().filter(|v| v.1.is_finite()).map(|(k, v)| (k as f64, [v; 3])).collect::<Vec<_>>();
+    // It rises in steps, at the tries that found something better.
+    let all: Vec<(f64, [f64; 3])> = all.iter().take(1).copied().chain(all.windows(2).flat_map(|w| [(w[1].0, w[0].1), w[1]])).collect();
     let lone = |name: &str, hue, at| Curve { name: name.into(), hue, band: false, dots: false, at };
     let better = best.key != "try 0";
     let mut curves = vec![lone("best so far", Hue::First, all.clone())];
@@ -222,7 +224,7 @@ pub fn searching(ui: &mut egui::Ui, lab: &mut Lab, r: &Arc<Record>) {
         });
         let failed = r.parts.iter().filter(|p| p.0.starts_with("try ") && p.1.trouble.is_some()).count();
         if failed > 0 { ui.colored_label(DIM, format!("{failed} tries could not be solved and were passed over.")); }
-        match both { Some(Ok(c)) => { ui.add_space(8.); ui.separator(); against(ui, lab, tag(r), &c); } Some(Err(e)) => { ui.colored_label(WARN, e); } None => {} }
+        match both { Some(Ok(c)) => { ui.add_space(8.); ui.separator(); ui.strong("The best found against the start, each with its error band"); against(ui, lab, tag(r), &c, Some(["The best found", "The start"])); } Some(Err(e)) => { ui.colored_label(WARN, e); } None => {} }
     });
 }
 /// The best try so far.

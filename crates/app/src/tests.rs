@@ -244,7 +244,7 @@ fn a_better_wall_and_a_ranking() {
     h.click("Pin to compare");
     h.click("Find the best wall");
     assert!(h.lab.desk.on && matches!(&h.run().run.kind, Kind::Search { over, .. } if over.len() == 5));
-    smaller(&mut h, |r| if let Kind::Search { tries, .. } = &mut r.kind { *tries = 60; });
+    smaller(&mut h, |r| if let Kind::Search { over, tries, .. } = &mut r.kind { (*tries, *over) = (50, over[2..4].to_vec()); });
     h.until("the first tries", |h| h.run().parts.len() > 1);
     for _ in 0..3 { h.frame(vec![]); }
     assert!(h.find("Put the best on the controls").is_some());
