@@ -1,23 +1,37 @@
 //! Between the core's `Case` and what a person reads: files, units, slider ends, and an engine in one line. Nothing here solves anything.
 pub use crucible::case::*;
 use crate::figure::{Bar, Hue};
+use std::sync::atomic::{AtomicBool, Ordering};
 use crucible::{assess::Assessment, ledger::{Ledger, Stage}, runs::Record, spec::*};
 
-/// A number for people: 1e-6, not 1.000e-6.
-pub fn plain(v: f64) -> String { let t = crucible::case::plain(v); match t.split_once('e') { Some((m, e)) if m.contains('.') => format!("{}e{e}", m.trim_end_matches('0').trim_end_matches('.')), _ => t } }
+/// Thousands apart.
+pub fn grouped(v: f64) -> String { let t = format!("{:.0}", v.abs()); let n = t.len(); let mut o: String = if v < 0. { "-".into() } else { String::new() }; for (k, c) in t.chars().enumerate() { if k > 0 && (n - k) % 3 == 0 { o.push(','); } o.push(c); } o }
+pub fn digits(v: f64) -> usize { if v.abs() < 1. { 3 } else if v.abs() < 100. { 2 } else if v.abs() < 1000. { 1 } else { 0 } }
+/// A number for reading: enough digits for its size, thousands apart, powers of ten only far out.
+pub fn number(v: f64) -> String { if v != 0. && !(1e-3..1e9).contains(&v.abs()) { plain(v) } else if v.abs() >= 1e4 { grouped(v) } else { let d = digits(v); format!("{v:.d$}") } }
+/// An end of a band, to about a hundredth of the band's width: finer digits would mean nothing.
+pub fn rounded(v: f64, width: f64) -> String {
+    if !(width > 0.) || v.abs() < 1e4 { return number(v) }
+    let step = 10f64.powf((width * 0.03).log10().floor()).max(1.);
+    number((v / step).round() * step)
+}
+/// Four digits, for a value read off a chart.
+pub fn four(v: f64) -> String { if v.abs() >= 1e4 { let d = 10f64.powf(v.abs().log10().floor() - 3.); number((v / d).round() * d) } else { plain(v) } }
+/// A shift with its sign, two decimals where they can mean something.
+pub fn signed(v: f64) -> String { if v.abs() < 5e-3 { "+0.00".into() } else if v.abs() < 1e4 { format!("{v:+.2}") } else { format!("{}{}", if v > 0. { "+" } else { "-" }, rounded(v.abs(), v.abs())) } }
+/// Small engines in small units: the factor and the unit a value of this quantity is shown with.
+pub fn fitting(q: &Quantity, value: f64) -> (f64, &'static str) { let (f, unit) = q.shown; match unit { "kN" if (f * value).abs() < 0.5 => (1e3 * f, "N"), "MW" if (f * value).abs() < 0.5 => (1e3 * f, "kW"), _ => (f, unit) } }
 /// Units as people read them.
-pub fn people(unit: &'static str) -> (f64, &'static str) { match unit { "Pa" => (1e-5, "bar"), "W/m2" => (1e-6, "MW/m2"), "degrees" => (1., "deg"), u if u.starts_with("share") => (100., "%"), u => (1., u) } }
+pub fn people(unit: &'static str) -> (f64, &'static str) { match unit { "degrees" => (1., "deg"), u if u.starts_with("share") => (100., "%"), u => shown(u) } }
 /// One number of an answer, in the unit it is shown in.
 #[derive(Clone, Debug)]
 pub struct Found { pub key: &'static str, pub name: &'static str, pub unit: &'static str, pub meaning: &'static str, pub value: f64, pub band: Option<(f64, f64)>, /** From the core's unit to this one. */ pub factor: f64 }
 /// Every number there is, in the order of the core's own list, then what only cooled walls and cut spikes have.
 pub fn found(o: &Answer, a: Option<&Assessment>) -> Vec<Found> {
     let mut v: Vec<Found> = QUANTITIES.iter().filter_map(|q| {
-        let (mut f, mut unit) = q.shown;
         let band = a.and_then(|a| a.bands.get(q.key));
         let value = band.map(|b| b.central).or_else(|| a.and_then(|a| a.get(q.key))).or_else(|| o.numbers.get(q.key).copied())?;
-        // Small engines in small units.
-        for (big, small) in [("kN", "N"), ("MW", "kW")] { if unit == big && (f * value).abs() < 0.5 { (f, unit) = (1e3 * f, small); } }
+        let (f, unit) = fitting(q, value);
         Some(Found { factor: f, key: q.key, name: q.name, unit, meaning: q.meaning, value: f * value, band: band.map(|b| (f * b.lo(), f * b.hi())) })
     }).collect();
     let mut more = |key, name, unit, value, band| v.push(Found { key, name, unit, meaning: "", value, band, factor: 1. });
@@ -35,10 +49,7 @@ pub fn energy(l: &Ledger) -> Vec<Bar> {
     let kept = l.kept();
     let mut out: Vec<Bar> = vec![];
     let mut stage: Option<Stage> = None;
-    // A credit is counted with the losses of its stage.
-    let mut lines = l.lines();
-    lines.sort_by_key(|q| match (q.key, q.stage) { ("jet", _) => 0, (_, Some(s)) => 1 + s as usize, _ => 9 });
-    for q in lines {
+    for q in l.lines() {
         if q.key == "residual" && q.watts.abs() < 1e-4 * l.available { continue }
         if let (Some(s), true) = (q.stage, q.stage != stage) { out.push(Bar { name: format!("{}: {:.1}% goes on", s.name(), 100. * kept[s as usize]), from: 0., to: 0., hue: Hue::Quiet, text: String::new() }); stage = q.stage; }
         let share = 100. * q.watts / l.available;
@@ -58,23 +69,23 @@ pub fn span(i: &Input, c: &Case) -> (f64, f64, bool) {
 }
 
 /// What a file dropped on the window or opened holds.
-pub enum Opened { Engine(Box<Case>, Assumptions), Runs(Vec<Record>) }
+pub enum Opened { Engine(Box<Case>, Assumptions), Result(Box<Assessment>), Runs(Vec<Record>) }
 pub fn read(bytes: &[u8]) -> Result<Opened, String> {
     // A figure this window made carries its engine.
     let text = crate::export::engine_in(bytes).unwrap_or_else(|| String::from_utf8_lossy(bytes).into_owned());
     let v: serde_json::Value = serde_json::from_str(&text).map_err(|e| if text.trim_start().starts_with(['{', '[']) { format!("it is not written correctly: {e}") } else { "it holds no engine; engine files, saved runs and figures made here do".into() })?;
     let has = |k: &str| v.get(k).is_some();
     if has("run") && has("id") { return serde_json::from_str::<Record>(&text).map(|r| Opened::Runs(vec![r])).map_err(|e| format!("it is not a run this version can read: {e}")) }
-    if has("moves") || has("bands") { let a: Assessment = serde_json::from_str(&text).map_err(|e| format!("it is not a result this version can read: {e}"))?; return Ok(Opened::Engine(Box::new(a.engine), a.assume)) }
+    if has("moves") || has("bands") { return serde_json::from_str(&text).map(|a| Opened::Result(Box::new(a))).map_err(|e| format!("it is not a result this version can read: {e}")) }
     if v.is_array() { return Err("it is a list of runs for the command line (crucible queue)".into()) }
     Case::read(&text).map(|s| Opened::Engine(Box::new(s), Assumptions::default())).map_err(|e| format!("it is not an engine: {e}"))
 }
 pub fn write(c: &Case) -> String { serde_json::to_string_pretty(c).unwrap_or_default() + "\n" }
 
-/// The quick steady answer.
-pub fn quick(c: &Case, a: &Assumptions, outside: [f64; 4]) -> Result<Answer, String> {
+/// The quick steady answer, on `nr` cells across.
+pub fn quick(c: &Case, a: &Assumptions, outside: [f64; 4], nr: usize, stop: Option<&'static AtomicBool>) -> Result<Answer, String> {
     c.check()?;
-    match crucible::assess::solve(c, a, &Solve { nr: 12, outside, ..Default::default() }) { Ok(o) if o.converged => Ok(o), Ok(_) => Err("the flow did not settle for this shape".into()), Err(e) => Err(e) }
+    match crucible::assess::solve(c, a, &Solve { nr, outside, stop, ..Default::default() }) { Ok(o) if o.trouble().is_none() => Ok(o), _ if stop.is_some_and(|s| s.load(Ordering::Relaxed)) => Err("stopped".into()), Ok(o) => Err(o.trouble().unwrap_or_default()), Err(e) => Err(e) }
 }
 /// An engine in one line.
 pub fn line(c: &Case) -> String {

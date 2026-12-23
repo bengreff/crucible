@@ -193,3 +193,43 @@ fn thrust_is_the_push_on_the_coils() {
     }).collect();
     assert!(off[1].abs() < 0.02 && off[1].abs() < 0.6 * off[0].abs(), "{off:?}");
 }
+
+/// A slender plasma that presses hard on its field: across the column, plasma pressure and field pressure together equal the outside field's.
+/// With flow per field line, entropy and total energy unchanged along the axis, that fixes speed, density and field at every place exactly, but
+/// for terms in the square of the column's slenderness. Here the plasma pushes a good part of the coils' field aside, which the area rule leaves out.
+#[test]
+fn slender_plasma_balances_the_field() {
+    use crucible::{coils::*, magnetic::*};
+    let coil = Coil { radius: 0.1, z: 0., width: 0.01, length: 0.01, amp_turns: 2e5 };
+    let set = CoilSet::new(&[coil]);
+    let outside = |z: f64| set.field(0., z)[1];
+    let g = 5. / 3.;
+    let mut off_by = vec![];
+    for (beta, radius) in [(0.2, 0.016), (0.2, 0.008), (0.2, 0.004), (0.5, 0.004)] {
+        let pressure = beta * outside(0.).powi(2) / (2. * MU0);
+        let o = MagneticNozzle { coils: vec![coil], from: 0., to: 0.15, radius, density: g * pressure / 1e10, pressure, mach: 1.05, gamma: g, halo: HALO, tolerance: 1e-6 }.run(16);
+        assert!(o.converged);
+        let at = |i: usize| { let k = i * o.mesh.nj; let w = &o.w[k]; (o.mesh.centers[k][0], w[0], w[1], (g - 1.) * w[0] * w[3], w[5] + o.at_cell[k][0]) };
+        let (_, r0, u0, p0, b0) = at(0);
+        let (flow, heat, total) = (r0 * u0 / b0, p0 / r0.powf(g), g / (g - 1.) * p0 / r0 + 0.5 * u0 * u0);
+        let (mut worst, mut push, mut end) = (0f64, 0f64, 0.);
+        for i in 1..o.mesh.ni {
+            let (z, _, u, _, b) = at(i);
+            // Density from pressure balance, on the side where the flow is faster than sound.
+            let off = |rho: f64| { let p = heat * rho.powf(g); let u = (2. * (total - g / (g - 1.) * p / rho)).max(0.).sqrt(); let b = rho * u / flow; p + b * b / (2. * MU0) - outside(z).powi(2) / (2. * MU0) };
+            let (mut lo, mut hi) = (1e-6 * r0, r0);
+            for _ in 0..80 { let m = 0.5 * (lo + hi); if off(m) < 0. { lo = m } else { hi = m } }
+            let want = 0.5 * (lo + hi);
+            let speed = (2. * (total - g / (g - 1.) * heat * want.powf(g - 1.))).sqrt();
+            worst = worst.max((u / speed - 1.).abs());
+            push = push.max(1. - b / outside(z));
+            end = u / speed - 1.;
+        }
+        println!("radius {radius} m, beta {beta}: speed off by at most {:.2}%, {:.2}% at the end; field pushed down by up to {:.1}%", 100. * worst, 100. * end, 100. * push);
+        off_by.push(worst);
+        assert!(push > 0.1 && (radius > 0.004 || end.abs() < 6e-3));
+    }
+    // Largest where the flow has barely passed the speed of sound and answers tenfold to everything. It falls with the square of the width, down to
+    // what the thin filling around the plasma presses.
+    assert!(off_by[1] < off_by[0] / 3. && off_by[2] < 0.012 && off_by[3] < 0.012, "{off_by:?}");
+}

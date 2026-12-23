@@ -83,9 +83,7 @@ pub fn check(s: &Spec) -> Result<(), String> {
     match &s.shape.nozzle {
         NozzleSpec::Drawn { radii, .. } => { let e = s.shape.expansion.sqrt(); if radii.iter().any(|r| !(*r > 0.9 && *r < 3. * e)) { return Err("the drawn wall leaves the engine: its radii are in throat radii, from about 1 at the throat to the exit's".into()) } }
         NozzleSpec::Points { wall, error } => {
-            if wall.len() < 4 { return Err("a measured wall needs at least four points".into()) }
-            if wall.iter().flatten().any(|v| !v.is_finite()) || wall.windows(2).any(|w| w[1][0] <= w[0][0]) { return Err("a measured wall's points must go from the throat toward the exit, each farther along than the last".into()) }
-            if wall.iter().any(|q| q[1] < 0.9) { return Err("a measured wall narrows below the throat: its points are in throat radii, the throat itself at [0, 1]".into()) }
+            if let Some(f) = crate::contour::fault(wall) { return Err(f) }
             if !(*error >= 0. && *error < 0.2) { return Err("the measuring error of the wall is given in throat radii, from 0 to 0.2".into()) }
         }
         NozzleSpec::Spike { .. } if matches!(&s.wall.cooling, Some(c) if !matches!(c, Cooling::Fixed { .. })) => return Err("cooling channels are not worked out for a spike yet: leave out \"cooling\" and give its walls a temperature".into()),
@@ -121,6 +119,7 @@ pub fn causes(s: &Spec, a: &Assumptions) -> Vec<Cause> {
     }
     let turbulent = !a.is("layer", "laminar") && !a.is("layer", "none");
     if turbulent { v.push(model("friction", "friction and heat at the wall", vec![End::Model("eddy", 0.8), End::Model("eddy", 1.2)], false, same("both use the same model of the wall layer"))); }
+    if !matches!(s.shape.nozzle, NozzleSpec::Spike { .. }) && !a.is("layer", "none") && !a.is("flow", "one_dimensional") { v.push(model("two_sums", "two ways of adding up the thrust", vec![End::Model("by_exit", 1.)], false, None)); }
     if !a.is("chemistry", "equilibrium") && !a.is("chemistry", "frozen") { v.push(model("rates", "chemical reaction rates", vec![End::Model("rates", 1. / 3.), End::Model("rates", 3.)], false, same("both use the same measured rates"))); }
     if let NozzleSpec::Spike { length, .. } = &s.shape.nozzle {
         if *length < 1. { v.push(model("wake", "pressure behind the cut-off spike", vec![End::Model("wake", CLOSED_WAKE[1]), End::Model("wake", CLOSED_WAKE[2])], false, same("both use the same measured average"))); }
@@ -133,10 +132,11 @@ pub fn causes(s: &Spec, a: &Assumptions) -> Vec<Cause> {
 }
 pub fn applies(a: &Answer, model: &str) -> bool { model != "laminar" || a.gas().is_some_and(|o| doubtful_layer(o).is_some()) }
 /// Burning and the aerospike tests' misses follow from the central answer without another solve.
-pub fn derived(model: &str) -> bool { matches!(model, "burning" | "plug_miss") }
+pub fn derived(model: &str) -> bool { matches!(model, "burning" | "plug_miss" | "by_exit") }
 pub fn quick(a: &Answer, model: &str, value: f64) -> Option<Numbers> {
     match model {
         "burning" => Some(numbers(a.gas()?, value)),
+        "by_exit" => { let k = 1. + a.gas()?.two_sums; let mut n = a.numbers.clone(); for (q, p) in [("isp_vac", 1), ("thrust_vac", 1), ("efficiency", 2)] { if let Some(x) = n.get_mut(q) { *x *= f64::powi(k, p) } } Some(n) }
         "plug_miss" => { let mut n = a.numbers.clone(); for (k, r) in PLUG_RANGE { if let Some(x) = n.get_mut(k) { *x *= 1. + r[value as usize]; } } Some(n) }
         _ => None,
     }
@@ -176,7 +176,10 @@ fn answer(spec: &Spec, a: &Assumptions, o: Outcome, burn: f64) -> Answer {
     if let Some(l) = thinnest(&o) { validity.push(Validity { name: "Wall layer: Reynolds over Mach number".into(), value: l, from: 300., to: f64::MAX, meaning: "Above about 300 the layer along the wall is surely turbulent, as the friction model assumes".into() }); }
     validity.push(Validity { name: "Coldest gas (K)".into(), value: coldest(&o), from: T_FLOOR, to: f64::MAX, meaning: "The gas data begin at 200 K; below that the heat capacity is held".into() });
     validity.push(Validity { name: "Hottest gas (K)".into(), value: o.chamber.t, from: 0., to: 5000., meaning: "Above 5,000 K some of the gas is ionized, which is left out".into() });
-    Answer { numbers: numbers(&o, burn), ledger: ledger(&o, burn), converged: o.converged && o.isp_vac.is_finite(), steps: o.steps, seconds: o.seconds, profile: profile(spec, &o), curves: curves(&o), validity, notes, detail: Detail::Gas(Box::new(o)) }
+    // Two sums of the thrust, from the walls and from the exit, agree within 0.2% on every engine tried so far, area ratio 1025 included. They
+    // part when the wall layer grows too thick or its wall bends too sharply for a thin-layer model, and the thrust can then come out far too high.
+    let refused = (o.two_sums.abs() > 0.005).then(|| format!("the layer along this wall is too thick, or the wall bends too sharply, for the model: two ways of adding up the thrust differ by {:.1}%", 100. * o.two_sums.abs()));
+    Answer { refused, numbers: numbers(&o, burn), ledger: ledger(&o, burn), converged: o.converged && o.isp_vac.is_finite(), steps: o.steps, seconds: o.seconds, profile: profile(spec, &o), curves: curves(&o), validity, notes, detail: Detail::Gas(Box::new(o)) }
 }
 /// Along the wall, injector to exit. Area ratios of the metal wall, not of the flow inside its boundary layer: that is what tests and
 /// drawings give. For a plug nozzle: the spike's own cross-section over the throat's.
@@ -305,8 +308,8 @@ fn thinnest(o: &Outcome) -> Option<f64> {
     (least < f64::MAX).then_some(least)
 }
 /// The same, if it is thin enough that the layer may be laminar there: below about 300 for layers at supersonic speed (a common engineering
-/// criterion for transition, good to perhaps a factor of two). The friction model takes every layer as turbulent. Case 1 and 2 of
-/// docs/validation/hotfire fell between the two.
+/// criterion for transition, good to perhaps a factor of two). The friction model takes every layer as turbulent. The hydrogen engines at area
+/// ratio 1025 fell between the two (docs/validation/hydrogen_gas and hydrogen_lox).
 pub fn doubtful_layer(o: &Outcome) -> Option<f64> { thinnest(o).filter(|l| *l < 300.) }
 
 /// Where the reduced models stop being trustworthy.

@@ -222,6 +222,56 @@ fn files_come_back_as_they_were() {
     let _ = std::fs::remove_dir_all(folder);
 }
 
+/// Change a run without starting it anew by hand: fewer tries and coarse grids, so that a test does not take minutes.
+fn smaller(h: &mut Hand, f: impl Fn(&mut Run)) {
+    let id = h.lab.desk.pick.clone().unwrap();
+    h.lab.desk.shelf.stop(&id);
+    h.until("the stop", |h| !h.lab.desk.shelf.busy());
+    let mut run = h.run().run;
+    (run.effort, run.cores) = (Effort::ByHand { nr: 8, band_nr: 8 }, 4);
+    f(&mut run);
+    h.lab.desk.shelf.change(&id, |r| r.edit(run.clone()));
+    h.lab.desk.shelf.proceed(&id);
+}
+/// From a straight cone to a better wall, then a ranking of what came of it, all by mouse.
+#[test]
+fn a_better_wall_and_a_ranking() {
+    let folder = scratch("wall");
+    let mut h = Hand::new(&folder.join("queue"));
+    (h.solving, h.tall) = (true, 1400.);
+    h.click("Cone");
+    h.until("the cone", |h| h.lab.fresh_answer());
+    h.click("Pin to compare");
+    h.click("Find the best wall");
+    assert!(h.lab.desk.on && matches!(&h.run().run.kind, Kind::Search { over, .. } if over.len() == 5));
+    smaller(&mut h, |r| if let Kind::Search { over, tries, .. } = &mut r.kind { (*tries, *over) = (50, over[2..4].to_vec()); });
+    h.until("the first tries", |h| h.run().parts.len() > 1);
+    for _ in 0..3 { h.frame(vec![]); }
+    assert!(h.find("Put the best on the controls").is_some());
+    h.until("the end of the search", |h| h.run().state == State::Done);
+    for _ in 0..3 { h.frame(vec![]); }
+    let c = h.run().comparison().unwrap().unwrap();
+    println!("{}", c.verdict("isp_vac"));
+    assert!(c.difference["isp_vac"].central > 0.);
+    h.click("Put the best on the controls");
+    assert!(!h.lab.desk.on && matches!(gas(&h).shape.nozzle, NozzleSpec::Drawn { .. }) && h.lab.now.name().ends_with("best found"));
+    h.until("the better wall", |h| h.lab.fresh_answer());
+    // Against the pinned cone, and a third engine by way of the settings.
+    h.click("Rank");
+    smaller(&mut h, |_| {});
+    h.until("the ranking", |h| h.run().state == State::Done);
+    for _ in 0..3 { h.frame(vec![]); }
+    let v = h.run().ranking();
+    assert!(v.len() == 2 && v[0].value.is_some() && h.find(&v[1].name).is_some());
+    h.click(&v[1].name.clone());
+    assert_eq!(h.lab.desk.point.as_ref(), Some(&v[1].key));
+    // By thrust, without solving again.
+    let had = h.run().seconds;
+    h.click("least");
+    assert_eq!(h.lab.desk.places(&h.lab.desk.shelf.one(&h.run().id).map(std::sync::Arc::new).unwrap(), &Goal { least: true, ..Default::default() })[0].name, v[1].name);
+    assert!(h.run().seconds == had && h.run().state == State::Done);
+    let _ = std::fs::remove_dir_all(folder);
+}
 /// Every family can be picked, looked at from all sides, solved, varied and saved, and going back finds the engine as it was.
 #[test]
 fn every_family_works() {
@@ -261,7 +311,7 @@ fn every_family_works() {
 #[test]
 fn figures_carry_their_engine() {
     let folder = scratch("figures");
-    let l = figure::Lines { x: "Expansion ratio".into(), y: "Specific impulse (s)".into(), curves: vec![figure::Curve { name: "one".into(), hue: figure::Hue::First, band: true, dots: true, at: (0..9).map(|k| (k as f64, [400. + k as f64, 398., 411.])).collect() }], best: Some((8., 408., "highest 408 s at 8".into())), ..Default::default() };
+    let l = figure::Lines { x: "Expansion ratio".into(), y: "Specific impulse (s)".into(), curves: vec![figure::Curve { name: "one".into(), hue: figure::Hue::First, band: true, dots: true, at: (0..9).map(|k| (k as f64, [400. + k as f64, 398., 411.])).collect() }], best: Some((Some((8., 408.)), "highest 408 s at 8".into())), ..Default::default() };
     for kind in export::Kind::ALL {
         let paper = Paper { kind, caption: true, ..Default::default() };
         let mut s = start();
@@ -291,8 +341,21 @@ fn every_propellant_works() {
         if let Feed::Burned { mixture_ratio, .. } = &mut s.feed { *mixture_ratio = r; }
         crate::controls::follow_fuel(&mut s);
         let t = Instant::now();
-        match case::quick(&Case::Gas(s.clone()), &Default::default(), [101_325., 0., 0., 0.]) { Ok(o) => println!("{:60} ratio {r:6.2}  Isp {:6.1} s  chamber {:5.0} K  cooled {}  {:.1} s", feed::title(&s), o.get("isp_vac"), o.get("chamber_k"), s.wall.cooling.is_some(), t.elapsed().as_secs_f64()), Err(e) => { println!("{:60} ratio {r:6.2}  {e}", feed::title(&s)); bad.push(feed::title(&s)); } }
+        match case::quick(&Case::Gas(s.clone()), &Default::default(), [101_325., 0., 0., 0.], 12, None) { Ok(o) => println!("{:60} ratio {r:6.2}  Isp {:6.1} s  chamber {:5.0} K  cooled {}  {:.1} s", feed::title(&s), o.get("isp_vac"), o.get("chamber_k"), s.wall.cooling.is_some(), t.elapsed().as_secs_f64()), Err(e) => { println!("{:60} ratio {r:6.2}  {e}", feed::title(&s)); bad.push(feed::title(&s)); } }
     }
     println!("{} of {} give no answer: {bad:?}", bad.len(), all.len());
     assert!(bad.is_empty());
+}
+
+/// How long the quick look takes, by family, grid and use of the cores: the best of three. Run it alone: cargo test ... quick_looks -- --ignored --nocapture
+#[test]
+#[ignore]
+fn quick_looks() {
+    for (name, text) in crate::guide::EXAMPLES {
+        let c = Case::read(text).unwrap();
+        for (nr, parallel) in [(12, false), (12, true), (8, false), (8, true)] {
+            let took = (0..3).map(|_| { let t = Instant::now(); let o = crucible::assess::solve(&c, &Default::default(), &crucible::case::Solve { nr, parallel, ..Default::default() }).unwrap(); (t.elapsed().as_secs_f64(), o) }).min_by(|a, b| a.0.total_cmp(&b.0)).unwrap();
+            println!("{name:34} {nr:2} cells {} {:6.0} ms, Isp {:.2} s, {} steps", if parallel { "all cores" } else { "one core " }, 1e3 * took.0, took.1.numbers["isp_vac"], took.1.steps);
+        }
+    }
 }

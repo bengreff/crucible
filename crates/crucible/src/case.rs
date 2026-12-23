@@ -73,8 +73,10 @@ impl Case {
     /// Whether this can be an engine at all, and whether a model here covers it; if not, why, in plain words.
     pub fn check(&self) -> Result<(), String> {
         for (k, d) in self.uncertain() {
-            if self.input(k).is_none() { return Err(format!("the uncertain input \"{k}\" is not one of this engine's: {}", self.inputs().map(|i| i.key).collect::<Vec<_>>().join(", "))) }
+            let Some(i) = self.input(k) else { return Err(format!("the uncertain input \"{k}\" is not one of this engine's: {}", self.inputs().map(|i| i.key).collect::<Vec<_>>().join(", "))) };
             if !(*d >= 0. && d.is_finite()) { return Err(format!("the range on {k} must be a number, zero or more")) }
+            let v = i.get(self).unwrap();
+            if v >= i.limits.0 && v <= i.limits.1 && (v - d < i.limits.0 || v + d > i.limits.1) { return Err(format!("the range on {}, {} give or take {}, reaches past what it can be: {} to {} {}", i.name.to_lowercase(), plain(v), plain(*d), plain(i.limits.0), plain(i.limits.1), i.unit)) }
         }
         match self { Case::Gas(s) => gas::check(s), Case::MagneticNozzle(s) => s.check(), Case::Beam(s) => s.check() }
     }
@@ -359,9 +361,16 @@ pub struct Answer {
     pub curves: Vec<Curve>,
     pub validity: Vec<Validity>,
     pub notes: Vec<Note>,
+    /// Set by a family that can tell its own answer is wrong: why.
+    pub refused: Option<String>,
     pub detail: Detail,
 }
 impl Answer {
+    /// Why this answer must not be used, if it must not: it never settled, the family refuses it, or it makes power out of nothing.
+    pub fn trouble(&self) -> Option<String> {
+        if !self.converged { return Some(format!("the flow did not settle for this shape ({} steps)", self.steps)) }
+        self.refused.clone().or_else(|| (self.ledger.eta() > 1.).then(|| format!("the answer gives {:.0}% of the power released, which is impossible: the model does not cover this engine", 100. * self.ledger.eta())))
+    }
     pub fn get(&self, key: &str) -> f64 { self.numbers.get(key).copied().unwrap_or(f64::NAN) }
     pub fn gas(&self) -> Option<&crate::engine::Outcome> { if let Detail::Gas(o) = &self.detail { Some(o) } else { None } }
     /// The inside, in surroundings of this pressure [Pa] where that makes a difference.

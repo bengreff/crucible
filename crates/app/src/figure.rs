@@ -69,7 +69,7 @@ pub struct Figure { pub w: f32, pub h: f32, pub marks: Vec<Mark> }
 pub struct Space { pub w: f32, pub h: f32, pub font: f32 }
 impl Space {
     pub fn screen(size: egui::Vec2) -> Self { Self { w: size.x, h: size.y, font: 13. } }
-    fn u(&self) -> f32 { self.font / 13. }
+    pub fn u(&self) -> f32 { self.font / 13. }
 }
 /// Rough width of a text in Helvetica or the window's font.
 pub fn width(t: &str, size: f32) -> f32 { t.chars().map(|c| match c { 'i' | 'l' | '.' | ',' | ' ' | 'j' | 't' | 'f' | '\'' | '(' | ')' | '-' => 0.32, 'm' | 'w' | 'M' | 'W' | '%' => 0.86, c if c.is_uppercase() => 0.68, _ => 0.54 }).sum::<f32>() * size }
@@ -120,6 +120,8 @@ impl Figure {
 }
 fn align(k: i8) -> egui::Align { match k { -1 => egui::Align::Min, 0 => egui::Align::Center, _ => egui::Align::Max } }
 
+/// A number beside an axis whose largest is `most`: all of one kind, thousands apart.
+pub fn tick(v: f64, most: f64) -> String { if v.abs() >= 1e4 && most < 1e10 { crate::case::grouped(v) } else { plain(v) } }
 /// Round steps for an axis.
 pub fn ticks(lo: f64, hi: f64, about: f64) -> Vec<f64> {
     let raw = (hi - lo).max(1e-30) / about.max(1.);
@@ -135,12 +137,12 @@ impl Plane {
     fn new(f: &mut Figure, s: &Space, x: (f64, f64), y: (f64, f64), names: (&str, &str), right: f32, head: f32) -> Self {
         let (u, g) = (s.u(), s.font);
         let ys = ticks(y.0, y.1, ((s.h - 70. * u) / (42. * u)) as f64);
-        let left = ys.iter().map(|v| width(&plain(*v), g)).fold(2. * g, f32::max) + 9. * u + 1.5 * g;
+        let left = ys.iter().map(|v| width(&tick(*v, y.1), g)).fold(2. * g, f32::max) + 9. * u + 1.5 * g;
         // A window too small to draw in must not turn the axes over.
         let (l, t) = (left.min(0.5 * s.w), (head + 7. * u).min(0.5 * s.h));
         let q = Plane { min: [l, t], max: [(s.w - right.max(12. * u)).max(l + 1.), (s.h - 2.9 * g).max(t + 1.)], x, y };
-        for v in ticks(x.0, x.1, ((q.max[0] - q.min[0]) / (66. * u)) as f64) { let a = q.at(v, y.0)[0]; f.line(vec![[a, q.min[1]], [a, q.max[1]]], 0.8 * u, Hue::Grid); f.text([a, q.max[1] + 4. * u], g, Hue::Text, 0, -1, plain(v)); }
-        for v in ys { let a = q.at(x.0, v)[1]; f.line(vec![[q.min[0], a], [q.max[0], a]], 0.8 * u, Hue::Grid); f.text([q.min[0] - 5. * u, a], g, Hue::Text, 1, 0, plain(v)); }
+        for v in ticks(x.0, x.1, ((q.max[0] - q.min[0]) / (66. * u)) as f64) { let a = q.at(v, y.0)[0]; f.line(vec![[a, q.min[1]], [a, q.max[1]]], 0.8 * u, Hue::Grid); f.text([a, q.max[1] + 4. * u], g, Hue::Text, 0, -1, tick(v, x.1)); }
+        for v in ys { let a = q.at(x.0, v)[1]; f.line(vec![[q.min[0], a], [q.max[0], a]], 0.8 * u, Hue::Grid); f.text([q.min[0] - 5. * u, a], g, Hue::Text, 1, 0, tick(v, y.1)); }
         f.line(vec![[q.min[0], q.min[1]], [q.min[0], q.max[1]], [q.max[0], q.max[1]]], u, Hue::Axis);
         f.text([0.5 * (q.min[0] + q.max[0]), s.h - 1.5 * u], g, Hue::Text, 0, 1, names.0);
         f.marks.push(Mark::Text { at: [0.75 * g, 0.5 * (q.min[1] + q.max[1])], size: g, hue: Hue::Text, text: names.1.into(), h: 0, v: 0, up: true });
@@ -157,8 +159,8 @@ pub struct Lines {
     pub x: String, pub y: String, pub curves: Vec<Curve>,
     /// Upright lines with a name.
     pub places: Vec<(f64, String)>,
-    /// The best point, and what to say about it.
-    pub best: Option<(f64, f64, String)>,
+    /// The best point, if one stands out, and what to say about it.
+    pub best: Option<(Option<(f64, f64)>, String)>,
     /// Places along x where there is no answer, so that a gap is never mistaken for a smooth stretch.
     pub gaps: Vec<f64>,
     pub picked: Option<(f64, f64)>,
@@ -186,14 +188,18 @@ pub fn lines(s: &Space, c: &Lines) -> (Figure, Plane) {
     }
     for g in &c.gaps { let [a, b] = p.at(*g, y0); for d in [4., -4.] { f.line(vec![[a - 4. * u, b - (9. + d) * u], [a + 4. * u, b - (9. - d) * u]], 1.8 * u, Hue::Warn); } }
     if named { let mut a = p.min[0]; for q in &c.curves { f.line(vec![[a, 0.8 * s.font], [a + 14. * u, 0.8 * s.font]], 2. * u, q.hue); f.text([a + 18. * u, 0.8 * s.font], s.font, Hue::Text, -1, 0, &q.name); a += 18. * u + width(&q.name, s.font) + 22. * u; } }
-    if let Some((x, y, t)) = &c.best { f.marks.push(Mark::Ring { at: p.at(*x, *y), r: 5.5 * u, w: 1.4 * u, hue: Hue::Good }); if !named { f.text([p.max[0], u], s.font, Hue::Good, 1, -1, t); } }
+    if let Some((at, t)) = &c.best {
+        if let Some((x, y)) = at { f.marks.push(Mark::Ring { at: p.at(*x, *y), r: 5.5 * u, w: 1.4 * u, hue: Hue::Good }); }
+        if !named { f.text([p.max[0], u], s.font, if at.is_some() { Hue::Good } else { Hue::Quiet }, 1, -1, cut(t, s.font, p.max[0] - p.min[0])); }
+    }
     if let Some((x, y)) = c.picked { f.marks.push(Mark::Ring { at: p.at(x, y), r: 8. * u, w: 1.8 * u, hue: Hue::Pick }); }
     (f, p)
 }
 
+pub const FLAT: &str = "flat: no best value";
 /// A map of a quantity over two inputs: tiles, lines of equal value and a color scale. Values by (index along x, index along y).
 #[derive(Clone, Debug, Default)]
-pub struct Tiles { pub x: String, pub y: String, pub name: String, pub unit: String, pub nx: Vec<f64>, pub ny: Vec<f64>, pub at: Vec<((usize, usize), f64)>, pub picked: Option<(usize, usize)> }
+pub struct Tiles { pub x: String, pub y: String, pub name: String, pub unit: String, pub nx: Vec<f64>, pub ny: Vec<f64>, pub at: Vec<((usize, usize), f64)>, pub picked: Option<(usize, usize)>, /** Values closer than this cannot be told apart. */ pub close: f64 }
 fn tint(x: f64) -> [u8; 3] { view::color(x as f32).map(|v| (v * 255.) as u8) }
 pub fn map(s: &Space, c: &Tiles) -> (Figure, Plane) {
     let mut f = Figure::new(s);
@@ -204,7 +210,7 @@ pub fn map(s: &Space, c: &Tiles) -> (Figure, Plane) {
     let (hx, hy) = (half(&c.nx), half(&c.ny));
     let side = |v: &[f64], h: f64| { let (a, b) = (v[0], v[v.len() - 1]); (a.min(b) - h, a.max(b) + h) };
     let levels = ticks(lo, hi, 7.);
-    let right = levels.iter().map(|l| width(&plain(*l), g)).fold(0., f32::max) + 34. * u;
+    let right = levels.iter().map(|l| width(&tick(*l, hi), g)).fold(0., f32::max) + 34. * u;
     let p = Plane::new(&mut f, s, side(&c.nx, hx), side(&c.ny, hy), (&c.x, &c.y), right, 1.5 * g);
     let hue = |q: f64| tint(0.08 + 0.9 * (q - lo) / (hi - lo).max(1e-12));
     let mut value = std::collections::HashMap::new();
@@ -218,16 +224,17 @@ pub fn map(s: &Space, c: &Tiles) -> (Figure, Plane) {
             for w in cuts.chunks_exact(2) { f.marks.push(Mark::Line { at: w.to_vec(), w: 1.1 * u, hue: Hue::Rgb(if *l > 0.5 * (lo + hi) { [0; 3] } else { [255; 3] }), dash: false, fade: 0.55 }); }
         }
     } }
-    if let Some((k, v)) = c.at.iter().max_by(|a, b| a.1.total_cmp(&b.1)) {
+    let ties = c.at.iter().filter(|v| hi - v.1 <= c.close).count();
+    if ties == c.at.len() { f.text([p.max[0], u], g, Hue::Quiet, 1, -1, FLAT); } else if let Some((k, v)) = c.at.iter().max_by(|a, b| a.1.total_cmp(&b.1)) {
         let q = p.at(c.nx[k.0], c.ny[k.1]);
         f.marks.push(Mark::Ring { at: q, r: 6.5 * u, w: 3.4 * u, hue: Hue::Rgb([20; 3]) });
         f.marks.push(Mark::Ring { at: q, r: 6.5 * u, w: 1.8 * u, hue: Hue::Rgb([110, 220, 150]) });
-        f.text([p.max[0], u], g, Hue::Good, 1, -1, format!("highest {} {} at {}, {}", plain(*v), c.unit, plain(c.nx[k.0]), plain(c.ny[k.1])));
+        f.text([p.max[0], u], g, Hue::Good, 1, -1, format!("highest {} {} at {}, {}{}", crate::case::four(*v), c.unit, plain(c.nx[k.0]), plain(c.ny[k.1]), match ties { 1 => String::new(), 2 => "; 1 other point is too close to call".into(), n => format!("; {} others are too close to call", n - 1) }));
     }
     if let Some((i, j)) = c.picked { let (a, b) = (p.at(c.nx[i] - hx, c.ny[j] + hy), p.at(c.nx[i] + hx, c.ny[j] - hy)); f.line(vec![a, [b[0], a[1]], b, [a[0], b[1]], a], 2. * u, Hue::Rgb([255; 3])); }
     let (a, b) = ([p.max[0] + 12. * u, p.min[1]], [p.max[0] + 25. * u, p.max[1]]);
     f.marks.push(Mark::Ramp { min: a, max: b, colors: (0..64).map(|k| hue(lo + (hi - lo) * (k as f64 + 0.5) / 64.)).collect(), up: true });
-    for l in &levels { f.text([b[0] + 4. * u, b[1] - (b[1] - a[1]) * ((l - lo) / (hi - lo).max(1e-12)) as f32], g, Hue::Text, -1, 0, plain(*l)); }
+    for l in &levels { f.text([b[0] + 4. * u, b[1] - (b[1] - a[1]) * ((l - lo) / (hi - lo).max(1e-12)) as f32], g, Hue::Text, -1, 0, tick(*l, hi)); }
     f.text([p.min[0], u], g, Hue::Text, -1, -1, if c.unit.is_empty() { c.name.clone() } else { format!("{} ({})", c.name, c.unit) });
     (f, p)
 }

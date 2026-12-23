@@ -1,12 +1,11 @@
 //! The right side: what came out for the engine on the controls, what to know before using it, and where its energy goes.
-use crate::{case::{self, plain, Weight}, figure::{self, Figure, Space}, lab::*, panels::*};
+use crate::{case::{self, digits, number, rounded, Weight}, figure::{self, Figure, Space}, lab::*, panels::*};
 use bevy_egui::egui::{self, Color32, RichText};
 
 const UP: Color32 = Color32::from_rgb(120, 200, 140);
 const DOWN: Color32 = Color32::from_rgb(235, 130, 110);
 const BAD: Color32 = Color32::from_rgb(255, 140, 110);
 
-pub fn digits(v: f64) -> usize { if v.abs() < 1. { 3 } else if v.abs() < 100. { 2 } else if v.abs() < 1000. { 1 } else { 0 } }
 pub fn all(ui: &mut egui::Ui, lab: &mut Lab) {
     ui.add_space(6.);
     if let Some(e) = &lab.error { ui.colored_label(BAD, format!("No answer: {e}. Shown is the last engine that worked.")); }
@@ -26,11 +25,12 @@ pub fn all(ui: &mut egui::Ui, lab: &mut Lab) {
         if v.len() > 1 { ui.colored_label(DIM, { let n = |x: f64| if x < 1e3 { format!("{x:.1}") } else { rounded(x, x) }; format!("Least certain: {} (up to {} s), then {} ({} s).", v[0].0, n(v[0].1), v[1].0, n(v[1].1)) }); }
     }
     ui.add_space(4.);
-    let (mut pin, mut swap, mut clear, mut add) = (false, false, false, false);
+    let (mut pin, mut swap, mut clear, mut add, mut rank) = (false, false, false, false, false);
     ui.horizontal(|ui| {
         if lab.pinned.is_some() {
             pin = ui.button("Pin this instead").on_hover_text("Compare with the present engine from now on").clicked();
             swap = ui.button("Swap").on_hover_text("Bring the pinned engine back to the controls and pin this one").clicked();
+            rank = ui.button("Rank").on_hover_text("Rank both under Runs. More engines can be added there.").clicked();
             clear = ui.button("Unpin").clicked();
         } else { pin = ui.button("Pin to compare").on_hover_text("Keep these results beside those of the engine you change it into").clicked(); }
         add = ui.button("Add to runs").on_hover_text("Put this engine on the list of runs, to map, audit, compare or solve it harder").clicked();
@@ -75,12 +75,13 @@ pub fn all(ui: &mut egui::Ui, lab: &mut Lab) {
     if pin { lab.pin(); }
     if swap { lab.swap(); }
     if clear { (lab.pinned, lab.versus) = (None, None); }
+    if let (true, Some(p)) = (rank, &lab.pinned) { let v = vec![lab.now.clone(), p.case.clone()]; crate::rank::these(lab, "Ranking".into(), v, lab.assume.clone()); }
     if add { crate::runs::add(lab); }
 }
 /// How much stands behind a family's numbers, wherever they are shown.
 pub fn level(ui: &mut egui::Ui, c: &case::Case) { let l = c.family().level(); ui.label(RichText::new(capital(l.name())).color(if l == case::Level::Tested { UP } else { WARN })).on_hover_text(l.meaning()); }
 /// One line of the numbers, in three columns that keep their place whatever is in them.
-fn row(ui: &mut egui::Ui, name: &str, meaning: &str, value: String, side: String, hue: Color32, more: String) {
+pub fn row(ui: &mut egui::Ui, name: &str, meaning: &str, value: String, side: String, hue: Color32, more: String) {
     let (w, h) = (ui.available_width(), 18.);
     ui.horizontal(|ui| {
         ui.spacing_mut().item_spacing.x = 6.;
@@ -90,15 +91,6 @@ fn row(ui: &mut egui::Ui, name: &str, meaning: &str, value: String, side: String
         cell(0.3 * w - 12., RichText::new(side).color(hue), &more);
     });
 }
-/// An end of a band, to about a hundredth of the band's width: finer digits would mean nothing.
-pub fn rounded(v: f64, width: f64) -> String {
-    if !(width > 0.) || v.abs() < 1e4 { return number(v) }
-    let step = 10f64.powf((width * 0.03).log10().floor()).max(1.);
-    number((v / step).round() * step)
-}
-/// A number for reading: enough digits for its size, thousands apart, powers of ten only far out.
-pub fn number(v: f64) -> String { if v != 0. && !(1e-3..1e9).contains(&v.abs()) { plain(v) } else if v.abs() >= 1e4 { grouped(v) } else { let d = digits(v); format!("{v:.d$}") } }
-fn grouped(v: f64) -> String { let t = format!("{:.0}", v.abs()); let n = t.len(); let mut o: String = if v < 0. { "-".into() } else { String::new() }; for (k, c) in t.chars().enumerate() { if k > 0 && (n - k) % 3 == 0 { o.push(','); } o.push(c); } o }
 /// The numbers that say whether the model applies here.
 fn model(ui: &mut egui::Ui, lab: &Lab) {
     let Some(v) = lab.got.as_ref().map(|g| g.full.as_ref().filter(|a| !a.validity.is_empty()).map_or(&g.out.validity, |a| &a.validity)).filter(|v| !v.is_empty()) else { return };

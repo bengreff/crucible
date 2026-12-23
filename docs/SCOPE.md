@@ -3,8 +3,7 @@
 **Approved by Ben, 21 December 2026** (nuclear thermal added; mirrors and field-reversed configurations as the only confined-fusion machines; start).
 Corrections after approval are dated here.
 
-- 21 December: the engine database has 31 engines but only 27 have the inputs a prediction needs (`validation/engine_db/predictions/b1_tier0/RULES.md`).
-  The band test is therefore scored on 27. At least 22 must land inside, the same standard as 25 of 31.
+- 21 December: the engine database has 31 engines but only 27 have the inputs a calculation needs, so the bands are tested on 27.
 
 - 21 December, 23:20 (Ben's answers before the night's work):
   - **General physics, not one nozzle type.** "It should be far more generalized in terms of physics if it can only do certain things. Bigger grid maybe? More physically accurate?" The review's
@@ -14,7 +13,8 @@ Corrections after approval are dated here.
   - The window must let Ben "control what runs to do and all that".
 
 - 22 December (Ben): the sealed-results and predict-before-reading rules are dropped everywhere. Results are compared with measurements openly.
-  Order: every family goes through one shared format first, then the magnetic nozzle and beamed-core antimatter.
+  Order: every family goes through one shared format first, then the magnetic nozzle and beamed-core antimatter. Both done the same evening, so stages 2 and 3 of section 9 are ahead of
+  their dates, but for hydrogen-heated antimatter and a plasma thin enough to compare with laboratory thrusters.
 
 **Goal:** find new, defensible results about next-generation engines, using one simulator you can trust.
 Numbers are marked (measured), (derived) or (guess).

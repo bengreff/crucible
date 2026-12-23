@@ -5,21 +5,21 @@ use crucible::runs::{Machine, State};
 use std::sync::atomic::Ordering;
 
 #[derive(Clone, Copy, PartialEq, Debug)]
-pub enum Do { New, Open, Save, SaveAs, Figure, Undo, Redo, Pin, Swap, Add, Vary, Engine, Runs, Flat, Cut, Whole, Tracers, Help }
+pub enum Do { New, Open, Save, SaveAs, Figure, Undo, Redo, Pin, Swap, Add, Vary, Wall, Engine, Runs, Flat, Cut, Whole, Tracers, Guide, Help }
 const CMD: Modifiers = Modifiers::COMMAND;
 const SHIFT: Modifiers = Modifiers { shift: true, ..Modifiers::COMMAND };
 /// Every command: its menu, its words and its keys. Longer key combinations stand before the shorter ones they contain.
-const ALL: [(Do, &str, &str, Modifiers, Key); 18] = [
+const ALL: [(Do, &str, &str, Modifiers, Key); 20] = [
     (Do::New, "File", "New engine", CMD, Key::N), (Do::Open, "File", "Open...", CMD, Key::O), (Do::SaveAs, "File", "Save as...", SHIFT, Key::S), (Do::Save, "File", "Save", CMD, Key::S), (Do::Figure, "File", "Save the picture as a figure...", CMD, Key::E),
     (Do::Redo, "Edit", "Redo", SHIFT, Key::Z), (Do::Undo, "Edit", "Undo", CMD, Key::Z),
-    (Do::Swap, "Engine", "Swap with the pinned engine", SHIFT, Key::P), (Do::Pin, "Engine", "Pin to compare", CMD, Key::P), (Do::Vary, "Engine", "Vary one input", CMD, Key::Y), (Do::Add, "Engine", "Add to the list of runs", CMD, Key::R),
+    (Do::Swap, "Engine", "Swap with the pinned engine", SHIFT, Key::P), (Do::Pin, "Engine", "Pin to compare", CMD, Key::P), (Do::Vary, "Engine", "Vary one input", CMD, Key::Y), (Do::Wall, "Engine", "Find the best wall", CMD, Key::B), (Do::Add, "Engine", "Add to the list of runs", CMD, Key::R),
     (Do::Engine, "View", "Engine", CMD, Key::Num1), (Do::Runs, "View", "Runs", CMD, Key::Num2), (Do::Flat, "View", "Flat picture", CMD, Key::Num3), (Do::Cut, "View", "Engine cut open", CMD, Key::Num4), (Do::Whole, "View", "Whole engine in view", CMD, Key::Num0), (Do::Tracers, "View", "Tracers", CMD, Key::T),
-    (Do::Help, "Help", "Keys and mouse", CMD, Key::Slash),
+    (Do::Guide, "Help", "What the numbers mean", CMD, Key::I), (Do::Help, "Help", "Keys and mouse", CMD, Key::Slash),
 ];
 /// A command by its name here, for scripts.
 pub fn named(n: &str) -> Option<Do> { ALL.iter().map(|a| a.0).find(|d| format!("{d:?}").eq_ignore_ascii_case(n)) }
 fn can(lab: &Lab, d: Do) -> bool {
-    match d { Do::Undo => lab.doc.history.can().0, Do::Redo => lab.doc.history.can().1, Do::Pin | Do::Figure => lab.got.is_some(), Do::Swap => lab.pinned.is_some(), _ => true }
+    match d { Do::Undo => lab.doc.history.can().0, Do::Redo => lab.doc.history.can().1, Do::Pin | Do::Figure => lab.got.is_some(), Do::Swap => lab.pinned.is_some(), Do::Wall => crate::rank::walled(&lab.now), _ => true }
 }
 pub fn act(lab: &mut Lab, d: Do) {
     match d {
@@ -34,10 +34,12 @@ pub fn act(lab: &mut Lab, d: Do) {
         Do::Swap => lab.swap(),
         Do::Add => crate::runs::add(lab),
         Do::Vary => { (lab.desk.on, lab.dock, lab.dirty) = (false, Dock::Vary, true); }
+        Do::Wall => crate::rank::best_wall(lab),
         Do::Engine | Do::Runs => { (lab.desk.on, lab.dirty) = (d == Do::Runs, true); }
         Do::Flat | Do::Cut => lab.flat = d == Do::Flat,
         Do::Whole => lab.refit = true,
         Do::Tracers => lab.tracers = !lab.tracers,
+        Do::Guide => lab.guide = !lab.guide,
         Do::Help => lab.help = !lab.help,
     }
 }
@@ -66,6 +68,7 @@ pub fn menus(ui: &mut egui::Ui, lab: &mut Lab) {
                 for (d, _, name, m, k) in of {
                     let keys = ui.ctx().format_shortcut(&KeyboardShortcut::new(*m, *k));
                     if ui.add_enabled(can(lab, *d), egui::Button::new(*name).shortcut_text(keys)).clicked() { wish = Some(*d); ui.close(); }
+                    if *d == Do::New { ui.menu_button("New from an example", |ui| crate::guide::examples(ui, lab)); }
                     if *d == Do::Open {
                         let recent = lab.doc.recent.clone();
                         ui.add_enabled_ui(!recent.is_empty(), |ui| ui.menu_button("Open again", |ui| for f in recent { if ui.button(f.file_name().map_or(String::new(), |n| n.to_string_lossy().into())).on_hover_text(f.display().to_string()).clicked() { lab.open(&f); ui.close(); } }));

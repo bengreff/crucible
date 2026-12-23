@@ -46,6 +46,8 @@ fn mistakes_are_named() {
     let burned = |o: &str, f: &str, r: f64| Feed::Burned { oxidizer: o.into(), fuel: [(f.to_string(), 1.)].into(), mixture_ratio: r };
     assert!(gas(&|s| s.feed = burned("LOX", "CH4(L)", 3.4)).contains("did you mean \"O2(L)\""));
     assert!(gas(&|s| s.feed = burned("O2(L)", "CH4(L)", -1.)).contains("mixture ratio is -1"));
+    assert!(gas(&|s| { s.uncertain.insert("mixture_ratio".into(), 50.); }).contains("give or take 50"));
+    assert!(gas(&|s| s.shape.nozzle = NozzleSpec::Points { wall: vec![[0., 1.], [1., 1.5], [0.5, 2.], [3., 3.]], error: 0. }).contains("does not lie past"));
     assert!(gas(&|s| s.shape.contraction = 0.8).contains("contraction"));
     assert!(gas(&|s| s.shape.expansion = f64::NAN).contains("expansion"));
     assert!(gas(&|s| { s.uncertain.clear(); s.feed = Feed::Heated { gas: "H2".into(), temperature_k: 12_000. } }).contains("plasma"));
@@ -164,4 +166,29 @@ fn a_search_finds_raos_bell() {
     println!("cone {from:.2} s, found {to:.2} s in {} tries, Rao's bell {bell:.2} s\nfound {mine:.3?}\nRao's {his:.3?}", climb.len());
     assert!(from < bell - 5. && to > bell - 0.2 && to < bell + 0.9, "{from} {to} {bell}");
     for (a, b) in mine.1.iter().zip(&his.1) { assert!((a / b - 1.).abs() < 0.08, "{a} against {b}"); }
+}
+
+/// Cut off halfway and taken up again, a frontier goes on where it was and ends with the same numbers.
+#[test]
+fn a_frontier_goes_on_where_it_was() {
+    use crucible::runs::*;
+    let engine = Family::Beam.example();
+    let span = |input: &str, from, to| Span { input: input.into(), from, to };
+    let run = Run { name: "best nozzles".into(), engine, assume: Assumptions::default(), kind: Kind::Frontier { along: Vary { input: "field_t".into(), from: 6., to: 24., points: 3 }, over: vec![span("length_m", 1., 10.), span("birth", 0.3, 0.95)], by: Goal { quantity: "efficiency".into(), least: false }, tries: 40 }, effort: Effort::ByHand { nr: 16, band_nr: 16 }, machine: Machine::ThisMac, cores: 4 };
+    run.check().unwrap();
+    let folder = std::env::temp_dir().join(format!("crucible-test-frontier-{}", std::process::id()));
+    let _ = std::fs::create_dir_all(&folder);
+    let file = folder.join("x.json");
+    let work = |r: &Record| { std::fs::write(&file, serde_json::to_string(r).unwrap()).unwrap(); work_file(&file).unwrap(); serde_json::from_str::<Record>(&std::fs::read_to_string(&file).unwrap()).unwrap() };
+    let whole = work(&Record { id: "x".into(), ..Record::new(run.clone()) });
+    let mut half = whole.clone();
+    half.parts.retain(|k, _| k.starts_with("field_t 0") || k.ends_with("try 5") || k.ends_with("try 0"));
+    assert!(!half.finished());
+    let again = work(&half);
+    let _ = std::fs::remove_dir_all(&folder);
+    let of = |r: &Record| r.frontier().iter().map(|(v, s, p)| (*v, s.at.clone(), p.central("efficiency").unwrap())).collect::<Vec<_>>();
+    println!("{:.4?}", of(&whole));
+    assert!(whole.finished() && of(&whole).len() == 3 && of(&whole) == of(&again));
+    // A stronger field steers better.
+    assert!(of(&whole).windows(2).all(|w| w[1].2 > w[0].2));
 }

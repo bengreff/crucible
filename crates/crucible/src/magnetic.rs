@@ -6,7 +6,7 @@
 //!
 //! **Valid for** a plasma dense enough to act as one fluid, tied to the field lines. **Left out:** resistance, so nothing diffuses across the
 //! field; separate electron and ion behavior; conduction. How a real plasma lets go of the lines far downstream is therefore not decided here.
-//! **Checked:** thrust from the exhaust against the push on the coils: 0.7 to 1.6% of the thrust apart at 48 cells, for plasma pressures of 1 to
+//! **Checked:** a slender plasma that pushes up to 29% of the field aside, against its exact answer: speed within 0.6%. Thrust from the exhaust against the push on the coils: 0.7 to 1.6% of the thrust apart at 48 cells, for plasma pressures of 1 to
 //! 40% of the field's, falling with the cell size. Below about 0.3% the thrust keeps swaying a little; the answer is
 //! then its mean, with the sway in the error band.
 use crate::{case::*, coils::*, flow::*, input, ledger::*, mesh::*, plasma::*, G0};
@@ -384,7 +384,7 @@ impl Thruster {
         if path > 1. { notes.push(Note::untested("Electrons hardly collide here, so heat runs along the field from the source. The band reaches to that case.")) }
         if !(perfect || flat) && o.alfven_mach < 1. { notes.push(Note::untested("At the end of the calculation the field still holds the plasma. How a plasma lets go is not settled physics; the band shows what ending the nozzle earlier or later does.")) }
         notes.push(Note::aside("The power counted is what the plasma carries when it enters. What a source wastes in making the plasma is not included."));
-        Answer { numbers, ledger: l, converged: o.converged && l.thrust.is_finite(), steps: o.steps, seconds: clock.elapsed().as_secs_f64(), profile: vec![], curves: o.curves(), validity, notes, detail: Detail::Plasma(Box::new(o)) }
+        Answer { refused: None, numbers, ledger: l, converged: o.converged && l.thrust.is_finite(), steps: o.steps, seconds: clock.elapsed().as_secs_f64(), profile: vec![], curves: o.curves(), validity, notes, detail: Detail::Plasma(Box::new(o)) }
     }
     fn numbers(&self, l: &Ledger, enters: f64) -> Numbers {
         [("isp_vac", l.thrust / l.mdot / G0), ("thrust_vac", l.thrust), ("mdot", l.mdot), ("efficiency", l.eta()), ("efficiency_steerable", l.eta_steerable()), ("nozzle_gain", l.thrust / enters - 1.), ("energy_per_kg", l.available / l.mdot), ("power", l.available)].map(|(k, v)| (k.to_string(), v)).into()

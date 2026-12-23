@@ -118,10 +118,12 @@ pub fn all(ctx: &egui::Context, lab: &mut Lab) {
         let left = egui::Panel::left("inputs").resizable(false).exact_size(340.).show(&mut root, |ui| { egui::ScrollArea::vertical().auto_shrink(false).show(ui, |ui| controls::all(ui, lab)); }).response.rect.width();
         let right = egui::Panel::right("results").resizable(false).exact_size(370.).show(&mut root, |ui| { egui::ScrollArea::vertical().auto_shrink(false).show(ui, |ui| results::all(ui, lab)); }).response.rect.width();
         low += egui::Panel::bottom("dock").resizable(true).default_size(230.).size_range(180.0..=560.).show(&mut root, |ui| dock(ui, lab)).response.rect.height();
+        if lab.welcome { high += egui::Panel::top("welcome").resizable(false).show(&mut root, |ui| crate::guide::welcome(ui, lab)).response.rect.height(); }
         high += egui::Panel::top("tools").resizable(false).show(&mut root, |ui| bar::tools(ui, lab)).response.rect.height();
         lab.panels = [left, right, low, high];
     }
     if lab.help { bar::help(ctx, lab); }
+    if lab.guide { crate::guide::page(ctx, lab); }
     if (&lab.now, &lab.assume, lab.km, lab.vacuum) != (&before.0, &before.1, before.2, before.3) { lab.touch(); }
     let busy = ctx.input(|i| i.pointer.any_down()) || ctx.memory(|m| m.focused()).is_some_and(|id| egui::TextEdit::load_state(ctx, id).is_some());
     let now = lab.now.clone();
