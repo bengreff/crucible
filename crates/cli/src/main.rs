@@ -137,6 +137,13 @@ fn tell(r: &Record) {
         Kind::Audit => tell_audit(r),
         Kind::Rank { .. } => tell_ranking(r),
         Kind::Search { .. } => { tell_search(r); if let Some(c) = r.comparison() { match c { Ok(c) => tell_comparison(&c), Err(e) => println!("  {e}") } } }
+        Kind::Frontier { over, by, .. } => {
+            let q = quantity(&by.quantity).unwrap();
+            for (_, s, p) in r.frontier() {
+                let (Some(v), Some(e)) = (p.values.get(q.key), p.central("energy_per_kg")) else { println!("  {:44} {}", s.label, p.trouble.as_deref().unwrap_or("no answer")); continue };
+                println!("  {:44} {:>10} MJ/kg  {} {:.2} {} ({:.2} to {:.2}) with {}", s.label, plain(1e-6 * e), q.name.to_lowercase(), q.shown.0 * v[0], q.shown.1, q.shown.0 * v[1], q.shown.0 * v[2], over.iter().zip(&s.at[1..]).map(|(o, v)| format!("{} {}", o.input, plain(*v))).collect::<Vec<_>>().join(", "));
+            }
+        }
         Kind::Compare { .. } => match r.comparison() { Some(Ok(c)) => tell_comparison(&c), Some(Err(e)) => println!("  {e}"), None => {} },
         _ => for (s, p) in r.found() {
             if let Some(t) = &p.trouble { println!("  {:44} {t}", s.label); continue }

@@ -85,7 +85,7 @@ pub fn write(c: &Case) -> String { serde_json::to_string_pretty(c).unwrap_or_def
 /// The quick steady answer, on `nr` cells across.
 pub fn quick(c: &Case, a: &Assumptions, outside: [f64; 4], nr: usize, stop: Option<&'static AtomicBool>) -> Result<Answer, String> {
     c.check()?;
-    match crucible::assess::solve(c, a, &Solve { nr, outside, stop, ..Default::default() }) { Ok(o) if o.converged => Ok(o), _ if stop.is_some_and(|s| s.load(Ordering::Relaxed)) => Err("stopped".into()), Ok(_) => Err("the flow did not settle for this shape".into()), Err(e) => Err(e) }
+    match crucible::assess::solve(c, a, &Solve { nr, outside, stop, ..Default::default() }) { Ok(o) if o.trouble().is_none() => Ok(o), _ if stop.is_some_and(|s| s.load(Ordering::Relaxed)) => Err("stopped".into()), Ok(o) => Err(o.trouble().unwrap_or_default()), Err(e) => Err(e) }
 }
 /// An engine in one line.
 pub fn line(c: &Case) -> String {

@@ -107,7 +107,7 @@ impl Desk {
         let (tx, rx) = mpsc::channel();
         std::thread::spawn(move || {
             let o = crucible::assess::solve(&s.engine, &s.assume, &Solve { nr, parallel: true, ..Default::default() });
-            let _ = tx.send(match o { Ok(o) if o.converged => Ok(Opened { id, key, name, case: s.engine.clone(), frame: Frame::of(&o, 0.), nr, full }), _ => Err("The flow inside this engine could not be drawn.".into()) });
+            let _ = tx.send(match o { Ok(o) if o.trouble().is_none() => Ok(Opened { id, key, name, case: s.engine.clone(), frame: Frame::of(&o, 0.), nr, full }), _ => Err("The flow inside this engine could not be drawn.".into()) });
         });
         self.opening = Some(Mutex::new(rx));
     }
@@ -227,6 +227,7 @@ fn settings(ui: &mut egui::Ui, lab: &mut Lab, r: &Record, run: &mut Run) {
         Kind::Map { x, y } => { ui.colored_label(DIM, "across"); vary(ui, "x", x, &s, 50); ui.colored_label(DIM, "upward"); vary(ui, "y", y, &s, 50); }
         Kind::Rank { others, by } => crate::rank::rank_settings(ui, lab, r, others, by),
         Kind::Search { over, by, tries } => crate::rank::search_settings(ui, &s, over, by, tries),
+        Kind::Frontier { over, tries, .. } => { ui.colored_label(DIM, format!("At every value, up to {tries} tries over {} inputs.", over.len())); }
         Kind::Audit => { ui.colored_label(DIM, "Starts from the textbook case and puts the real effects back one by one, then swaps each assumption alone."); }
         Kind::Compare { with, with_assume, one_injector } => {
             ui.label("against");
@@ -416,6 +417,7 @@ fn center(ui: &mut egui::Ui, lab: &mut Lab) {
         Kind::Map { x, y } => map(ui, lab, &r, x, y),
         Kind::Rank { .. } => crate::rank::ranking(ui, lab, &r),
         Kind::Search { .. } => crate::rank::searching(ui, lab, &r),
+        Kind::Frontier { .. } => for (_, s, p) in r.frontier() { ui.label(format!("{}: {}", s.label, p.central("efficiency").map_or("no answer".into(), |v| format!("{:.2}%", 100. * v)))); },
         Kind::Audit => audit(ui, lab, &r),
         Kind::Compare { .. } => match r.comparison() { Some(Ok(c)) => versus(ui, lab, tag(&r), &c), Some(Err(e)) => { ui.colored_label(WARN, e); } None => empty(ui, &r) },
         Kind::Engine { .. } => match r.parts.get("engine") { Some(p) => causes(ui, lab, &r, p), None => empty(ui, &r) },

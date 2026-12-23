@@ -106,9 +106,8 @@ pub fn assess_here(case: &Case, assume: &Assumptions, plan: &Plan, watch: Watch)
         o
     }).collect::<Result<Vec<_>, _>>().map_err(|e| if set.stopped() { "stopped".into() } else { e })?;
     if set.stopped() { return Err("stopped".into()) }
-    if let Some((k, o)) = outs.iter().enumerate().find(|(k, o)| !optional(*k) && !o.converged) {
-        return Err(format!("the flow did not settle for this shape (run {} of {}, {} steps)", k + 1, outs.len(), o.steps));
-    }
+    let bad: Vec<Option<String>> = outs.iter().map(Answer::trouble).collect();
+    if let Some((k, t)) = bad.iter().enumerate().find_map(|(k, t)| Some((k, t.as_ref().filter(|_| !optional(k))?))) { return Err(format!("{t} (run {} of {})", k + 1, outs.len())) }
     let n = |k: usize| &outs[k].numbers;
     let base = if own { n(2) } else { n(0) };
     // The error shrinks in proportion to the cell size, so half the last change is a fair range about the extrapolated value.
@@ -122,8 +121,7 @@ pub fn assess_here(case: &Case, assume: &Assumptions, plan: &Plan, watch: Watch)
             runs.push(match (end, job) {
                 (End::Model(k, v), None) => match case.quick(&outs[0], k, *v) { Some(x) => less(&x, n(0)), None => continue },
                 (End::Model(k, _), Some(_)) if c.optional && !case.applies(&outs[0], k) => Numbers::new(),
-                (_, Some(j)) if outs[*j].converged => less(n(*j), base),
-                (_, Some(_)) => { said.push(Note::untested(format!("One run for \"{}\" did not settle and is missing from the band.", c.name))); Numbers::new() }
+                (_, Some(j)) => match &bad[*j] { None => less(n(*j), base), Some(t) => { said.push(Note::untested(format!("One run for \"{}\" is missing from the band: {t}.", c.name))); Numbers::new() } },
                 (End::Case(_), None) => continue,
             });
         }
@@ -133,7 +131,7 @@ pub fn assess_here(case: &Case, assume: &Assumptions, plan: &Plan, watch: Watch)
     }
     // A number that some run could not give (sea level, where one of them separates) has no band.
     let everywhere = |q: &str| outs.iter().all(|o| o.numbers.contains_key(q));
-    let bands = QUANTITIES.iter().filter(|q| q.band && everywhere(q.key)).map(|q| {
+    let bands: BTreeMap<String, Band> = QUANTITIES.iter().filter(|q| q.band && everywhere(q.key)).map(|q| {
         let k = q.key;
         let sources = moves.iter().filter_map(|m| {
             let ends = m.runs.iter().filter_map(|r| r.get(k)).fold((0f64, 0f64), |(lo, hi), v| (lo.min(*v), hi.max(*v)));
@@ -143,6 +141,7 @@ pub fn assess_here(case: &Case, assume: &Assumptions, plan: &Plan, watch: Watch)
         }).collect();
         (k.to_string(), Band { central: n(0)[k] + step[k], sources })
     }).collect();
+    if let Some(b) = bands.get("efficiency").filter(|b: &&Band| b.central > 1.) { return Err(format!("the answer gives {:.0}% of the power released, which is impossible: {nr} cells across are too few for this shape", 100. * b.central)) }
     if !assume.is_best() { said.push(Note::wrong(format!("This run is simplified on purpose ({}). It shows what those assumptions do, not what the engine would do.", assume.simplified(case).join("; ")))); }
     said.sort_by_key(|n| n.weight);
     let o = outs.swap_remove(0);
