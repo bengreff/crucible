@@ -1,5 +1,5 @@
 quantity,at,unit,measured,ours,band_low,band_high,miss,measurement_error
-c* efficiency,28,%,99.500,99.381,94.946,100.33,-0.12%,
+c* efficiency,28,%,99.500,99.381,94.945,100.33,-0.12%,
 throat heat flux; 4.3 MPa,run 28; mixture 2.626,MW/m2,31.000,43.599,,,+40.64%,
 c* efficiency,29a,%,99.500,99.451,95.074,100.43,-0.05%,
 throat heat flux; 4.3 MPa,run 29a; mixture 2.795,MW/m2,33.300,43.006,,,+29.15%,

@@ -315,7 +315,7 @@ impl Thruster {
         if !a.is("expansion", "one_dimensional") {
             v.push(model("halo", "thin filling around the plasma", vec![End::Model("halo", 0.5 * HALO), End::Model("halo", 2. * HALO)], same("both are filled alike")));
             v.push(model("sway", "thrust still swaying", vec![End::Model("sway", -1.), End::Model("sway", 1.)], None));
-            v.push(model("two_sums", "two ways of adding up the thrust", vec![End::Model("by_currents", 1.)], None));
+            v.push(Cause { class: "grid", ..model("two_sums", "two ways of adding up the thrust", vec![End::Model("by_currents", 1.)], None) });
         }
         v
     }

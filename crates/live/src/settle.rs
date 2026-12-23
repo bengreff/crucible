@@ -77,8 +77,7 @@ pub fn run(build: &mut dyn FnMut(usize) -> Live, nr: usize, patience: u64, watch
             let even = (s[1] / s[3] - 1.).abs();
             let quiet = if finest { calm(8, 5e-4) && even < 3e-3 } else { calm(5, 2e-3) && even < 1e-2 };
             if !quiet && l.steps < (if finest { patience } else { patience * 2 / 3 }) * nz { continue }
-            work += l.steps as f64 * l.cells() as f64;
-            if !finest { before = Some((l, q)); break }
+            if !finest { work += l.steps as f64 * l.cells() as f64; before = Some((l, q)); break }
             // A flow that has come to rest needs a short average; one that sways, the last half of its run.
             let window = if quiet { 12 } else { (seen.len() / 2).max(12) }.min(seen.len());
             let t = &seen[seen.len() - window..];
@@ -93,6 +92,9 @@ pub fn run(build: &mut dyn FnMut(usize) -> Live, nr: usize, patience: u64, watch
             // sways little.
             let half = |c: usize| { let (a, b) = t.split_at(t.len() / 2); let m = |v: &[[f64; 4]]| v.iter().map(|s| s[c]).sum::<f64>() / v.len() as f64; (m(b) / m(a) - 1.).abs() };
             let settled = (flow / fed - 1.).abs() < 5e-3 && half(0) < 5e-3 && half(1) < 1e-2 && wander < 3e-2;
+            // A separated flow now and then swings wide, and which run catches such a swing at its end is chance. It gets as long again to calm down.
+            if !settled && l.steps < 2 * patience * nz { continue }
+            work += l.steps as f64 * l.cells() as f64;
             return Ok(Some(Settled { live: l, last: q, thrust, flow, fed, face: mean(2), wander, settled, wall_p, heat, work }))
         }
         done += cost[k];

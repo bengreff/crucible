@@ -405,11 +405,12 @@ impl Record {
     }
     /// The best found at each value a frontier steps through: the value, the engine and its numbers.
     pub fn frontier(&self) -> Vec<(f64, Step, &Part)> { if let Kind::Frontier { .. } = self.run.kind { self.found().into_iter().filter(|(s, _)| s.key.starts_with("best ")).map(|(s, p)| (s.at[0], s, p)).collect() } else { vec![] } }
-    /// How a search went: after each try, the number of the best so far, best by what it surely reaches, as the search itself counts.
+    /// How a search went: after each try, the most that any try so far surely reaches: its number less what its two grids disagree about, which is
+    /// what the search goes by.
     pub fn climb(&self) -> Vec<f64> {
         let Kind::Search { by, .. } = &self.run.kind else { return vec![] };
-        let (mut sure, mut best) = (f64::NEG_INFINITY, f64::NAN);
-        (0..).map_while(|k| self.parts.get(&format!("try {k}"))).map(|p| { if let Some(v) = p.values.get(&by.quantity) { let s = by.surely(v); if s > sure { (sure, best) = (s, v[0]); } } best }).collect()
+        let mut best = f64::NEG_INFINITY;
+        (0..).map_while(|k| self.parts.get(&format!("try {k}"))).map(|p| { best = best.max(p.values.get(&by.quantity).map_or(f64::NEG_INFINITY, |v| by.surely(v))); if by.least { -best } else { best } }).collect()
     }
     /// The audit: the textbook case and what each step up adds to the specific impulse [s]; then what each single swap does to the full model.
     #[allow(clippy::type_complexity)]
@@ -458,7 +459,11 @@ fn solve(s: &Step, p: &Plan, watch: Watch) -> Option<Part> {
         Err(e) if e == "stopped" => None,
         Err(e) => Some(Part { values: BTreeMap::new(), trouble: Some(e), widest: BTreeMap::new(), at, full: None }),
         Ok((a, _)) => {
-            let mut values: BTreeMap<String, [f64; 3]> = a.bands.iter().map(|(k, b)| (k.clone(), if s.band || s.rough { [b.central, b.lo(), b.hi()] } else { [b.central; 3] })).collect();
+            let mut values: BTreeMap<String, [f64; 3]> = a.bands.iter().map(|(k, b)| {
+                // Of a search's try only the calculation's own errors count: a search must not prefer engines for being better known.
+                let own = || Band { central: b.central, sources: b.sources.iter().filter(|x| x.class == "grid").cloned().collect() };
+                (k.clone(), if s.rough { let b = own(); [b.central, b.lo(), b.hi()] } else if s.band { [b.central, b.lo(), b.hi()] } else { [b.central; 3] })
+            }).collect();
             values.extend(a.also.iter().map(|(k, v)| (k.clone(), [*v; 3])));
             let widest = if s.band { a.bands.iter().filter_map(|(k, b)| Some((k.clone(), b.widest()?.clone()))).collect() } else { BTreeMap::new() };
             Some(Part { values, trouble: None, widest, at, full: s.whole.then(|| Box::new(a)) })

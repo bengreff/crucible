@@ -216,7 +216,11 @@ fn a_search_finds_raos_bell() {
     });
     let _ = std::fs::remove_dir_all(&folder);
     let climb = r.climb();
-    let (from, to, bell) = (climb[0], *climb.last().unwrap(), theirs.bands["isp_vac"].central);
+    // The start and the wall it found, both solved in full, against Rao's bell solved the same way.
+    let full = |k: &str| r.parts[k].central("isp_vac").unwrap();
+    let (from, to, bell) = (full("b"), full("a"), theirs.bands["isp_vac"].central);
+    // What it goes by on the way only ever rises, and promises no more than the full solve keeps.
+    assert!(climb.windows(2).all(|w| w[1] >= w[0]) && *climb.last().unwrap() < to + 0.2);
     let dots = |c: &Case| match c.gas().unwrap().chamber().drawn() { Nozzle::Drawn { start_deg, radii, .. } => (start_deg, radii), _ => unreachable!() };
     let (mine, his) = (dots(&r.steps().iter().find(|s| s.key == "a").unwrap().engine), dots(&rao));
     println!("cone {from:.2} s, found {to:.2} s in {} tries, Rao's bell {bell:.2} s\nfound {mine:.3?}\nRao's {his:.3?}", climb.len());

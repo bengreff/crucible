@@ -204,7 +204,7 @@ pub fn searching(ui: &mut egui::Ui, lab: &mut Lab, r: &Arc<Record>) {
     let Some((q, best)) = case::quantity(&by.quantity).zip(steps.iter().find(|s| s.key == "a" && r.parts.contains_key("a")).or_else(|| top(r, &steps, by))) else { empty(ui, r); return };
     let other = lab.desk.foreign;
     let (f, u) = q.shown;
-    let start = r.parts.get("try 0").and_then(|p| p.central(q.key)).map(|v| f * v);
+    let start = climb.first().filter(|v| v.is_finite()).map(|v| f * v);
     // Compared with the start on the grid both were tried on.
     let now = climb.last().map_or(f64::NAN, |v| f * v);
     let all = climb.iter().map(|v| f * v).enumerate().filter(|v| v.1.is_finite()).map(|(k, v)| (k as f64, [v; 3])).collect::<Vec<_>>();
@@ -212,7 +212,7 @@ pub fn searching(ui: &mut egui::Ui, lab: &mut Lab, r: &Arc<Record>) {
     let all: Vec<(f64, [f64; 3])> = all.iter().take(1).copied().chain(all.windows(2).flat_map(|w| [(w[1].0, w[0].1), w[1]])).collect();
     let lone = |name: &str, hue, at| Curve { name: name.into(), hue, band: false, dots: false, at };
     let better = best.key != "try 0" && best.at != steps[0].at;
-    let mut curves = vec![lone("best so far", Hue::First, all.clone())];
+    let mut curves = vec![lone("surely reached so far", Hue::First, all.clone())];
     if let (Some(s), Some(e)) = (start, all.last()) { curves.push(lone("the start", Hue::Second, vec![(0., [s; 3]), (e.0, [s; 3])])); }
     let up = Lines { x: "Tries".into(), y: if u.is_empty() { q.name.into() } else { format!("{} ({u})", q.name) }, curves, ..Default::default() };
     let walls = wall(&best.engine).zip(wall(&r.run.engine)).map(|(a, b)| Lines { x: "Distance from the throat (throat radii)".into(), y: "Wall radius (throat radii)".into(), curves: if better { vec![lone("the best found", Hue::First, a), lone("the start", Hue::Second, b)] } else { vec![lone("the start", Hue::Second, b)] }, from_zero: true, ..Default::default() });

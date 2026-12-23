@@ -243,7 +243,7 @@ fn tell_search(r: &Record) {
     let Kind::Search { over, by, .. } = &r.run.kind else { return };
     let (q, climb) = (quantity(&by.quantity).unwrap(), r.climb());
     println!("\n{}: {} tries for the {} {}", r.run.engine.name(), climb.len(), if by.least { "least" } else { "most" }, q.name.to_lowercase());
-    println!("  best so far, every {} tries: {}", (climb.len() / 8).max(1), climb.iter().step_by((climb.len() / 8).max(1)).chain(climb.last()).map(|v| plain(q.shown.0 * v)).collect::<Vec<_>>().join(", "));
+    println!("  surely reached so far (the number less what two grids disagree about), every {} tries: {}", (climb.len() / 8).max(1), climb.iter().step_by((climb.len() / 8).max(1)).chain(climb.last()).map(|v| plain(q.shown.0 * v)).collect::<Vec<_>>().join(", "));
     if r.searched_out() == Some(false) { println!("  NOTE: it was still getting better when the tries ran out; give it more with --tries"); }
     let failed = r.found().iter().filter(|(s, p)| s.key.starts_with("try") && p.trouble.is_some()).count();
     if failed > 0 { println!("  {failed} tries could not be solved and were passed over"); }

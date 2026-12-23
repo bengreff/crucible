@@ -126,7 +126,7 @@ pub fn causes(s: &Spec, a: &Assumptions) -> Vec<Cause> {
     }
     let turbulent = !a.is("layer", "laminar") && !a.is("layer", "none");
     if turbulent { v.push(model("friction", "friction and heat at the wall", vec![End::Model("eddy", 0.8), End::Model("eddy", 1.2)], false, same("both use the same model of the wall layer"))); }
-    if !matches!(s.shape.nozzle, NozzleSpec::Spike { .. }) && !a.is("layer", "none") && !a.is("flow", "one_dimensional") { v.push(model("two_sums", "two ways of adding up the thrust", vec![End::Model("by_exit", 1.)], false, None)); }
+    if !matches!(s.shape.nozzle, NozzleSpec::Spike { .. }) && !a.is("layer", "none") && !a.is("flow", "one_dimensional") { v.push(Cause { class: "grid", ..model("two_sums", "two ways of adding up the thrust", vec![End::Model("by_exit", 1.)], false, None) }); }
     if !a.is("chemistry", "equilibrium") && !a.is("chemistry", "frozen") { v.push(model("rates", "chemical reaction rates", vec![End::Model("rates", 1. / 3.), End::Model("rates", 3.)], false, same("both use the same measured rates"))); }
     if let NozzleSpec::Spike { length, .. } = &s.shape.nozzle {
         if *length < 1. { v.push(model("wake", "pressure behind the cut-off spike", vec![End::Model("wake", CLOSED_WAKE[1]), End::Model("wake", CLOSED_WAKE[2])], false, same("both use the same measured average"))); }

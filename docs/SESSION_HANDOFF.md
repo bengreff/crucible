@@ -28,6 +28,8 @@ comparisons, rankings, searches and four-stage ledger, on the command line and i
 - **Wall layer:** the throat's acceleration calms it in bells and cones fed only with gas (`boundary::CALMING`, `Engine::calms`), by a rule fitted to 32 runs of heated air. Sprays and aerospikes stay turbulent; that rests on one chamber.
   The band reaches the other answer either way. `docs/validation/calming/README.md` has the evidence.
 - A run keeps the inputs every try was solved with and the widest cause of each band (`Part.at`, `Part.widest`), so an older version's search is shown as it was solved.
+- **Largest time step:** 200 wave crossings for a gas (`Flow::cfl`), up to 1,000 for a plasma in a strong field (`magnetic.rs`). At 1,000 a nuclear engine at 48 cells circled its answer, 0.02 to 0.11% off or without settling.
+- A search goes by what a try surely reaches: its number less the calculation's own errors (class "grid"), never less what is unknown about the engine.
 - A search starts from a dozen plain bells (`wall_search`), or it stops on a lower hilltop. `Kind::Frontier` searches again at every value of one input.
 - `crucible search ENGINE.json` looks for the best wall, or with `--over` the best values of any inputs of any family. `crucible rank` marks engines that cannot be told from the best.
 
@@ -50,7 +52,8 @@ comparisons, rankings, searches and four-stage ledger, on the command line and i
 - **Magnetic nozzle: checked, not tested.** The thrust added up two ways agrees within 0.5% of thrust at 32 cells. No test exists in the range where one perfectly conducting fluid is right: laboratory thrusters are too thin (ion inertial length
   1 to 30 plasma radii), fusion and antimatter exhausts are dense enough (below 0.02).
 - **Beamed core: checked, not tested.** Efficiency 22% of all energy released, 61% of the charged pions' motion, for the published nozzle. Published studies often do not say which they mean.
-- **Search:** from a straight cone it finds Rao's bell by itself, and beats the usual parabola by 0.1%.
+- **Search:** from a straight cone it finds Rao's bell by itself: 442.1 s against 442.0 s for the usual parabola of the same length, a tie within the error of such comparisons.
+- **First number after a change in the window:** 0.01 to 0.42 s for every family (8 cells, Mac at load 10).
 
 ## Next
 1. Chemical, what is left (README of each folder in `docs/validation/`): a film of cool propellant along the wall as an input, which could explain the 46% (`--example rim`); soot; tubes as wall area; small gas thrusters that are now

@@ -213,7 +213,7 @@ pub struct Line { pub key: &'static str, pub name: &'static str, pub meaning: &'
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct Source {
     pub name: String,
-    /// "input", "model" or "grid".
+    /// "input", "model", or "grid" for the calculation's own errors: the grid's, and what does not add up.
     pub class: String,
     pub low_end: f64,
     pub high_end: f64,

@@ -1,7 +1,7 @@
 # How good this program is
 
 Every measured case solved again with today's code. **This page is written by a program:** `cargo run --release --example validate` (two minutes on 8 cores;
-`full` also recomputes the error bands). Last run of all cases 22 December 2026, 20:09 on 16 cells across, 492 s; bands from 22 December 2026, 20:09.
+`full` also recomputes the error bands). Last run of all cases 22 December 2026, 20:46 on 16 cells across, 217 s; bands from 22 December 2026, 20:46.
 
 - **Miss** is ours minus measured. The mean shows a steady lean, the RMS the typical size.
 - **In band:** how many measured values lie inside the error band the program gave, and that band's usual half-width. A wide band is easy to hit. The test's own error is not counted here.
