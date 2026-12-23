@@ -316,6 +316,10 @@ impl Lab {
                 if r.leaves.is_none() { say(Weight::Aside, format!("Cross-check: the resolved flow alone gives {isp:.1} s before {} and chemistry losses; the same from the steady solver is {:.1} s.", if s.burn.is_some() { "evaporation" } else { "burning" }, o.isp_vac / o.kinetic_factor * s.burn.as_ref().map_or(1., |b| b.isp_efficiency[0] / b.vaporization_efficiency))); }
                 if s.burn.is_some() { say(Weight::Aside, "Uneven mixing is drawn as rings, fuel-rich in the middle. A real injector scatters it in small streaks, so read the size of the unevenness from the picture, not its place.".into()); }
             }
+            Some(_) => {
+                say(Weight::Untested, "The picture had not settled when the resolved flow was stopped, so do not read values off it.".into());
+                if !o.feels_air() && o.wall_p.last().is_some_and(|w| w.1 <= 0.35 * p) { say(Weight::Wrong, "The flow would leave the wall at this altitude. The resolved flow did not settle, so where it leaves and the thrust here are not known.".into()); }
+            }
             None if !o.feels_air() && o.wall_p.last().is_some_and(|w| w.1 <= 0.35 * p) => say(Weight::Wrong, if self.resolves() { "The flow would leave the wall at this altitude. The resolved flow is working out where.".into() } else { "The flow would leave the wall at this altitude, which only the resolved flow of the full physics can work out.".into() }),
             _ => {}
         } }
