@@ -276,6 +276,22 @@ impl Contour {
         let f = ((z - self.z[k - 1]) / (self.z[k] - self.z[k - 1])).clamp(0., 1.);
         self.r[k - 1] + f * (self.r[k] - self.r[k - 1])
     }
+    /// What keeps this wall from being a nozzle with its throat of radius `rt` at zero, if anything. Shapes are typed, dragged and tried by the
+    /// hundred in searches, and some of them are no shapes at all.
+    pub fn fault(&self, rt: f64) -> Option<String> {
+        if self.r.iter().chain(&self.z).any(|v| !v.is_finite()) { return Some("these numbers do not give a wall".into()) }
+        if self.z.windows(2).any(|q| q[1] < q[0] - 1e-9 * rt) { return Some("the wall folds back on itself".into()) }
+        let (z, r) = self.throat();
+        if r < 0.995 * rt { return Some(format!("the wall pinches to {:.0}% of the throat's radius {:.1} throat radii {} it", 100. * r / rt, z.abs() / rt, if z > 0. { "after" } else { "before" })) }
+        let after = self.z.iter().zip(&self.r).filter(|q| *q.0 > 0.);
+        let mut widest = rt;
+        for (z, r) in after {
+            widest = widest.max(*r);
+            if *r < 0.99 * widest { return Some(format!("the wall narrows again {:.1} throat radii after the throat, which would send a shock through the flow", z / rt)) }
+        }
+        let steepest = self.z.windows(2).zip(self.r.windows(2)).filter(|(z, _)| z[0] > 0. && z[1] > z[0]).map(|(z, r)| ((r[1] - r[0]) / (z[1] - z[0])).atan().to_degrees()).fold(0., f64::max);
+        (steepest > 75.).then(|| format!("the wall climbs at {steepest:.0} degrees somewhere, and no flow follows that"))
+    }
     pub fn throat(&self) -> (f64, f64) {
         let k = (0..self.r.len()).min_by(|a, b| self.r[*a].total_cmp(&self.r[*b])).unwrap();
         (self.z[k], self.r[k])

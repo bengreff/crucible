@@ -1,0 +1,1 @@
+{"name": "wild wall", "feed": {"burned": {"oxidizer": "O2(L)", "fuel": {"H2(L)": 1.0}, "mixture_ratio": 5.5}}, "pressure_mpa": 7.0, "shape": {"throat_radius_mm": 60, "contraction": 3.5, "expansion": 40, "nozzle": {"drawn": {"start_deg": 30, "length": 0.8, "radii": [2.7, 4, 5, 5.8]}}}, "wall": {"temperature_k": 700, "regenerative": true}}

@@ -89,9 +89,16 @@ pub fn check(s: &Spec) -> Result<(), String> {
         NozzleSpec::Spike { .. } if matches!(&s.wall.cooling, Some(c) if !matches!(c, Cooling::Fixed { .. })) => return Err("cooling channels are not worked out for a spike yet: leave out \"cooling\" and give its walls a temperature".into()),
         _ => {}
     }
+    if let NozzleSpec::Bell { start_deg, end_deg, length } = &s.shape.nozzle {
+        // A bell only ever flattens, so the straight line to its exit must climb less steeply than its start and more steeply than its end.
+        let wide = s.shape.expansion.sqrt() - 1.;
+        let line = (wide / (length * (wide / 15f64.to_radians().tan() + 0.2))).atan().to_degrees();
+        if !(*start_deg > line && line > *end_deg) { return Err(format!("no bell can leave the throat at {} degrees and end at {}: at this length the straight line to its exit climbs at {line:.1}, which must lie between them", plain(*start_deg), plain(*end_deg))) }
+    }
     let k = &s.shape;
     if !(k.converge_deg >= 5. && k.converge_deg <= 80.) { return Err("the converging part's angle must be between 5 and 80 degrees".into()) }
     if !(k.upstream_radius > 0. && k.downstream_radius >= 0. && k.upstream_radius < 20. && k.downstream_radius < 20.) { return Err("the throat's radii of curvature are given in throat radii, usually 1.5 before it and 0.382 after it".into()) }
+    if !matches!(s.shape.nozzle, NozzleSpec::Spike { .. }) { if let Some(f) = s.chamber().contour().fault(1e-3 * s.shape.throat_radius_mm) { return Err(f) } }
     Ok(())
 }
 

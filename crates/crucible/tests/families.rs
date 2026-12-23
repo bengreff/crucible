@@ -38,6 +38,22 @@ fn inputs_read_back() {
     }
 }
 
+/// Every engine that comes with the program or stands behind a comparison with a measurement is a shape the checks let through.
+#[test]
+fn real_engines_pass_the_checks() {
+    fn walk(d: &std::path::Path, found: &mut Vec<std::path::PathBuf>) { for f in std::fs::read_dir(d).unwrap().flatten().map(|f| f.path()) { if f.is_dir() { walk(&f, found) } else if f.extension().is_some_and(|e| e == "json") { found.push(f) } } }
+    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+    let mut files = vec![];
+    for d in ["engines", "docs/validation"] { walk(&root.join(d), &mut files) }
+    let mut n = 0;
+    for f in files {
+        let Ok(v) = serde_json::from_str::<serde_json::Value>(&std::fs::read_to_string(&f).unwrap()) else { continue };
+        for v in v.as_array().cloned().unwrap_or_else(|| vec![v]) { if let Ok(c) = serde_json::from_value::<Case>(v) { if let Err(e) = c.check() { panic!("{}: {}: {e}", f.display(), c.name()) } n += 1; } }
+    }
+    println!("{n} engines");
+    assert!(n >= 5);
+}
+
 /// Numbers are shown as finely as they are known.
 #[test]
 fn numbers_are_rounded_to_what_is_known() {
@@ -56,6 +72,8 @@ fn mistakes_are_named() {
     assert!(gas(&|s| s.feed = burned("O2(L)", "CH4(L)", -1.)).contains("mixture ratio is -1"));
     assert!(gas(&|s| { s.uncertain.insert("mixture_ratio".into(), 50.); }).contains("give or take 50"));
     assert!(gas(&|s| s.shape.nozzle = NozzleSpec::Points { wall: vec![[0., 1.], [1., 1.5], [0.5, 2.], [3., 3.]], error: 0. }).contains("does not lie past"));
+    assert!(gas(&|s| (s.shape.expansion, s.shape.nozzle) = (300., NozzleSpec::Bell { start_deg: 43.2, end_deg: 13.2, length: 1.357 })).contains("the straight line to its exit climbs at"));
+    assert!(gas(&|s| s.shape.nozzle = NozzleSpec::Drawn { start_deg: 30., length: 0.8, radii: [2.7, 4., 3.2, 5.8] }).contains("narrows again"));
     assert!(gas(&|s| s.shape.contraction = 0.8).contains("contraction"));
     assert!(gas(&|s| s.shape.expansion = f64::NAN).contains("expansion"));
     assert!(gas(&|s| { s.uncertain.clear(); s.feed = Feed::Heated { gas: "H2".into(), temperature_k: 12_000. } }).contains("plasma"));
@@ -156,7 +174,7 @@ fn a_search_finds_raos_bell() {
     // Without the bells it would try first: here it has to get there from the cone alone.
     let (start, over, _) = wall_search(&cone).unwrap();
     let assume = Assumptions::default().with(&start, "layer", "none").with(&start, "chemistry", "equilibrium");
-    let run = Run { name: "wall".into(), engine: start, assume: assume.clone(), kind: Kind::Search { over, by: Goal::default(), tries: 150, seeds: vec![] }, effort: Effort::ByHand { nr: 16, band_nr: 16 }, machine: Machine::ThisMac, cores: 4 };
+    let run = Run { name: "wall".into(), engine: start, assume: assume.clone(), kind: Kind::Search { over, by: Goal::default(), tries: 210, seeds: vec![] }, effort: Effort::ByHand { nr: 16, band_nr: 16 }, machine: Machine::ThisMac, cores: 4 };
     let folder = std::env::temp_dir().join(format!("crucible-test-search-{}", std::process::id()));
     let shelf = Shelf::open(&folder).unwrap();
     let (r, theirs) = std::thread::scope(|s| {
