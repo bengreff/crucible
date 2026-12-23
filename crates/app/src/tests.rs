@@ -292,6 +292,9 @@ fn every_family_works() {
         assert!(h.lab.panels[1] < 372., "the results do not fit their column: {}", h.lab.panels[1]);
         for tab in ["Along the engine", "Vary one input", "Shape"] { h.click(tab); h.frame(vec![]); }
         let frame = h.lab.frame().unwrap().clone();
+        // The front and the back of every picture are flat planes: what looks bent in the cut-open view is the view from the side.
+        let n = &frame.net;
+        for i in [0, n.nz].into_iter().filter(|_| n.nz > 0) { let z: Vec<f64> = (0..=n.nr).map(|j| n.node(i, j)[0]).collect(); let (a, b) = z.iter().fold((f64::MAX, f64::MIN), |(a, b), v| (a.min(*v), b.max(*v))); println!("{}: edge {i} from {a} to {b}", f.name()); assert!(b - a < 1e-6 * n.top()); }
         let fig = figure::flow(&Paper::default().space(0.5), &frame, &h.lab.key(), None, 1.);
         assert!(fig.marks.len() > 20 && fig.h > 50. && fig.h.is_finite());
         h.lab.sweep();

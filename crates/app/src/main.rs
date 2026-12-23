@@ -1,6 +1,6 @@
 //! The CRUCIBLE window: set an engine's shape and supplies, watch it run, and see where its energy goes.
 //! `crucible-app [FILE]` opens an engine, a saved run or a figure made here.
-//! `crucible-app [FILE] --shot FILE.png [--slice] [--still] [--early] [--finish] [--tall PIXELS] [--show LAYER] [--dock shape|wall|vary] [--sweep] [--against FILE] [--do COMMAND,...] [--km KM] [--wait SECONDS] [--drag x0,y0,x1,y1]
+//! `crucible-app [FILE] --shot FILE.png [--slice] [--still] [--early] [--finish] [--time] [--cores N] [--tall PIXELS] [--show LAYER] [--dock shape|wall|vary] [--sweep] [--against FILE] [--do COMMAND,...] [--km KM] [--wait SECONDS] [--drag x0,y0,x1,y1]
 //! [--figure FILE.pdf|svg|png] [--runs FOLDER [--pick NAME] [--beside NAME] [--point N [--flow]] [--quantity N] [--new] [--ask-delete] [--go]]` works the engine out,
 //! pulls the mouse from one point to the other with real input events if asked, saves one picture of the window (and the flow as a figure) and quits. `--against`: this engine is then pinned and FILE is put on the controls.
 //! `--do`: menu commands by their names in `bar.rs`.
@@ -61,6 +61,7 @@ fn main() {
     if let Some(v) = after("--km") { lab.km = v.parse().unwrap(); }
     if let Some(v) = after("--show") { lab.shown = v; }
     if let Some(v) = after("--dock") { lab.dock = match v.as_str() { "wall" => lab::Dock::Wall, "vary" => lab::Dock::Vary, _ => lab::Dock::Shape }; }
+    if let Some(n) = after("--cores").and_then(|n| n.parse().ok()) { (lab.compute.budget.cores, lab.compute.manual.cores) = (n, n); }
     if has("--away") { lab.compute.away = true; }
     if has("--sweep") { lab.dock = lab::Dock::Vary; lab.sweep(); }
     // The list of runs: which folder, which run, which second run, which point of a sweep, and the flow inside it.
@@ -92,7 +93,7 @@ fn main() {
         .add_systems(Startup, setup)
         .add_systems(Last, (breathe, leave).chain())
         .add_systems(PreUpdate, dropped)
-        .insert_resource(Watch { on: has("--time"), start, from: start, band: false, took: vec![], key: String::new() })
+        .insert_resource(Watch { on: has("--time"), start, from: start, full: false, band: false, took: vec![], key: String::new() })
         .add_systems(Update, (timing.before(shoot), mouse, |mut l: ResMut<Lab>| l.tick(), draw, orbit, tracers, snap, title, shoot).chain())
         .add_systems(EguiPrimaryContextPass, panels::panels);
     if path.is_none() {
@@ -271,16 +272,19 @@ fn mouse(mut shot: ResMut<Shot>, lab: Res<Lab>, window: Single<Entity, With<Prim
 /// `--time`: how long after the start the window is there, the first answer and its band are in, and how long a changed input takes to give
 /// its new number. Off screen, with `--shot`, which waits for it.
 #[derive(Resource)]
-struct Watch { on: bool, start: Instant, from: Instant, band: bool, took: Vec<f64>, key: String }
+struct Watch { on: bool, start: Instant, from: Instant, full: bool, band: bool, took: Vec<f64>, key: String }
 fn timing(mut w: ResMut<Watch>, mut lab: ResMut<Lab>, mut frames: Local<u32>) {
     if !w.on { return }
     *frames += 1;
     let since = w.start.elapsed().as_secs_f64();
     if *frames == 2 { println!("window after {since:.2} s"); }
-    if !lab.fresh_answer() || *frames < 2 { return }
+    if !lab.any_answer() || *frames < 2 { return }
     if w.key.is_empty() { println!("first number after {since:.2} s{}", if lab.got.as_ref().unwrap().full.is_some() { ", with a band" } else { "" }); w.key = lab.vary_now().input; }
     // The band and the finer picture come once the engine is left alone.
-    if !w.band { if lab.done() && lab.quiet() { println!("band after {since:.2} s"); w.band = true; w.took = vec![f64::NAN]; } else { return } } else { let t = w.from.elapsed().as_secs_f64(); w.took.push(t); }
+    if !w.band {
+        let full = lab.quiet() && lab.got.as_ref().is_some_and(|g| g.full.is_some() && !g.old);
+        if full && !w.full { println!("band after {since:.2} s"); w.full = true; }
+        if full && lab.done() { if lab.resolves() { println!("finer picture after {since:.2} s"); } w.band = true; w.took = vec![f64::NAN]; } else { return } } else { let t = w.from.elapsed().as_secs_f64(); w.took.push(t); }
     if w.took.len() > 12 {
         let mut t: Vec<f64> = w.took.iter().copied().filter(|t| t.is_finite()).collect();
         t.sort_by(f64::total_cmp);

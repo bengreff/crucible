@@ -212,7 +212,9 @@ impl Lab {
         let again = asked && self.got.as_ref().is_some_and(|g| g.rough && self.current(g));
         if self.job.is_some() && !asked && self.looking == LOOK && self.got.as_ref().is_some_and(|g| g.rough) { self.halt.store(true, Ordering::Relaxed); }
         if self.job.is_none() && (!asked || again) {
-            self.looking = if self.slow > 0.7 && !again { ROUGH } else { LOOK };
+            // How long a kind of engine takes is not known before its first look.
+            let new = self.got.as_ref().is_none_or(|g| g.case.family() != self.now.family());
+            self.looking = if (new || self.slow > 0.7) && !again { ROUGH } else { LOOK };
             self.halt = Box::leak(Box::new(AtomicBool::new(false)));
             let (nr, halt) = (self.looking, self.halt);
             let (tx, rx) = mpsc::channel();
@@ -241,7 +243,7 @@ impl Lab {
         }
         let want = (&self.now, &self.assume, self.compute);
         let same_job = |w: &(Case, Assumptions, Compute)| w.0 == *want.0 && w.1 == *want.1 && same(&w.2, &want.2);
-        let ready = self.got.as_ref().is_some_and(|s| self.current(s)) && self.job.is_none();
+        let ready = self.got.as_ref().is_some_and(|s| self.current(s) && !s.rough) && self.job.is_none();
         let settled = self.moved.elapsed().as_secs_f64();
         // A solve for an engine or a budget no longer wanted gives up its cores.
         if self.band.is_some() && self.band_for.as_ref().is_some_and(|w| !same_job(w)) { self.stop.store(true, Ordering::Relaxed); }
@@ -275,7 +277,9 @@ impl Lab {
     /// Whether every answer for the engine on the controls is in.
     pub fn done(&self) -> bool { self.got.as_ref().is_some_and(|s| s.full.is_some() && self.current(s)) && (self.fine_now().is_some() || !self.resolves()) }
     /// Whether at least the quick answer is for the engine on the controls.
-    pub fn fresh_answer(&self) -> bool { self.got.as_ref().is_some_and(|s| self.current(s)) }
+    pub fn fresh_answer(&self) -> bool { self.got.as_ref().is_some_and(|s| self.current(s) && !s.rough) }
+    /// Whether there is any answer for it, a rougher one included.
+    pub fn any_answer(&self) -> bool { self.got.as_ref().is_some_and(|s| self.current(s)) }
     /// The resolved answer, if it is for the engine and altitude on show.
     pub fn fine_now(&self) -> Option<&Resolved> { self.fine.as_ref().filter(|f| self.resolves() && self.fine_for.as_ref() == Some(&self.now) && f.p_air == self.p_air()) }
     /// Thrust [N] and specific impulse [s] at the altitude on show. Attached: the steady solver's thrust less the air's push. Separated: only
