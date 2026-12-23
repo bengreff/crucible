@@ -1,6 +1,6 @@
 //! The CRUCIBLE window: set an engine's shape and supplies, watch it run, and see where its energy goes.
 //! `crucible-app [FILE]` opens an engine, a saved run or a figure made here.
-//! `crucible-app [FILE] --shot FILE.png [--slice] [--still] [--early] [--tall PIXELS] [--show LAYER] [--dock shape|wall|vary] [--sweep] [--against FILE] [--do COMMAND,...] [--km KM] [--wait SECONDS] [--drag x0,y0,x1,y1]
+//! `crucible-app [FILE] --shot FILE.png [--slice] [--still] [--early] [--finish] [--tall PIXELS] [--show LAYER] [--dock shape|wall|vary] [--sweep] [--against FILE] [--do COMMAND,...] [--km KM] [--wait SECONDS] [--drag x0,y0,x1,y1]
 //! [--figure FILE.pdf|svg|png] [--runs FOLDER [--pick NAME] [--beside NAME] [--point N [--flow]] [--quantity N] [--new] [--ask-delete] [--go]]` works the engine out,
 //! pulls the mouse from one point to the other with real input events if asked, saves one picture of the window (and the flow as a figure) and quits. `--against`: this engine is then pinned and FILE is put on the controls.
 //! `--do`: menu commands by their names in `bar.rs`.
@@ -15,6 +15,7 @@ mod figure;
 mod guide;
 mod lab;
 mod panels;
+mod rank;
 mod remote;
 mod resolve;
 mod results;
@@ -30,7 +31,7 @@ use std::{sync::Arc, time::{Duration, Instant}};
 use view::{FlowMaterial, Look, Net, Tracers, SHOCKS};
 
 #[derive(Resource)]
-struct Shot { path: Option<String>, figure: Option<std::path::PathBuf>, frames: u32, drag: Option<[f32; 4]>, held: u32, wait: f32, image: Option<Handle<Image>>, early: bool, against: Option<std::path::PathBuf>, act: Vec<bar::Do> }
+struct Shot { path: Option<String>, figure: Option<std::path::PathBuf>, frames: u32, drag: Option<[f32; 4]>, held: u32, wait: f32, image: Option<Handle<Image>>, early: bool, finish: bool, against: Option<std::path::PathBuf>, act: Vec<bar::Do> }
 /// Size of an off-screen picture, at two pixels per point.
 static OFF: std::sync::OnceLock<UVec2> = std::sync::OnceLock::new();
 fn off_size() -> UVec2 { *OFF.get_or_init(|| UVec2::new(3000, std::env::args().skip_while(|a| a != "--tall").nth(1).map_or(1800, |v| v.parse().unwrap()))) }
@@ -83,7 +84,7 @@ fn main() {
     app.insert_resource(ClearColor(Color::srgb(0.012, 0.016, 0.045)))
         .insert_resource(GlobalAmbientLight { brightness: 260., ..default() })
         .insert_resource(lab)
-        .insert_resource(Shot { wait: after("--wait").map_or(0., |v| v.parse().unwrap()), path: path.clone(), figure: after("--figure").map(Into::into), frames: 0, drag, held: 0, image: None, early: has("--early"), against: after("--against").map(Into::into), act: after("--do").map_or(vec![], |t| t.split(',').map(|n| bar::named(n).unwrap_or_else(|| panic!("no command called {n}"))).collect()) })
+        .insert_resource(Shot { wait: after("--wait").map_or(0., |v| v.parse().unwrap()), path: path.clone(), figure: after("--figure").map(Into::into), frames: 0, drag, held: 0, image: None, early: has("--early"), finish: has("--finish"), against: after("--against").map(Into::into), act: after("--do").map_or(vec![], |t| t.split(',').map(|n| bar::named(n).unwrap_or_else(|| panic!("no command called {n}"))).collect()) })
         .init_resource::<Tracers>()
         .init_resource::<Drawn>()
         .add_plugins(DefaultPlugins.set(WindowPlugin { primary_window: Some(Window { title: "CRUCIBLE".into(), resolution: (1500, 900).into(), visible: path.is_none() || drag.is_some(), ..default() }), ..default() }))
@@ -300,6 +301,7 @@ fn shoot(mut shot: ResMut<Shot>, mut lab: ResMut<Lab>, time: Res<Time>, watch: R
     if lab.fresh_answer() { for d in std::mem::take(&mut shot.act) { bar::act(&mut lab, d); } }
     let Some(p) = shot.path.clone() else { return };
     let ready = lab.done() && lab.progress.is_none() || lab.error.is_some() && lab.got.is_none() || shot.early && lab.fresh_answer() || lab.desk.on && lab.desk.settled();
+    if shot.finish && lab.desk.picked().is_some_and(|r| r.state != crucible::runs::State::Done) { return }
     if shot.drag.is_some() || !ready || shot.frames > 0 { return }
     if let Some(f) = shot.against.take() { lab.pin(); lab.open(&f); return }
     // Counted in seconds: off screen, frames go by as fast as they can be drawn.

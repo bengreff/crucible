@@ -25,11 +25,12 @@ pub fn all(ui: &mut egui::Ui, lab: &mut Lab) {
         if v.len() > 1 { ui.colored_label(DIM, { let n = |x: f64| if x < 1e3 { format!("{x:.1}") } else { rounded(x, x) }; format!("Least certain: {} (up to {} s), then {} ({} s).", v[0].0, n(v[0].1), v[1].0, n(v[1].1)) }); }
     }
     ui.add_space(4.);
-    let (mut pin, mut swap, mut clear, mut add) = (false, false, false, false);
+    let (mut pin, mut swap, mut clear, mut add, mut rank) = (false, false, false, false, false);
     ui.horizontal(|ui| {
         if lab.pinned.is_some() {
             pin = ui.button("Pin this instead").on_hover_text("Compare with the present engine from now on").clicked();
             swap = ui.button("Swap").on_hover_text("Bring the pinned engine back to the controls and pin this one").clicked();
+            rank = ui.button("Rank").on_hover_text("Rank both under Runs. More engines can be added there.").clicked();
             clear = ui.button("Unpin").clicked();
         } else { pin = ui.button("Pin to compare").on_hover_text("Keep these results beside those of the engine you change it into").clicked(); }
         add = ui.button("Add to runs").on_hover_text("Put this engine on the list of runs, to map, audit, compare or solve it harder").clicked();
@@ -74,6 +75,7 @@ pub fn all(ui: &mut egui::Ui, lab: &mut Lab) {
     if pin { lab.pin(); }
     if swap { lab.swap(); }
     if clear { (lab.pinned, lab.versus) = (None, None); }
+    if let (true, Some(p)) = (rank, &lab.pinned) { let v = vec![lab.now.clone(), p.case.clone()]; crate::rank::these(lab, "Ranking".into(), v, lab.assume.clone()); }
     if add { crate::runs::add(lab); }
 }
 /// How much stands behind a family's numbers, wherever they are shown.

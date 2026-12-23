@@ -138,13 +138,19 @@ impl Lab {
         let vary = self.vary_now();
         let name = format!("{}: {}", self.now.name(), self.now.input(&vary.input).unwrap().name.to_lowercase());
         let run = Run { name, engine: self.now.clone(), assume: self.assume.clone(), kind: Kind::Sweep { vary, band: self.vary_band }, effort: Effort::Quick, machine: Machine::ThisMac, cores: 0 };
-        if let Err(e) = run.engine.check().and_then(|_| run.check()) { self.complain(format!("This cannot be run: {e}.")); return }
+        if let Some(id) = self.start(run) { self.varied = Some(id); }
+    }
+    /// Put a run on the list and start it.
+    fn start(&mut self, run: Run) -> Option<String> {
+        if let Err(e) = run.engine.check().and_then(|_| run.check()) { self.complain(format!("This cannot be run: {e}.")); return None }
         let r = Record::new(run);
-        self.varied = Some(r.id.clone());
         let id = r.id.clone();
         self.desk.shelf.add(r);
         self.desk.shelf.proceed(&id);
+        Some(id)
     }
+    /// The same, and go and watch it.
+    pub fn launch(&mut self, run: Run) { if let Some(id) = self.start(run) { self.desk.choose(&id); (self.desk.on, self.dirty) = (true, true); } }
     /// Go to another family of engines: to the one used there last, or that family's example.
     pub fn family(&mut self, f: Family) {
         if self.now.family() == f { return }

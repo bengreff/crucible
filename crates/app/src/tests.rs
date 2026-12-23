@@ -222,6 +222,56 @@ fn files_come_back_as_they_were() {
     let _ = std::fs::remove_dir_all(folder);
 }
 
+/// Change a run without starting it anew by hand: fewer tries and coarse grids, so that a test does not take minutes.
+fn smaller(h: &mut Hand, f: impl Fn(&mut Run)) {
+    let id = h.lab.desk.pick.clone().unwrap();
+    h.lab.desk.shelf.stop(&id);
+    h.until("the stop", |h| !h.lab.desk.shelf.busy());
+    let mut run = h.run().run;
+    (run.effort, run.cores) = (Effort::ByHand { nr: 8, band_nr: 8 }, 4);
+    f(&mut run);
+    h.lab.desk.shelf.change(&id, |r| r.edit(run.clone()));
+    h.lab.desk.shelf.proceed(&id);
+}
+/// From a straight cone to a better wall, then a ranking of what came of it, all by mouse.
+#[test]
+fn a_better_wall_and_a_ranking() {
+    let folder = scratch("wall");
+    let mut h = Hand::new(&folder.join("queue"));
+    (h.solving, h.tall) = (true, 1400.);
+    h.click("Cone");
+    h.until("the cone", |h| h.lab.fresh_answer());
+    h.click("Pin to compare");
+    h.click("Find the best wall");
+    assert!(h.lab.desk.on && matches!(&h.run().run.kind, Kind::Search { over, .. } if over.len() == 5));
+    smaller(&mut h, |r| if let Kind::Search { tries, .. } = &mut r.kind { *tries = 60; });
+    h.until("the first tries", |h| h.run().parts.len() > 1);
+    for _ in 0..3 { h.frame(vec![]); }
+    assert!(h.find("Put the best on the controls").is_some());
+    h.until("the end of the search", |h| h.run().state == State::Done);
+    for _ in 0..3 { h.frame(vec![]); }
+    let c = h.run().comparison().unwrap().unwrap();
+    println!("{}", c.verdict("isp_vac"));
+    assert!(c.difference["isp_vac"].central > 0.);
+    h.click("Put the best on the controls");
+    assert!(!h.lab.desk.on && matches!(gas(&h).shape.nozzle, NozzleSpec::Drawn { .. }) && h.lab.now.name().ends_with("best found"));
+    h.until("the better wall", |h| h.lab.fresh_answer());
+    // Against the pinned cone, and a third engine by way of the settings.
+    h.click("Rank");
+    smaller(&mut h, |_| {});
+    h.until("the ranking", |h| h.run().state == State::Done);
+    for _ in 0..3 { h.frame(vec![]); }
+    let v = h.run().ranking();
+    assert!(v.len() == 2 && v[0].value.is_some() && h.find(&v[1].name).is_some());
+    h.click(&v[1].name.clone());
+    assert_eq!(h.lab.desk.point.as_ref(), Some(&v[1].key));
+    // By thrust, without solving again.
+    let had = h.run().seconds;
+    h.click("least");
+    assert_eq!(h.lab.desk.places(&h.lab.desk.shelf.one(&h.run().id).map(std::sync::Arc::new).unwrap(), &Goal { least: true, ..Default::default() })[0].name, v[1].name);
+    assert!(h.run().seconds == had && h.run().state == State::Done);
+    let _ = std::fs::remove_dir_all(folder);
+}
 /// Every family can be picked, looked at from all sides, solved, varied and saved, and going back finds the engine as it was.
 #[test]
 fn every_family_works() {

@@ -69,7 +69,7 @@ pub struct Figure { pub w: f32, pub h: f32, pub marks: Vec<Mark> }
 pub struct Space { pub w: f32, pub h: f32, pub font: f32 }
 impl Space {
     pub fn screen(size: egui::Vec2) -> Self { Self { w: size.x, h: size.y, font: 13. } }
-    fn u(&self) -> f32 { self.font / 13. }
+    pub fn u(&self) -> f32 { self.font / 13. }
 }
 /// Rough width of a text in Helvetica or the window's font.
 pub fn width(t: &str, size: f32) -> f32 { t.chars().map(|c| match c { 'i' | 'l' | '.' | ',' | ' ' | 'j' | 't' | 'f' | '\'' | '(' | ')' | '-' => 0.32, 'm' | 'w' | 'M' | 'W' | '%' => 0.86, c if c.is_uppercase() => 0.68, _ => 0.54 }).sum::<f32>() * size }
@@ -121,7 +121,7 @@ impl Figure {
 fn align(k: i8) -> egui::Align { match k { -1 => egui::Align::Min, 0 => egui::Align::Center, _ => egui::Align::Max } }
 
 /// A number beside an axis whose largest is `most`: all of one kind, thousands apart.
-fn tick(v: f64, most: f64) -> String { if v.abs() >= 1e4 && most < 1e10 { crate::case::grouped(v) } else { plain(v) } }
+pub fn tick(v: f64, most: f64) -> String { if v.abs() >= 1e4 && most < 1e10 { crate::case::grouped(v) } else { plain(v) } }
 /// Round steps for an axis.
 pub fn ticks(lo: f64, hi: f64, about: f64) -> Vec<f64> {
     let raw = (hi - lo).max(1e-30) / about.max(1.);
