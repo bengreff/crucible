@@ -52,7 +52,9 @@ pub struct Flow<'a, const N: usize, M: Medium<N>> {
     pub edge: Boundary<'a, N>,
     pub w: Vec<[f64; N]>,
     pub first_order: bool,
-    /// Largest step, in units of the time a signal takes to cross a cell.
+    /// Largest step, in units of the time a signal takes to cross a cell. At 1000 some flows on fine grids circled their answer near the axis of
+    /// a wide chamber: a nuclear engine at 48 cells came out 0.02 to 0.11% off or did not settle. From 100 to 300 all 19 engines tried settle
+    /// on the same numbers, in fewer steps.
     pub cfl: f64,
     /// Passes over the grid for each step's equations. Two do for a gas; a plasma in a strong field, whose magnetic waves are far faster
     /// than its sound, needs about 20 to settle at all.
@@ -108,7 +110,7 @@ impl<'a, const N: usize, M: Medium<N>> Flow<'a, N, M> {
         assert_eq!(w.len(), nc);
         let nj = mesh.nj as u32;
         let in_rows = mesh.ni * mesh.nj == nc && mesh.faces.iter().filter(|f| f.r < AXIS).all(|f| { let (a, b) = (f.l.min(f.r), f.l.max(f.r)); b - a == nj || (b - a == 1 && a / nj == b / nj) });
-        Self { mesh, medium, edge, w, first_order: false, cfl: 1000., sweeps: 2, warm: false, in_rows, jl: vec![], jr: vec![], inv: vec![], fx: vec![[0.; N]; nf], lam: vec![0.; nf], res: vec![[0.; N]; nc] }
+        Self { mesh, medium, edge, w, first_order: false, cfl: 200., sweeps: 2, warm: false, in_rows, jl: vec![], jr: vec![], inv: vec![], fx: vec![[0.; N]; nf], lam: vec![0.; nf], res: vec![[0.; N]; nc] }
     }
     /// Take over another solution of (nearly) the same engine, by interpolation between cell centers along and across the flow.
     pub fn restart_from<const K: usize, O: Medium<K>>(&mut self, other: &Flow<K, O>) {

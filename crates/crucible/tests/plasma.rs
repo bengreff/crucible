@@ -129,7 +129,8 @@ fn magnetic_nozzle_follows_the_area_rule() {
     let edge: Boundary<9> = Box::new(|f, w, _| match f.side { Side::Inlet => p.flux(w, &start, f.n, f.number as usize), Side::Shell | Side::Body | Side::Axis => p.physical_wall(w, f), _ => p.open(w, f) });
     let w: Vec<W9> = p.at_cell.iter().map(|b| { let k = 1.05 * a / (b[0] * b[0] + b[1] * b[1]).sqrt(); let mut o = start; (o[1], o[2]) = (k * b[0], k * b[1]); o }).collect();
     let mut f = Flow::new(m, &p, edge, w);
-    f.sweeps = 20;
+    // A field this strong has waves a hundred times faster than sound, so the step has to span more of them.
+    (f.sweeps, f.cfl) = (20, 1000.);
     let s = f.settle(1e-6, 600, false, None, &|f| vec![f.through(Side::Exit)[1]]);
     let i = f.mesh.ni - 1;
     let mach = |w: &W9| ((w[1] * w[1] + w[2] * w[2]) / (g * p.pressure(w) / w[0])).sqrt();

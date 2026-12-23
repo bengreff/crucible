@@ -33,6 +33,8 @@ pub struct Goal { pub quantity: String, #[serde(default, skip_serializing_if = "
 impl Default for Goal { fn default() -> Self { Self { quantity: "isp_vac".into(), least: false } } }
 impl Goal {
     fn score(&self, v: f64) -> f64 { if !v.is_finite() { f64::NEG_INFINITY } else if self.least { -v } else { v } }
+    /// The score a number surely reaches, from its central value and its ends: the worse for every bit its grids disagree.
+    fn surely(&self, v: &[f64; 3]) -> f64 { self.score(v[0]) - (v[2] - v[1]) }
     fn check(&self) -> Result<(), String> {
         match quantity(&self.quantity) { Some(q) if q.band => Ok(()), _ => Err(format!("engines can be ranked by {}, not by {}", QUANTITIES.iter().filter(|q| q.band).map(|q| q.key).collect::<Vec<_>>().join(", "), self.quantity)) }
     }
@@ -287,7 +289,7 @@ impl Run {
         let spans: Vec<(&Input, &Span)> = over.iter().filter_map(|s| Some((start.input(&s.input)?, s))).collect();
         let from: Vec<f64> = spans.iter().map(|(i, s)| (i.get(start).unwrap_or(s.from) - s.from) / (s.to - s.from)).collect();
         // By what a try surely reaches: the worse for every bit its two grids disagree. A search would otherwise climb onto the grid's errors.
-        let score = |k: usize| had.get(&format!("{mark}try {k}")).map(|p| p.values.get(&by.quantity).map_or(f64::NEG_INFINITY, |v| by.score(v[0]) - (v[2] - v[1])));
+        let score = |k: usize| had.get(&format!("{mark}try {k}")).map(|p| p.values.get(&by.quantity).map_or(f64::NEG_INFINITY, |v| by.surely(v)));
         let seeds: Vec<Vec<f64>> = seeds.iter().map(|s| s.iter().zip(&spans).map(|(v, (_, s))| (v - s.from) / (s.to - s.from)).collect()).collect();
         let t = search::tries(&from, &seeds, most, &score);
         let mut points: Vec<Vec<f64>> = t.points.iter().map(|x| x.iter().zip(&spans).map(|(x, (_, s))| s.from + x * (s.to - s.from)).collect()).collect();
@@ -403,11 +405,11 @@ impl Record {
     }
     /// The best found at each value a frontier steps through: the value, the engine and its numbers.
     pub fn frontier(&self) -> Vec<(f64, Step, &Part)> { if let Kind::Frontier { .. } = self.run.kind { self.found().into_iter().filter(|(s, _)| s.key.starts_with("best ")).map(|(s, p)| (s.at[0], s, p)).collect() } else { vec![] } }
-    /// How a search went: the best score so far after each try, with failures passed over.
+    /// How a search went: after each try, the number of the best so far, best by what it surely reaches, as the search itself counts.
     pub fn climb(&self) -> Vec<f64> {
         let Kind::Search { by, .. } = &self.run.kind else { return vec![] };
-        let mut best = f64::NEG_INFINITY;
-        (0..).map_while(|k| self.parts.get(&format!("try {k}"))).map(|p| { best = best.max(p.central(&by.quantity).map_or(f64::NEG_INFINITY, |v| by.score(v))); if by.least { -best } else { best } }).collect()
+        let (mut sure, mut best) = (f64::NEG_INFINITY, f64::NAN);
+        (0..).map_while(|k| self.parts.get(&format!("try {k}"))).map(|p| { if let Some(v) = p.values.get(&by.quantity) { let s = by.surely(v); if s > sure { (sure, best) = (s, v[0]); } } best }).collect()
     }
     /// The audit: the textbook case and what each step up adds to the specific impulse [s]; then what each single swap does to the full model.
     #[allow(clippy::type_complexity)]

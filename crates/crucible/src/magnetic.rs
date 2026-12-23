@@ -151,6 +151,10 @@ impl MagneticNozzle {
         });
         let mut f = Flow::new(mesh, &p, boundary, start);
         f.sweeps = 20;
+        // The step is counted in crossings by the fastest wave. Where the field presses far harder than the plasma, its waves outrun the flow, and
+        // the same number of crossings would hardly move the plasma.
+        let share = 2. * MU0 * self.pressure / (b0 * b0);
+        f.cfl = (200. * (0.02 / share).sqrt()).clamp(200., 1000.);
         let mut s = f.settle(self.tolerance, 600, parallel, stop, &|f| vec![f.through(Side::Exit)[1]]);
         // In a wide or weakly pressing plasma the thin filling keeps swaying a little. Then the answer is the mean over the sway, and half its range is
         // an error like any other.
