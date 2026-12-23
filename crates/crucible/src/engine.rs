@@ -69,8 +69,9 @@ pub enum Plug {
     Walls { inner: Vec<[f64; 2]>, outer: Vec<[f64; 2]>, throat: usize, beyond: Vec<[f64; 2]> },
 }
 impl Engine {
-    /// Whether every propellant is known to go in as a gas. An engine that does not name its propellants is not taken to.
-    pub fn gas_fed(&self) -> bool { let gases = &crate::thermo::library().gas; !self.flows.is_empty() && self.flows.iter().all(|f| gases.iter().any(|g| g.name == f.0)) }
+    /// Whether acceleration is taken to calm the wall layer (`boundary::CALMING`): in a bell or cone whose propellants are all known to go in
+    /// as gases. Burning sprays keep the layer stirred, and there is no measurement on an aerospike.
+    pub fn calms(&self) -> bool { let gases = &crate::thermo::library().gas; self.plug.is_none() && !self.flows.is_empty() && self.flows.iter().all(|f| gases.iter().any(|g| g.name == f.0)) }
     pub fn chamber(supply: Supply, p0: f64, c: &Chamber, wall_t: Option<f64>, regenerative: bool) -> Self {
         Self { supply, p0, contour: c.contour(), wall_t: wall_t.map(|t| (0., t)).into_iter().collect(), regenerative, cooling: None, flows: vec![], plug: None }
     }
@@ -338,8 +339,7 @@ pub const CLOSED_WAKE: [f64; 3] = [0.49, 0.36, 0.64];
 pub const OPEN_WAKE: f64 = 1.05;
 
 pub fn run(e: &Engine, s: &Settings) -> Outcome {
-    // Gas feeds let the throat calm the wall layer; burning sprays keep it stirred (see `boundary::CALMING`).
-    let s = &Settings { layer: Options { calm: Some(s.layer.calm.unwrap_or(e.gas_fed())), ..s.layer }, ..*s };
+    let s = &Settings { layer: Options { calm: Some(s.layer.calm.unwrap_or(e.calms())), ..s.layer }, ..*s };
     let c = &e.contour;
     let (rt, eps) = (c.throat().1, c.expansion());
     let at = PI * rt * rt;

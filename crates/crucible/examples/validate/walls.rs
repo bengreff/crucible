@@ -134,7 +134,7 @@ impl Solved {
         Solved { k, re: 2. * th.r * th.u / nu(th), lt, ed, z, wall: w, t, o }
     }
     /// Left open, only what is fed with gas is calmed, as in `engine::run`. The air nozzles name no propellant.
-    fn gas(&self) -> bool { self.t.e.flows.is_empty() || self.t.e.gas_fed() }
+    fn gas(&self) -> bool { self.t.e.flows.is_empty() || self.t.e.calms() }
     pub fn used(&self, o: Options) -> Options { Options { calm: Some(o.calm.unwrap_or(self.gas())), ..o } }
     /// Ours over measured, station by station, with the ends of the program's own band.
     pub fn banded(&self) -> Vec<[f64; 3]> {

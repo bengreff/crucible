@@ -133,8 +133,8 @@ pub fn causes(s: &Spec, a: &Assumptions) -> Vec<Cause> {
         v.push(model("plug_miss", "what aerospike tests missed", vec![End::Model("plug_miss", 0.), End::Model("plug_miss", 1.)], false, None));
     }
     // How much the throat's acceleration calms the wall layer. Fed with gas: not at all, or as if it were 1.5 times stronger. Burning a
-    // spray: as much as if it were fed with gas. And fully laminar for engines whose layer is thin enough for that.
-    if turbulent { v.push(model("calmed", "how calm the wall layer is", if s.engine().gas_fed() { vec![End::Model("calmed", 0.), End::Model("calmed", 1.5), End::Model("laminar", 1.)] } else { vec![End::Model("calmed", 1.), End::Model("laminar", 1.)] }, true, same("both use the same model of the wall layer"))); }
+    // spray, or on a spike: as much as in a bell fed with gas. And fully laminar for engines whose layer is thin enough for that.
+    if turbulent { v.push(model("calmed", "how calm the wall layer is", if s.engine().calms() { vec![End::Model("calmed", 0.), End::Model("calmed", 1.5), End::Model("laminar", 1.)] } else { vec![End::Model("calmed", 1.), End::Model("laminar", 1.)] }, true, same("both use the same model of the wall layer"))); }
     v
 }
 pub fn applies(a: &Answer, model: &str) -> bool { model != "laminar" || a.gas().is_some_and(|o| doubtful_layer(o).is_some()) }
@@ -331,14 +331,16 @@ fn notes(spec: &Spec, o: &Outcome) -> Vec<Note> {
     if o.feels_air() {
         say(Note::untested(format!("In tests aerospike thrust came out 3% high on a large hot-firing one (46 firings) and within 1.3% on cold air. Far below the design pressure ratio it ran 6 to 7% high, with pressure waves on the spike that were too strong; the jet's edge is taken as clean, without mixing into the air, which is one likely reason. The band covers the average miss, not the largest.{}", if o.base.is_some() { " The pressure behind the cut-off spike is the average of 13 measured ones." } else { "" })));
     }
+    let left = o.layer.get(throat).map_or(100., |l| 100. * l.survives);
+    let calms = spec.engine().calms();
     if let Some(x) = doubtful_layer(o) {
-        say(Note::untested(format!("The wall layer is so thin for its speed that it may be laminar in places (Reynolds over Mach number {x:.0}, below 300). Friction and wall heat are computed as fully turbulent and may be well too high; the band reaches to the laminar answer.")));
-    } else if let Some(l) = o.layer.get(throat).filter(|l| l.survives < 0.95) {
-        let left = 100. * l.survives;
-        say(Note::untested(if spec.engine().gas_fed() {
+        let how = if calms { format!("with the {left:.0}% of their turbulence that acceleration through the throat leaves, by a rule whose data stop at larger engines") } else { "as fully turbulent".into() };
+        say(Note::untested(format!("The wall layer is so thin for its speed that it may be laminar in places (Reynolds over Mach number {x:.0}, below 300). Friction and wall heat are computed {how}, and may be well too high; the band reaches to the laminar answer.")));
+    } else if left < 95. {
+        say(Note::untested(if calms {
             format!("Acceleration through the throat calms the wall layer here: {left:.0}% of its turbulence is left at the throat, by a rule measured on heated air in cooled nozzles. On a gas-fed hydrogen engine it gave the wall heat within 3% at 2.4 MPa and 46% too high at 6.9 MPa. The band reaches from no calming to calming 1.5 times as strong.")
         } else {
-            format!("In an engine fed with gas, a throat this small or at this pressure would calm the wall layer and leave {left:.0}% of its turbulence. The one chamber measured with a liquid spray stayed fully turbulent, so this one is computed that way; the band reaches to the calmed answer.")
+            format!("In a bell fed with gas, a throat this small or at this pressure would calm the wall layer and leave {left:.0}% of its turbulence. The one chamber measured with a liquid spray stayed fully turbulent, and no aerospike was measured, so this one is computed as turbulent; the band reaches to the calmed answer.")
         }));
     }
     // A turbulent layer lets go when the wall pressure climbs by more than about 1 + M/2 (Zukoski's correlation, recalled, not checked).
