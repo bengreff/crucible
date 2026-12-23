@@ -2,7 +2,7 @@
 //!
 //! Each run is one JSON file. It is divided into steps that do not depend on each other, and every finished step is written at once,
 //! so a run cut off at any moment goes on from its last finished step and ends with the same numbers.
-use crate::{assess::*, away, case::*, compare::{compare, Comparison}, ledger::Band, plan::{pairs, pilot, plan, Budget, Plan}, search};
+use crate::{assess::*, away, case::*, compare::{compare, Comparison}, ledger::{Band, Source}, plan::{pairs, pilot, plan, Budget, Plan}, search};
 use rayon::prelude::*;
 use serde::{Deserialize, Serialize};
 use std::{collections::BTreeMap, fs, io, path::{Path, PathBuf}, sync::{atomic::{AtomicBool, Ordering}, Arc, Mutex}, time::{Instant, SystemTime, UNIX_EPOCH}};
@@ -133,6 +133,12 @@ pub struct Part {
     pub values: BTreeMap<String, [f64; 3]>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub trouble: Option<String>,
+    /// What makes most of each band.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub widest: BTreeMap<String, Source>,
+    /// A search's try: the inputs it was really solved with. A later version may search differently, and must not claim shapes nobody solved.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub at: Vec<f64>,
     /// The whole answer, for runs of one or two engines.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub full: Option<Box<Assessment>>,
@@ -248,8 +254,8 @@ impl Run {
             }).collect(),
             Kind::Rank { others, .. } => std::iter::once(&self.engine).chain(others).enumerate().map(|(k, c)| one(format!("engine {k}"), c.name().to_string(), vec![], c.clone(), self.assume.clone())).collect(),
             Kind::Search { over, by, tries, seeds } => {
-                let (mut v, best) = self.tries(&self.engine, "", (over, seeds), by, *tries, had);
-                if let Some((k, _)) = best {
+                let Hunt { steps: mut v, best, .. } = self.tries(&self.engine, "", (over, seeds), by, *tries, had);
+                if let Some(k) = best {
                     let mut c = v[k].engine.clone();
                     c.rename(format!("{}, best found", self.engine.name()));
                     v.push(Step { whole: true, ..one("a".into(), c.name().to_string(), v[k].at.clone(), c, self.assume.clone()) });
@@ -260,8 +266,8 @@ impl Run {
             Kind::Frontier { along, over, by, tries, seeds } => (0..along.points).filter_map(|n| Some((n, self.engine.input(&along.input)?))).flat_map(|(n, i)| {
                 let mut from = self.engine.clone();
                 i.set(&mut from, along.value(n));
-                let (mut v, best) = self.tries(&from, &format!("{} {n} ", i.key), (over, seeds), by, *tries, had);
-                if let Some((k, _)) = best {
+                let Hunt { steps: mut v, best, .. } = self.tries(&from, &format!("{} {n} ", i.key), (over, seeds), by, *tries, had);
+                if let Some(k) = best {
                     let mut c = v[k].engine.clone();
                     c.rename(format!("{}, best at {} {} {}", self.engine.name(), i.name.to_lowercase(), plain(along.value(n)), i.unit).trim_end());
                     let at = std::iter::once(along.value(n)).chain(v[k].at.iter().copied()).collect();
@@ -276,25 +282,27 @@ impl Run {
             }
         }
     }
-    /// A search from `start`: its tries so far, their keys beginning with `mark`; once it is over, which was best, and whether it had stopped
-    /// getting better.
-    fn tries(&self, start: &Case, mark: &str, (over, seeds): (&[Span], &[Vec<f64>]), by: &Goal, most: usize, had: &BTreeMap<String, Part>) -> (Vec<Step>, Option<(usize, bool)>) {
+    /// A search from `start`, its tries' keys beginning with `mark`.
+    fn tries(&self, start: &Case, mark: &str, (over, seeds): (&[Span], &[Vec<f64>]), by: &Goal, most: usize, had: &BTreeMap<String, Part>) -> Hunt {
         let spans: Vec<(&Input, &Span)> = over.iter().filter_map(|s| Some((start.input(&s.input)?, s))).collect();
         let from: Vec<f64> = spans.iter().map(|(i, s)| (i.get(start).unwrap_or(s.from) - s.from) / (s.to - s.from)).collect();
         // By what a try surely reaches: the worse for every bit its two grids disagree. A search would otherwise climb onto the grid's errors.
         let score = |k: usize| had.get(&format!("{mark}try {k}")).map(|p| p.values.get(&by.quantity).map_or(f64::NEG_INFINITY, |v| by.score(v[0]) - (v[2] - v[1])));
         let seeds: Vec<Vec<f64>> = seeds.iter().map(|s| s.iter().zip(&spans).map(|(v, (_, s))| (v - s.from) / (s.to - s.from)).collect()).collect();
         let t = search::tries(&from, &seeds, most, &score);
-        let (all, over, settled) = (&t.points, t.over, t.settled);
-        let v: Vec<Step> = all.iter().enumerate().map(|(k, x)| {
-            let at: Vec<f64> = x.iter().zip(&spans).map(|(x, (_, s))| s.from + x * (s.to - s.from)).collect();
+        let mut points: Vec<Vec<f64>> = t.points.iter().map(|x| x.iter().zip(&spans).map(|(x, (_, s))| s.from + x * (s.to - s.from)).collect()).collect();
+        // What was solved is what counts, down to the last digit another computer may round differently.
+        let solved = |k: usize| had.get(&format!("{mark}try {k}")).map(|p| p.at.clone()).filter(|a| a.len() == spans.len());
+        let foreign = (0..points.len()).any(|k| solved(k).is_some_and(|a| a.iter().zip(&points[k]).zip(&spans).any(|((a, b), (_, s))| (a - b).abs() > 1e-6 * (s.to - s.from))));
+        if foreign { points = (0..).map_while(solved).collect(); } else { for (k, p) in points.iter_mut().enumerate() { if let Some(a) = solved(k) { *p = a; } } }
+        let v: Vec<Step> = points.into_iter().enumerate().map(|(k, at)| {
             let mut engine = start.clone();
             if k > 0 { for (v, (i, _)) in at.iter().zip(&spans) { i.set(&mut engine, *v) } }
             Step { key: format!("{mark}try {k}"), label: if k == 0 { "the start".into() } else { format!("try {k}") }, at, engine, assume: self.assume.clone(), band: false, whole: false, rough: true }
         }).collect();
         let best = (0..v.len()).filter_map(|k| Some((k, score(k)?))).filter(|b| b.1.is_finite()).max_by(|a, b| a.1.total_cmp(&b.1).then(b.0.cmp(&a.0)));
-        let ended = over && (0..v.len()).all(|k| score(k).is_some());
-        (v, best.filter(|_| ended).map(|b| (b.0, settled)))
+        let ended = foreign || (t.over && (0..v.len()).all(|k| score(k).is_some()));
+        Hunt { steps: v, best: best.filter(|_| ended).map(|b| b.0), settled: t.settled, foreign }
     }
     /// Two runs whose finished steps are interchangeable: the same but for what is varied, and housekeeping.
     fn same_solves(&self, o: &Run) -> bool {
@@ -319,6 +327,16 @@ impl Run {
         if !self.band() { p.band_nr = 0; }
         p
     }
+}
+/// A search as far as it has got.
+struct Hunt {
+    steps: Vec<Step>,
+    /// Which try was best, once it is over.
+    best: Option<usize>,
+    /// Whether it had stopped getting better.
+    settled: bool,
+    /// Its finished tries are not the ones this version would have made.
+    foreign: bool,
 }
 impl Record {
     pub fn new(run: Run) -> Self {
@@ -366,7 +384,23 @@ impl Record {
         }).collect()
     }
     /// Whether a finished search had stopped getting better; if not, more tries would find more. None while it runs.
-    pub fn searched_out(&self) -> Option<bool> { let Kind::Search { over, by, tries, seeds } = &self.run.kind else { return None }; Some(self.run.tries(&self.run.engine, "", (over, seeds), by, *tries, &self.parts).1?.1) }
+    pub fn searched_out(&self) -> Option<bool> {
+        let Kind::Search { over, by, tries, seeds } = &self.run.kind else { return None };
+        let h = self.run.tries(&self.run.engine, "", (over, seeds), by, *tries, &self.parts);
+        h.best.filter(|_| !h.foreign).map(|_| h.settled)
+    }
+    /// Whether another version of the program, searching in another way, made the finished tries. They are shown as they were solved.
+    pub fn foreign(&self) -> bool {
+        match &self.run.kind {
+            Kind::Search { over, by, tries, seeds } => self.run.tries(&self.run.engine, "", (over, seeds), by, *tries, &self.parts).foreign,
+            Kind::Frontier { along, over, by, tries, seeds } => self.run.engine.input(&along.input).is_some_and(|i| (0..along.points).any(|n| {
+                let mut from = self.run.engine.clone();
+                i.set(&mut from, along.value(n));
+                self.run.tries(&from, &format!("{} {n} ", i.key), (over, seeds), by, *tries, &self.parts).foreign
+            })),
+            _ => false,
+        }
+    }
     /// The best found at each value a frontier steps through: the value, the engine and its numbers.
     pub fn frontier(&self) -> Vec<(f64, Step, &Part)> { if let Kind::Frontier { .. } = self.run.kind { self.found().into_iter().filter(|(s, _)| s.key.starts_with("best ")).map(|(s, p)| (s.at[0], s, p)).collect() } else { vec![] } }
     /// How a search went: the best score so far after each try, with failures passed over.
@@ -417,13 +451,15 @@ impl Record {
 fn solve(s: &Step, p: &Plan, watch: Watch) -> Option<Part> {
     let p = Plan { nr: if s.rough && p.band_nr > 0 { p.band_nr.max(16) } else { p.nr }, band_nr: if s.band { p.band_nr } else { 0 }, ..*p };
     let r = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| assess_here(&s.engine, &s.assume, &p, watch))).unwrap_or_else(|_| Err("outside what the models cover".into()));
+    let at = if s.rough { s.at.clone() } else { vec![] };
     match r {
         Err(e) if e == "stopped" => None,
-        Err(e) => Some(Part { values: BTreeMap::new(), trouble: Some(e), full: None }),
+        Err(e) => Some(Part { values: BTreeMap::new(), trouble: Some(e), widest: BTreeMap::new(), at, full: None }),
         Ok((a, _)) => {
             let mut values: BTreeMap<String, [f64; 3]> = a.bands.iter().map(|(k, b)| (k.clone(), if s.band || s.rough { [b.central, b.lo(), b.hi()] } else { [b.central; 3] })).collect();
             values.extend(a.also.iter().map(|(k, v)| (k.clone(), [*v; 3])));
-            Some(Part { values, trouble: None, full: s.whole.then(|| Box::new(a)) })
+            let widest = if s.band { a.bands.iter().filter_map(|(k, b)| Some((k.clone(), b.widest()?.clone()))).collect() } else { BTreeMap::new() };
+            Some(Part { values, trouble: None, widest, at, full: s.whole.then(|| Box::new(a)) })
         }
     }
 }
@@ -438,6 +474,8 @@ struct Live { stop: &'static AtomicBool, progress: Progress, seen: Instant }
 fn work(change: &(dyn Fn(&mut dyn FnMut(&mut Record)) + Sync), stop: &'static AtomicBool, tell: &(dyn Fn(Progress) + Sync)) {
     let clock = Instant::now();
     let (mut run, mut fixed, mut had, mut before) = (None, None, 0, 0.);
+    // Another version's unfinished search cannot be gone on with along the same path.
+    change(&mut |r| if r.foreign() { r.parts.clear(); r.seconds = 0.; });
     change(&mut |r| { (run, fixed, had, before) = (Some(r.run.clone()), r.plan, r.parts.len(), r.seconds); });
     let run = run.unwrap();
     let size = run.size();

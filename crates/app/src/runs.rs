@@ -78,7 +78,7 @@ impl Desk {
         self.seen[slot].as_ref().map(|s| s.1.clone())
     }
     pub fn steps(&mut self, r: &Arc<Record>) -> Arc<Vec<Step>> {
-        if self.steps.as_ref().is_none_or(|s| !Arc::ptr_eq(&s.0, r)) { let (v, other) = as_solved(r); self.steps = Some((r.clone(), Arc::new(v), if other { None } else { r.searched_out() })); self.foreign = other; }
+        if self.steps.as_ref().is_none_or(|s| !Arc::ptr_eq(&s.0, r)) { self.steps = Some((r.clone(), Arc::new(r.steps()), r.searched_out())); self.foreign = r.foreign(); }
         self.steps.as_ref().unwrap().1.clone()
     }
     /// Whether a search had stopped getting better when it ended.
@@ -120,19 +120,6 @@ impl Desk {
     }
 }
 
-/// A record's steps with the engines that were really solved. A record keeps the values it found, but works the engines of a search out again,
-/// and a later version may search differently. Where the whole answer was kept, its own engine counts; true if any of them differs.
-fn as_solved(r: &Record) -> (Vec<Step>, bool) {
-    let mut other = false;
-    let over: Vec<&str> = match &r.run.kind { Kind::Search { over, .. } => over.iter().map(|s| s.input.as_str()).collect(), Kind::Frontier { along, over, .. } => std::iter::once(along.input.as_str()).chain(over.iter().map(|s| s.input.as_str())).collect(), _ => return (r.steps(), false) };
-    let v = r.steps().into_iter().map(|mut s| {
-        let Some(e) = r.parts.get(&s.key).and_then(|p| p.full.as_ref()).map(|a| &a.engine) else { return s };
-        let near = |k: &&str| match (e.input(k).and_then(|i| i.get(e)), s.engine.input(k).and_then(|i| i.get(&s.engine))) { (Some(a), Some(b)) => (a - b).abs() <= 1e-9 * a.abs().max(b.abs()), (a, b) => a.is_none() && b.is_none() };
-        if !over.iter().all(near) { other = true; s.at = over.iter().map(|k| e.input(k).and_then(|i| i.get(e)).unwrap_or(f64::NAN)).collect(); s.engine = e.clone(); }
-        s
-    }).collect();
-    (v, other)
-}
 /// Put the engine on the controls onto the list.
 pub fn add(lab: &mut Lab) {
     let spec = lab.now.clone();

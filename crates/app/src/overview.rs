@@ -1,7 +1,7 @@
 //! Every kind of engine on the same axes: efficiency against energy per kilogram, from the finished runs and the engine on the controls.
 use crate::{case, export::{version, Tag}, figure::{self, At, Figure, Hue, Mark, Plane, Space}, lab::*, panels::*};
 use bevy_egui::egui::{self, RichText};
-use crucible::{assess::Assessment, case::{quantity, Family, Level}, runs::*};
+use crucible::{case::{quantity, Family, Level}, ledger::Source, runs::*};
 use std::{collections::BTreeSet, sync::Arc};
 
 /// One engine: energy per kilogram [MJ/kg] and both efficiencies [%], each as value, low and high end.
@@ -19,10 +19,9 @@ fn dot(name: &str, key: &str, get: impl Fn(&str) -> Option<[f64; 3]>) -> Option<
     // Hot gas has no such number of its own, because a wall can turn all of it.
     Some(Dot { name: name.into(), key: key.into(), mark: String::new(), why: String::new(), x: of("energy_per_kg").filter(|v| v[0] > 0.)?, y: [all, of("efficiency_steerable").unwrap_or(all)] })
 }
-/// The widest cause of an engine's band on its efficiency, if the whole answer was kept.
-fn why(a: Option<&Assessment>) -> String {
-    let Some(b) = a.and_then(|a| a.bands.get("efficiency")) else { return String::new() };
-    b.sources.iter().map(|s| (s, 100. * s.low_end.min(s.high_end).min(0.), 100. * s.low_end.max(s.high_end).max(0.))).max_by(|a, b| (a.2 - a.1).total_cmp(&(b.2 - b.1))).filter(|s| s.2 - s.1 > 0.05).map_or(String::new(), |(s, lo, hi)| format!("most of the band: {} ({lo:+.1} to {hi:+.1})", s.name))
+/// The widest cause of an engine's band on its efficiency.
+fn why(s: Option<&Source>) -> String {
+    s.map(|s| (s, 100. * s.low_end.min(s.high_end).min(0.), 100. * s.low_end.max(s.high_end).max(0.))).filter(|s| s.2 - s.1 > 0.05).map_or(String::new(), |(s, lo, hi)| format!("most of the band: {} ({lo:+.1} to {hi:+.1})", s.name))
 }
 fn series(r: &Record) -> Option<Series> {
     let along = match &r.run.kind { Kind::Sweep { vary, .. } | Kind::Frontier { along: vary, .. } => r.run.engine.input(&vary.input), _ => None };
@@ -31,7 +30,7 @@ fn series(r: &Record) -> Option<Series> {
         let p = r.parts.get(&s.key)?;
         let alone = matches!(r.run.kind, Kind::Engine { .. });
         let mut d = dot(if alone { &r.run.name } else { &s.label }, &s.key, |k| p.values.get(k).copied())?;
-        d.why = why(p.full.as_deref());
+        d.why = why(p.widest.get("efficiency"));
         if let (Some(i), Some(v)) = (along, s.at.first()) { let (f, u) = case::people(i.unit); d.mark = format!("{} {u}", case::plain(f * v)).trim_end().into(); }
         Some((d, s.engine.family()))
     }).collect();
@@ -127,7 +126,7 @@ pub fn panels(root: &mut egui::Ui, lab: &mut Lab) -> [f32; 3] {
     let mut all: Vec<Series> = runs.to_vec();
     // A quick look has no place beside finished answers: the engine on the controls joins them once its band is in.
     if let Some((g, a)) = lab.got.as_ref().filter(|g| lab.current(g)).and_then(|g| Some((g, g.full.as_ref()?))) {
-        if let Some(mut d) = dot(g.case.name(), "", |k| a.bands.get(k).map(|b| [b.central, b.lo(), b.hi()]).or_else(|| a.get(k).map(|v| [v; 3]))) { d.why = why(Some(a)); all.push(Series { id: "now".into(), name: format!("On the controls: {}", g.case.name()), family: g.case.family(), line: false, dots: vec![d] }); }
+        if let Some(mut d) = dot(g.case.name(), "", |k| a.bands.get(k).map(|b| [b.central, b.lo(), b.hi()]).or_else(|| a.get(k).map(|v| [v; 3]))) { d.why = why(a.bands.get("efficiency").and_then(|b| b.widest())); all.push(Series { id: "now".into(), name: format!("On the controls: {}", g.case.name()), family: g.case.family(), line: false, dots: vec![d] }); }
     }
     let left = egui::Panel::left("shown engines").resizable(false).exact_size(330.).show(root, |ui| egui::ScrollArea::vertical().auto_shrink(false).show(ui, |ui| {
         ui.add_space(6.);

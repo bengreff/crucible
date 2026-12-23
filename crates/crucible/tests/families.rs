@@ -212,10 +212,18 @@ fn a_frontier_goes_on_where_it_was() {
     half.parts.retain(|k, _| k.starts_with("field_t 0") || k.ends_with("try 5") || k.ends_with("try 0"));
     assert!(!half.finished());
     let again = work(&half);
-    let _ = std::fs::remove_dir_all(&folder);
     let of = |r: &Record| r.frontier().iter().map(|(v, s, p)| (*v, s.at.clone(), p.central("efficiency").unwrap())).collect::<Vec<_>>();
     println!("{:.4?}", of(&whole));
     assert!(whole.finished() && of(&whole).len() == 3 && of(&whole) == of(&again));
+    // What an earlier version tried is shown as it was solved, and its best is the best of what was solved; cut off, it starts over.
+    assert!(!whole.foreign());
+    let mut old = whole.clone();
+    for (k, p) in old.parts.iter_mut().filter(|(k, _)| k.contains("try ")) { if !k.ends_with("try 0") { p.at[0] += 0.5; } }
+    assert!(old.foreign() && old.finished());
+    assert!(old.frontier().iter().zip(whole.frontier()).all(|(a, b)| (a.1.at[1] - b.1.at[1] - 0.5).abs() < 1e-9 && a.1.engine.input("length_m").unwrap().get(&a.1.engine) == Some(a.1.at[1])));
+    old.parts.retain(|k, _| k.starts_with("field_t 0"));
+    assert_eq!(of(&work(&old)), of(&whole));
     // A stronger field steers better.
     assert!(of(&whole).windows(2).all(|w| w[1].2 > w[0].2));
+    let _ = std::fs::remove_dir_all(&folder);
 }
