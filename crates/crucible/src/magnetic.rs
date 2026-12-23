@@ -320,6 +320,8 @@ impl Thruster {
         let gamma = s.constant("gamma").unwrap_or(if a.is("electron_heat", "conducted") { 1.2 } else { 5. / 3. });
         let mut m = self.nozzle(gamma);
         if let Some(h) = s.constant("halo") { m.halo = h }
+        // Looser for a quick look.
+        if let Some(t) = s.constant("tolerance") { m.tolerance = t }
         let b0 = self.field();
         let beta = m.pressure / (b0 * b0 / (2. * MU0));
         // A plasma too thin to matter to the field: the same flow at a hundredth of the field's pressure, scaled back up.

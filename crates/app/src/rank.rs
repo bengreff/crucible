@@ -15,8 +15,34 @@ pub fn walled(c: &Case) -> bool { c.gas().is_some_and(|s| !matches!(s.shape.nozz
 /// Look for the wall of this length and exit area that gives the most specific impulse.
 pub fn best_wall(lab: &mut Lab) {
     if let Err(e) = lab.now.check() { lab.complain(format!("There is no engine to start from: {e}.")); return }
-    let Some((engine, over)) = wall_search(&lab.now) else { lab.complain("This engine has no wall to look for."); return };
-    lab.launch(Run { name: format!("Best wall for {}", engine.name()), engine, assume: lab.assume.clone(), kind: Kind::Search { over, by: Goal::default(), tries: 300 }, effort: Effort::ByHand { nr: 32, band_nr: 16 }, machine: Machine::ThisMac, cores: 0 });
+    let Some((engine, over, seeds)) = wall_search(&lab.now) else { lab.complain("This engine has no wall to look for."); return };
+    lab.launch(Run { name: format!("Best wall for {}", engine.name()), engine, assume: lab.assume.clone(), kind: Kind::Search { over, by: Goal::default(), tries: 200, seeds }, effort: Effort::ByHand { nr: 32, band_nr: 16 }, machine: Machine::ThisMac, cores: 0 });
+}
+
+/// What the search for a better shape changes in an engine, from where to where, and with which values it begins: the wall of a bell, or the coils
+/// and lengths of the other families.
+pub fn shape_search(c: &Case) -> Option<(Case, Vec<Span>, Vec<Vec<f64>>)> {
+    if c.gas().is_some() { return wall_search(c) }
+    let over: Vec<Span> = ["length_m", "birth", "bore_m", "coil_radius_mm", "plasma_radius_mm"].iter().filter_map(|k| Vary::new(c.input(k)?, c, 2)).take(3).map(|v| Span { input: v.input, from: v.from.min(v.to), to: v.from.max(v.to) }).collect();
+    (!over.is_empty()).then(|| (c.clone(), over, vec![]))
+}
+/// Inputs that can go through a range while the shape is searched anew at each value. The expansion ratio is not one of them for a wall,
+/// because the wall's own numbers are measured from it.
+pub fn steppable(c: &Case) -> Vec<&'static crucible::case::Input> { ["nozzle_length", "pressure_mpa", "mixture_ratio", "temperature_k", "throat_radius_mm", "field_t", "temperature_ev", "flow_g_s", "antimatter_ug_s"].iter().filter_map(|k| c.input(k)).collect() }
+/// The best shape at each value of an input, or of the first that fits.
+pub fn best_at(c: &Case, key: Option<&str>) -> Option<(Case, Kind)> {
+    let (c, over, seeds) = shape_search(c)?;
+    let i = steppable(&c).into_iter().find(|i| key.is_none_or(|k| i.key == k) && !over.iter().any(|s| s.input == i.key))?;
+    let along = Vary::new(i, &c, 5)?;
+    let by = Goal { quantity: if c.gas().is_some() { "isp_vac" } else { "efficiency" }.into(), least: false };
+    Some((c, Kind::Frontier { along, over, by, tries: 80, seeds }))
+}
+/// Look for them, at once.
+pub fn best_shapes(lab: &mut Lab, key: &str) {
+    if let Err(e) = lab.now.check() { lab.complain(format!("There is no engine to start from: {e}.")); return }
+    let (Some((engine, kind)), Some(i)) = (best_at(&lab.now, Some(key)), lab.now.input(key)) else { lab.complain("This cannot be searched for this engine."); return };
+    let effort = if engine.gas().is_some() { Effort::ByHand { nr: 32, band_nr: 16 } } else { Effort::Quick };
+    lab.launch(Run { name: format!("Best shapes by {} for {}", i.name.to_lowercase(), engine.name()), engine, assume: lab.assume.clone(), kind, effort, machine: Machine::ThisMac, cores: 0 });
 }
 
 /// What counts as better.
@@ -42,7 +68,8 @@ pub fn rank_settings(ui: &mut egui::Ui, lab: &mut Lab, r: &Record, others: &mut 
         if ui.button(t).on_hover_text(case::line(&c)).clicked() { let mut c = c; let mut n = 2; let base = c.name().to_string(); while c.name() == r.run.engine.name() || others.iter().any(|o| o.name() == c.name()) { c.rename(format!("{base} ({n})")); n += 1; } others.push(c); }
     }));
 }
-pub fn search_settings(ui: &mut egui::Ui, c: &Case, over: &mut Vec<Span>, by: &mut Goal, tries: &mut usize) {
+pub fn search_settings(ui: &mut egui::Ui, c: &Case, over: &mut Vec<Span>, by: &mut Goal, tries: &mut usize, seeds: &mut Vec<Vec<f64>>) {
+    let had: Vec<String> = over.iter().map(|s| s.input.clone()).collect();
     ui.colored_label(DIM, "look for the"); goal(ui, by);
     ui.colored_label(DIM, "by changing, all at once:");
     let mut gone = None;
@@ -57,13 +84,15 @@ pub fn search_settings(ui: &mut egui::Ui, c: &Case, over: &mut Vec<Span>, by: &m
     if over.len() < 12 && ui.button("Change one more").clicked() { if let Some(s) = span(c, over) { over.push(s); } }
     ui.horizontal(|ui| { ui.label("at most"); ui.add(egui::DragValue::new(tries).speed(1.).range(14..=5000)); ui.label("tries"); });
     ui.colored_label(DIM, "It ends sooner when nothing gets better any more.");
+    // Seeds are values for these very inputs, in this order.
+    if over.iter().map(|s| &s.input).ne(&had) { seeds.clear(); }
 }
 /// The next input a search does not change yet, with the range usual for a sweep.
 fn span(c: &Case, had: &[Span]) -> Option<Span> { c.inputs().filter(|i| !had.iter().any(|s| s.input == i.key)).find_map(|i| Vary::new(i, c, 2)).map(|v| Span { input: v.input, from: v.from.min(v.to), to: v.from.max(v.to) }) }
 /// A search to start from: the wall where there is one, else the first two inputs.
 pub fn search(r: &Run) -> Option<(Case, Kind)> {
-    let (c, over) = wall_search(&r.engine).or_else(|| { let mut v = vec![]; while let Some(s) = span(&r.engine, &v).filter(|_| v.len() < 2) { v.push(s); } (!v.is_empty()).then(|| (r.engine.clone(), v)) })?;
-    Some((c, Kind::Search { over, by: Goal::default(), tries: 300 }))
+    let (c, over, seeds) = wall_search(&r.engine).or_else(|| { let mut v = vec![]; while let Some(s) = span(&r.engine, &v).filter(|_| v.len() < 2) { v.push(s); } (!v.is_empty()).then(|| (r.engine.clone(), v, vec![])) })?;
+    Some((c, Kind::Search { over, by: Goal::default(), tries: 200, seeds }))
 }
 
 /// One engine of a ranking, in words and as a place on the line.
@@ -168,7 +197,7 @@ fn wall(c: &Case) -> Option<Vec<(f64, [f64; 3])>> {
 }
 /// The middle of the window for a search: how it goes, the two walls over each other, what was changed, and in the end the comparison.
 pub fn searching(ui: &mut egui::Ui, lab: &mut Lab, r: &Arc<Record>) {
-    let Kind::Search { over, by, tries } = &r.run.kind else { return };
+    let Kind::Search { over, by, tries, .. } = &r.run.kind else { return };
     let steps = lab.desk.steps(r);
     let climb = r.climb();
     let Some((q, best)) = case::quantity(&by.quantity).zip(top(r, &steps, by)) else { empty(ui, r); return };
@@ -193,6 +222,7 @@ pub fn searching(ui: &mut egui::Ui, lab: &mut Lab, r: &Arc<Record>) {
             (_, State::Running) if done => format!("Nothing better after {} tries. Working out the error bands of the best and of the start.", climb.len()),
             _ => format!("{} of at most {tries} tries: {} {u} so far{gain}.", climb.len(), case::four(now)),
         });
+        if done { match lab.desk.searched_out(r) { Some(true) => { ui.colored_label(DIM, "It ended because nothing got better any more."); } Some(false) => { ui.colored_label(WARN, "The tries ran out while it was still getting better. Allow more under \"Change the settings\"."); } None => {} } }
         if both.is_some() { ui.colored_label(DIM, format!("Found in {} tries{gain} on the coarser grid of the search.", climb.len())); }
         ui.horizontal(|ui| {
             if ui.button("Put the best on the controls").on_hover_text("Bring the best engine found so far to the Engine tab").clicked() { let mut c = best.engine.clone(); c.rename(format!("{}, best found", r.run.engine.name())); lab.put_on(c, r.run.assume.clone()); }
@@ -225,6 +255,56 @@ pub fn searching(ui: &mut egui::Ui, lab: &mut Lab, r: &Arc<Record>) {
         let failed = r.parts.iter().filter(|p| p.0.starts_with("try ") && p.1.trouble.is_some()).count();
         if failed > 0 { ui.colored_label(DIM, format!("{failed} tries could not be solved and were passed over.")); }
         match both { Some(Ok(c)) => { ui.add_space(8.); ui.separator(); ui.strong("The best found against the start, each with its error band"); against(ui, lab, tag(r), &c, Some(["The best found", "The start"])); } Some(Err(e)) => { ui.colored_label(WARN, e); } None => {} }
+    });
+}
+/// The middle of the window for the best shapes along an input: how good they are, their walls over each other, and what they are.
+pub fn frontier(ui: &mut egui::Ui, lab: &mut Lab, r: &Arc<Record>) {
+    let Kind::Frontier { along, over, by, tries, .. } = &r.run.kind else { return };
+    let steps = lab.desk.steps(r);
+    let (Some(q), Some(i)) = (case::quantity(&by.quantity), r.run.engine.input(&along.input)) else { return };
+    let (f, u) = q.shown;
+    let ((k, unit), many) = (case::people(i.unit), steps.iter().filter(|s| s.key.contains("try ") && r.parts.contains_key(&s.key)).count());
+    let best: Vec<(&Step, &Part, [f64; 3])> = steps.iter().filter(|s| s.key.starts_with("best ")).filter_map(|s| { let p = r.parts.get(&s.key)?; Some((s, p, p.values.get(q.key)?.map(|v| f * v))) }).collect();
+    egui::ScrollArea::vertical().show(ui, |ui| {
+        ui.heading(if r.state == State::Done { format!("The best shape at {} values of the {}", best.len(), i.name.to_lowercase()) } else { format!("{} of {} values done, after {many} tries", best.len(), along.points) });
+        ui.colored_label(DIM, format!("At every value a search of its own, of at most {tries} tries, looks for the shape with the {} {}.", if by.least { "least" } else { "most" }, q.name.to_lowercase()));
+        if best.is_empty() { ui.add_space(8.); ui.label("The first value is still being searched."); return }
+        let name = |s: &Step| format!("{} {unit}", plain(k * s.at[0])).trim_end().to_string();
+        let tint = |n: usize| { let c = crate::view::color(0.25 + 0.6 * n as f32 / (along.points.max(2) - 1) as f32); Hue::Rgb(c.map(|v| (v * 255.) as u8)) };
+        let up = Lines { x: if unit.is_empty() { i.name.into() } else { format!("{} ({unit})", i.name) }, y: if u.is_empty() { q.name.into() } else { format!("{} ({u})", q.name) }, curves: vec![Curve { name: "best".into(), hue: Hue::First, band: true, dots: true, at: best.iter().map(|b| (k * b.0.at[0], b.2)).collect() }], picked: best.iter().find(|b| Some(&b.0.key) == lab.desk.point.as_ref()).map(|b| (k * b.0.at[0], b.2[0])), span: Some((k * along.from, k * along.to)), ..Default::default() };
+        let curves: Vec<Curve> = best.iter().enumerate().filter_map(|(n, b)| Some(Curve { name: name(b.0), hue: tint(n), band: false, dots: false, at: wall(&b.0.engine)? })).collect();
+        let walls = (!curves.is_empty()).then(|| Lines { x: "Distance from the throat (throat radii)".into(), y: "Wall radius (throat radii)".into(), curves, from_zero: true, ..Default::default() });
+        ui.horizontal(|ui| {
+            saver(ui, lab, "best shapes", tag(r), |s, _| figure::stack(s, std::iter::once(("The best at every value".to_string(), figure::lines(s, &Lines { picked: None, ..up.clone() }).0)).chain(walls.iter().map(|w| ("The walls".to_string(), figure::lines(s, w).0))).collect()));
+            if ui.button("Show it among all engines").on_hover_text("As a line on the chart of efficiency against energy per kilogram").clicked() { lab.overview.off.remove(&r.id); lab.desk.whole = true; }
+        });
+        ui.add_space(6.);
+        let parts: Vec<&Lines> = std::iter::once(&up).chain(&walls).collect();
+        let w = ui.available_width() / parts.len() as f32;
+        ui.horizontal(|ui| { ui.spacing_mut().item_spacing.x = 0.; for (n, l) in parts.into_iter().enumerate() {
+            let (a, resp) = ui.allocate_exact_size(egui::vec2(w - 4., 300.), egui::Sense::click());
+            let (fig, p) = figure::lines(&Space { font: 12., ..Space::screen(egui::vec2(w - 16., 300.)) }, l);
+            fig.paint(ui.painter(), a.min);
+            if let (0, true, Some(h)) = (n, resp.clicked(), resp.interact_pointer_pos()) { if let Some(b) = best.iter().min_by(|x, y| { let d = |b: &(&Step, &Part, [f64; 3])| (a.min.x + p.at(k * b.0.at[0], b.2[0])[0] - h.x).abs(); d(x).total_cmp(&d(y)) }) { lab.desk.point = Some(b.0.key.clone()); } }
+        } });
+        ui.add_space(8.);
+        egui::Grid::new("best").num_columns(over.len() + 2).striped(true).spacing([16., 4.]).show(ui, |ui| {
+            ui.scope(|ui| { ui.set_max_width(120.); ui.add(egui::Label::new(RichText::new(i.name).color(DIM)).wrap()); });
+            ui.colored_label(DIM, if u.is_empty() { q.name.to_string() } else { format!("{} ({u})", q.name) });
+            for s in over { let t = r.run.engine.input(&s.input).map_or(String::new(), |i| { let u = case::people(i.unit).1; if u.is_empty() { i.name.into() } else { format!("{} ({u})", i.name) } }); ui.scope(|ui| { ui.set_max_width(105.); ui.add(egui::Label::new(RichText::new(&t).color(DIM)).wrap()); }); }
+            ui.end_row();
+            for (s, _, v) in &best {
+                if ui.selectable_label(lab.desk.point.as_ref() == Some(&s.key), name(s)).clicked() { lab.desk.point = Some(s.key.clone()); }
+                ui.label(RichText::new(case::rounded(v[0], (v[2] - v[1]).min(0.1 * v[0].abs()))).monospace().strong()).on_hover_text(format!("{} to {}", case::rounded(v[1], v[2] - v[1]), case::rounded(v[2], v[2] - v[1])));
+                for (o, x) in over.iter().zip(&s.at[1..]) {
+                    let edge = (x - o.from).min(o.to - x) < 0.01 * (o.to - o.from);
+                    let k = r.run.engine.input(&o.input).map_or(1., |i| case::people(i.unit).0);
+                    ui.label(RichText::new(plain(k * x)).monospace().color(if edge { WARN } else { egui::Color32::from_gray(200) })).on_hover_text(if edge { "At the end of the range searched: a better one may lie beyond" } else { "" });
+                }
+                ui.end_row();
+            }
+        });
+        ui.colored_label(DIM, "Click a value to read that engine on the right. A yellow number stands at the end of the range that was searched, so a better shape may lie beyond it.");
     });
 }
 /// The best try so far.

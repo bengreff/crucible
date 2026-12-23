@@ -1,18 +1,27 @@
 //! Looking for the best values of several inputs at once, with nothing known about how they act on the answer.
 //!
 //! Each round tries a dozen points around the present best guess, then moves and reshapes the cloud toward the better ones (the matrix
-//! adaptation evolution strategy of Beyer and Sendhoff, IEEE Trans. Evol. Comput. 21, 2017). It needs only which tries were better, so it is
-//! not misled by a failed solve or a kink. The tries follow from the scores alone: asked again with the same scores it gives the same tries,
+//! adaptation evolution strategy of Beyer and Sendhoff, IEEE Trans. Evol. Comput. 21, 2017). That needs only which tries were better, so it is
+//! not misled by a failed solve or a kink. On a smooth hill it would be slow, so two tries of each round are spent on the top of a curved surface
+//! fitted through the tries near the best guess; if the surface is wrong, those two lose and no harm is done. The tries follow from the scores alone: asked again with the same scores it gives the same tries,
 //! which is how a search cut off halfway goes on.
 use crate::particles::Rng;
 use std::f64::consts::PI;
 
+pub struct Tries {
+    pub points: Vec<Vec<f64>>,
+    /// No more tries will follow.
+    pub over: bool,
+    /// It ended because nothing got better any more, and not because the tries ran out.
+    pub settled: bool,
+}
 /// Tries made side by side in each round.
 pub const ROUND: usize = 12;
 
-/// All tries decided so far, the start first, each input running from 0 to 1. `score` gives a finished try's score, higher being better and minus
-/// infinity a failure, or None while it is missing: then the search has got no further than that round. True once no more tries will follow.
-pub fn tries(start: &[f64], most: usize, score: &dyn Fn(usize) -> Option<f64>) -> (Vec<Vec<f64>>, bool) {
+/// All tries decided so far, the start first, each input running from 0 to 1. `seeds` are tried next, and the climb begins from the best of all
+/// these: a hill can have more than one top, and it only finds the one it stands on. `score` gives a finished try's score, higher being better and minus
+/// infinity a failure, or None while it is missing: then the search has got no further than that round.
+pub fn tries(start: &[f64], seeds: &[Vec<f64>], most: usize, score: &dyn Fn(usize) -> Option<f64>) -> Tries {
     let n = start.len();
     let nf = n as f64;
     let inside = |x: &[f64]| x.iter().map(|v| v.clamp(0., 1.)).collect::<Vec<_>>();
@@ -28,17 +37,26 @@ pub fn tries(start: &[f64], most: usize, score: &dyn Fn(usize) -> Option<f64>) -
     let (mut mean, mut size, mut path) = (inside(start), 0.2, vec![0.; n]);
     let mut m: Vec<Vec<f64>> = (0..n).map(|i| (0..n).map(|j| if i == j { 1. } else { 0. }).collect()).collect();
     let mut all = vec![mean.clone()];
+    let (mut tops, mut settled): (Vec<f64>, bool) = (vec![], false);
+    if !seeds.is_empty() {
+        all.extend(seeds.iter().map(|x| inside(x)));
+        let Some(s) = (0..all.len()).map(score).collect::<Option<Vec<f64>>>() else { return Tries { points: all, over: false, settled: false } };
+        mean = all[(0..all.len()).max_by(|a, b| s[*a].total_cmp(&s[*b]).then(b.cmp(a))).unwrap()].clone();
+        size = 0.12;
+    }
     while all.len() + ROUND < most {
         let from = all.len();
+        let known: Vec<(&[f64], f64)> = all.iter().enumerate().filter_map(|(k, x)| Some((&x[..], score(k)?))).filter(|q| q.1.is_finite()).collect();
+        let guess = [1.5, 0.5].map(|reach| top(&known, &mean, size, &m, reach * nf.sqrt()));
         let cloud: Vec<(Vec<f64>, Vec<f64>)> = (0..ROUND).map(|k| {
             let mut r = Rng::new(20_261_222, (from + k) as u64);
-            let z: Vec<f64> = (0..n).map(|_| (-2. * r.unit().ln()).sqrt() * (2. * PI * r.unit()).cos()).collect();
+            let z: Vec<f64> = guess.get(k).cloned().flatten().unwrap_or_else(|| (0..n).map(|_| (-2. * r.unit().ln()).sqrt() * (2. * PI * r.unit()).cos()).collect());
             let d = m.iter().map(|row| row.iter().zip(&z).map(|(a, b)| a * b).sum()).collect();
             (z, d)
         }).collect();
         let meant: Vec<Vec<f64>> = cloud.iter().map(|(_, d)| mean.iter().zip(d).map(|(a, b)| a + size * b).collect()).collect();
         all.extend(meant.iter().map(|x| inside(x)));
-        let Some(s) = (0..ROUND).map(|k| score(from + k)).collect::<Option<Vec<f64>>>() else { return (all, false) };
+        let Some(s) = (0..ROUND).map(|k| score(from + k)).collect::<Option<Vec<f64>>>() else { return Tries { points: all, over: false, settled: false } };
         // Points beyond the edge were tried at the edge; the farther they were meant to go, the later they come in line.
         let good: Vec<f64> = s.iter().copied().filter(|v| v.is_finite()).collect();
         let spread = good.iter().copied().fold(f64::MIN, f64::max) - good.iter().copied().fold(f64::MAX, f64::min);
@@ -58,11 +76,71 @@ pub fn tries(start: &[f64], most: usize, score: &dyn Fn(usize) -> Option<f64>) -
         size *= (cs / damp * (path.iter().map(|x| x * x).sum::<f64>().sqrt() / usual - 1.)).exp();
         // Done when the whole cloud has shrunk to a fiftieth of a percent of every input's range.
         let widest = m.iter().map(|r| r.iter().map(|x| x * x).sum::<f64>().sqrt()).fold(0., f64::max) * size;
-        if widest < 2e-4 { break }
+        // Or when five rounds together have gained less than a thousandth of a percent.
+        tops.push(good.iter().copied().fold(tops.last().copied().unwrap_or(f64::NEG_INFINITY), f64::max));
+        let gained = |rounds: usize| { let k = tops.len(); if k > rounds { tops[k - 1] - tops[k - 1 - rounds] } else { f64::INFINITY } };
+        settled = widest < 2e-4 || gained(3) < 3e-4 * tops[tops.len() - 1].abs();
+        if widest < 2e-4 || (gained(5) < 1e-5 * tops[tops.len() - 1].abs() && widest < 0.05) { break }
     }
     // The middle of the last cloud is usually better than any point in it.
     all.push(mean);
-    (all, true)
+    Tries { points: all, over: true, settled }
+}
+
+/// The highest point, within `reach` of the cloud's middle, of the curved surface that best fits the tries near it, in the cloud's own measure (a
+/// point is `mean + size * m * z`). None with too few tries to fit one.
+fn top(known: &[(&[f64], f64)], mean: &[f64], size: f64, m: &[Vec<f64>], reach: f64) -> Option<Vec<f64>> {
+    let n = mean.len();
+    let terms = 1 + n + n * (n + 1) / 2;
+    if known.len() * 10 < terms * 13 { return None }
+    let back = inverse(m)?;
+    let mut near: Vec<(Vec<f64>, f64, f64)> = known.iter().map(|(x, s)| {
+        let z: Vec<f64> = back.iter().map(|row| row.iter().zip(x.iter().zip(mean)).map(|(a, (x, o))| a * (x - o) / size).sum()).collect();
+        let far = z.iter().map(|v| v * v).sum::<f64>();
+        (z, *s, far)
+    }).collect();
+    near.sort_by(|a, b| a.2.total_cmp(&b.2));
+    near.truncate(terms * 5 / 2);
+    // The poorest third says little about the top, and much about cliffs.
+    near.sort_by(|a, b| b.1.total_cmp(&a.1));
+    near.truncate((near.len() * 2 / 3).max(terms * 13 / 10));
+    let (hi, lo) = (near[0].1, near[near.len() - 1].1);
+    if !(hi > lo) { return None }
+    let form = |z: &[f64]| { let mut f = vec![1.]; f.extend(z); for i in 0..n { for j in i..n { f.push(z[i] * z[j]); } } f };
+    let (mut a, mut b) = (vec![vec![0.; terms]; terms], vec![0.; terms]);
+    for (z, s, far) in &near {
+        let (f, w) = (form(z), (1. + far / n as f64).powi(-2));
+        for i in 0..terms { b[i] += w * f[i] * (s - lo) / (hi - lo); for j in 0..terms { a[i][j] += w * f[i] * f[j]; } }
+    }
+    let size_of = (0..terms).map(|i| a[i][i]).sum::<f64>() / terms as f64;
+    for (i, row) in a.iter_mut().enumerate() { row[i] += 1e-7 * size_of; }
+    let c: Vec<f64> = inverse(&a)?.iter().map(|row| row.iter().zip(&b).map(|(x, y)| x * y).sum()).collect();
+    // Climb the surface, never leaving the reach nor the ranges of the inputs.
+    let slope = |z: &[f64]| { let mut g = c[1..=n].to_vec(); let mut q = 1 + n; for i in 0..n { for j in i..n { g[i] += c[q] * z[j]; g[j] += c[q] * z[i]; q += 1; } } g };
+    let height = |z: &[f64]| form(z).iter().zip(&c).map(|(a, b)| a * b).sum::<f64>();
+    let keep = |z: Vec<f64>| -> Vec<f64> {
+        let x: Vec<f64> = m.iter().zip(mean).map(|(row, o)| (o + size * row.iter().zip(&z).map(|(a, b)| a * b).sum::<f64>()).clamp(0., 1.)).collect();
+        let z: Vec<f64> = back.iter().map(|row| row.iter().zip(x.iter().zip(mean)).map(|(a, (x, o))| a * (x - o) / size).sum()).collect();
+        let far = z.iter().map(|v| v * v).sum::<f64>().sqrt();
+        if far > reach { z.iter().map(|v| v * reach / far).collect() } else { z }
+    };
+    let step = 0.5 / c[1 + n..].iter().map(|v| v.abs()).sum::<f64>().max(1e-9);
+    [vec![0.; n], keep(near[0].0.clone())].into_iter().map(|mut z| { for _ in 0..400 { let g = slope(&z); z = keep(z.iter().zip(&g).map(|(z, g)| z + step * g).collect()); } z }).max_by(|a, b| height(a).total_cmp(&height(b)))
+}
+/// Gauss and Jordan, with pivots.
+fn inverse(a: &[Vec<f64>]) -> Option<Vec<Vec<f64>>> {
+    let n = a.len();
+    let mut w: Vec<Vec<f64>> = a.iter().enumerate().map(|(i, r)| r.iter().copied().chain((0..n).map(|j| if i == j { 1. } else { 0. })).collect()).collect();
+    for k in 0..n {
+        let p = (k..n).max_by(|a, b| w[*a][k].abs().total_cmp(&w[*b][k].abs()))?;
+        if !(w[p][k].abs() > 1e-300) { return None }
+        w.swap(k, p);
+        let d = w[k][k];
+        for v in &mut w[k] { *v /= d }
+        let row = w[k].clone();
+        for (i, r) in w.iter_mut().enumerate() { if i != k { let f = r[k]; if f != 0. { for (x, y) in r.iter_mut().zip(&row) { *x -= f * y } } } }
+    }
+    Some(w.into_iter().map(|r| r[n..].to_vec()).collect())
 }
 
 #[cfg(test)]
@@ -71,9 +149,9 @@ mod tests {
     fn best(start: &[f64], most: usize, f: &dyn Fn(&[f64]) -> f64) -> (Vec<f64>, f64, usize) {
         let mut seen: Vec<f64> = vec![];
         loop {
-            let (all, done) = tries(start, most, &|k| seen.get(k).copied());
+            let Tries { points: all, over: done, .. } = tries(start, &[], most, &|k| seen.get(k).copied());
             // The same scores give the same tries.
-            assert_eq!(all, tries(start, most, &|k| seen.get(k).copied()).0);
+            assert_eq!(all, tries(start, &[], most, &|k| seen.get(k).copied()).points);
             for x in &all[seen.len()..] { seen.push(f(x)) }
             if done { let k = (0..seen.len()).max_by(|a, b| seen[*a].total_cmp(&seen[*b])).unwrap(); return (all[k].clone(), seen[k], seen.len()) }
         }
@@ -82,12 +160,21 @@ mod tests {
     fn finds_what_is_known() {
         // A long, tilted, narrow hill; one with its top outside the range; and one full of failures.
         let tilted = |x: &[f64]| { let (a, b) = (x[0] - 0.7 + (x[1] - 0.3), x[0] - 0.7 - (x[1] - 0.3)); -a * a - 400. * b * b - (x[2] - 0.5).powi(2) - 10. * (x[3] - 0.9).powi(2) - (x[4] - 0.2).powi(2) };
-        let (x, v, n) = best(&[0.5; 5], 1200, &tilted);
+        let (x, v, n) = best(&[0.5; 5], 160, &|x| 10. * (-x.iter().map(|v| (v - 0.3).powi(2)).sum::<f64>()).exp());
+        println!("round hill {x:.4?} {:.1e} below its top in {n} tries", 10. - v);
+        assert!(v > 10. - 1e-5);
+        let (x, v, n) = best(&[0.5; 5], 300, &tilted);
         println!("{x:.4?} {v:.1e} in {n} tries");
         assert!(v > -1e-5 && (x[0] - 0.7).abs() < 0.01 && (x[3] - 0.9).abs() < 0.01);
         let (x, _, n) = best(&[0.4, 0.4], 300, &|x| -(x[0] - 1.3).powi(2) - (x[1] - 0.6).powi(2));
         println!("{x:.4?} in {n} tries");
         assert!(x[0] > 0.999 && (x[1] - 0.6).abs() < 0.01);
+        // Two hills: from the foot of the lower one it finds the higher one only if told to look there first.
+        let two = |x: &[f64]| (-60. * (x[0] - 0.2).powi(2) - 60. * (x[1] - 0.2).powi(2)).exp() + 2. * (-60. * (x[0] - 0.8).powi(2) - 60. * (x[1] - 0.8).powi(2)).exp();
+        let mut seen: Vec<f64> = vec![];
+        let seeds = vec![vec![0.9, 0.1], vec![0.75, 0.75]];
+        let top = loop { let t = tries(&[0.25, 0.2], &seeds, 150, &|k| seen.get(k).copied()); for x in &t.points[seen.len()..] { seen.push(two(x)) } if t.over { break seen.iter().copied().fold(f64::MIN, f64::max) } };
+        assert!(top > 1.9999, "{top}");
         let (x, _, n) = best(&[0.2, 0.2], 300, &|x| if (x[0] * 7.).fract() > 0.7 { f64::NEG_INFINITY } else { -(x[0] - 0.62).powi(2) - (x[1] - 0.6).powi(2) });
         println!("{x:.4?} in {n} tries");
         assert!((x[0] - 0.62).abs() < 0.01 && (x[1] - 0.6).abs() < 0.01);

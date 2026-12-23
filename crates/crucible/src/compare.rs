@@ -3,7 +3,7 @@
 //! A cause that acts on both engines alike is moved in both at once, so most of it cancels. A cause that belongs to one engine moves
 //! that engine alone. Which is which is written on the causes themselves (`case::Shared`): two causes with the same key move together.
 //! What no cause explains is measured: see `PAIRS`.
-use crate::{assess::{Assessment, Move}, case::{quantity, Numbers, QUANTITIES}, ledger::{Band, Source}, spec::NozzleSpec};
+use crate::{assess::{Assessment, Move}, case::{quantity, rounded, Numbers, QUANTITIES}, ledger::{Band, Source}, spec::NozzleSpec};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 
@@ -104,8 +104,9 @@ impl Comparison {
         let (k, unit) = q.shown;
         let (lo, hi, mid) = (k * d.lo(), k * d.hi(), k * d.central);
         if lo == 0. && hi == 0. && mid == 0. { return "They are the same.".into() }
-        if lo > 0. { format!("{} is higher by {mid:.2} {unit} ({lo:.2} to {hi:.2} with everything uncertain counted).", self.a) }
-        else if hi < 0. { format!("{} is higher by {:.2} {unit} ({:.2} to {:.2} with everything uncertain counted).", self.b, -mid, -hi, -lo) }
-        else { format!("Too close to call: {} minus {} is {mid:+.2} {unit}, but could be anything from {lo:+.2} to {hi:+.2} {unit}.", self.a, self.b) }
+        let r = |v: f64| rounded(v, hi - lo);
+        if lo > 0. { format!("{} is higher by {} {unit} ({} to {} with everything uncertain counted).", self.a, r(mid), r(lo), r(hi)) }
+        else if hi < 0. { format!("{} is higher by {} {unit} ({} to {} with everything uncertain counted).", self.b, r(-mid), r(-hi), r(-lo)) }
+        else { format!("Too close to call: {} minus {} is {} {unit}, but could be anything from {} to {} {unit}.", self.a, self.b, r(mid), r(lo), r(hi)) }
     }
 }

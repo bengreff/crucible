@@ -15,7 +15,8 @@ crucible = { path = "crates/crucible" }
 crucible-live = { path = "crates/live" }
 rayon = "1.12"
 serde = { version = "1", features = ["derive"] }
-serde_json = "1"
+# Numbers read back exactly as written: a search taken up again must see the same scores.
+serde_json = { version = "1", features = ["float_roundtrip"] }
 
 [profile.release]
 debug = "line-tables-only"

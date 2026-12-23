@@ -25,6 +25,8 @@ type Listed = (String, String, String, (String, Color32), State);
 type Seen = Option<(u64, Arc<Record>)>;
 pub struct Desk {
     pub on: bool,
+    /// The chart of all engines in place of the list.
+    pub whole: bool,
     pub chart: bool,
     pub shelf: Shelf,
     pub pick: Option<String>,
@@ -42,7 +44,7 @@ pub struct Desk {
     /// What a ranking is looked at by, when not by its own goal.
     pub by: Option<Goal>,
     /// The steps and the ranking of a record: they take some work, so they are kept until it changes.
-    steps: Option<(Arc<Record>, Arc<Vec<Step>>)>,
+    steps: Option<(Arc<Record>, Arc<Vec<Step>>, Option<bool>)>,
     places: Option<(Arc<Record>, Goal, Arc<Vec<Place>>)>,
     rows: Option<(u64, bool, Arc<Vec<Listed>>)>,
     looked: Instant,
@@ -56,7 +58,7 @@ impl Desk {
             Ok(s) => (s, None),
             Err(e) => { let t = std::env::temp_dir().join("crucible-queue"); (Shelf::open(&t).expect("a folder for temporary files"), Some(format!("Runs cannot be kept in {} ({e}); they go to {} for now.", folder.display(), t.display()))) }
         };
-        Self { on: false, chart: true, shelf, pick: None, other: None, opened: None, opening: None, quantity: 0, point: None, asking: None, unlocked: None, said, seen: [None, None], by: None, steps: None, places: None, rows: None, looked: Instant::now() }
+        Self { on: false, whole: false, chart: true, shelf, pick: None, other: None, opened: None, opening: None, quantity: 0, point: None, asking: None, unlocked: None, said, seen: [None, None], by: None, steps: None, places: None, rows: None, looked: Instant::now() }
     }
     /// Keep the runs going. True if a new picture has come in.
     pub fn tick(&mut self) -> bool {
@@ -74,9 +76,11 @@ impl Desk {
         self.seen[slot].as_ref().map(|s| s.1.clone())
     }
     pub fn steps(&mut self, r: &Arc<Record>) -> Arc<Vec<Step>> {
-        if self.steps.as_ref().is_none_or(|s| !Arc::ptr_eq(&s.0, r)) { self.steps = Some((r.clone(), Arc::new(r.steps()))); }
+        if self.steps.as_ref().is_none_or(|s| !Arc::ptr_eq(&s.0, r)) { self.steps = Some((r.clone(), Arc::new(r.steps()), r.searched_out())); }
         self.steps.as_ref().unwrap().1.clone()
     }
+    /// Whether a search had stopped getting better when it ended.
+    pub fn searched_out(&mut self, r: &Arc<Record>) -> Option<bool> { self.steps(r); self.steps.as_ref().unwrap().2 }
     pub fn places(&mut self, r: &Arc<Record>, g: &Goal) -> Arc<Vec<Place>> {
         if self.places.as_ref().is_none_or(|p| !Arc::ptr_eq(&p.0, r) || p.1 != *g) {
             let mut n = (**r).clone();
@@ -91,6 +95,7 @@ impl Desk {
     /// Whether there is nothing left to wait for before a picture of the window is taken.
     pub fn settled(&self) -> bool { self.opening.is_none() }
     pub fn choose(&mut self, id: &str) {
+        self.whole = false;
         if self.pick.as_deref() == Some(id) { return }
         (self.pick, self.point, self.other, self.asking, self.unlocked, self.chart, self.by) = (Some(id.into()), None, None, None, None, true, None);
     }
@@ -218,7 +223,8 @@ fn settings(ui: &mut egui::Ui, lab: &mut Lab, r: &Record, run: &mut Run) {
         pick(ui, "comparison", run, &|r| Some(Kind::Compare { with: Box::new(r.engine.clone()), with_assume: r.assume.clone(), one_injector: None }));
         let pinned = lab.pinned.as_ref().map(|p| p.case.clone());
         pick(ui, Kind::Rank { others: vec![], by: Goal::default() }.name(), run, &|r| { let mut c = pinned.clone().unwrap_or_else(|| lab.now.clone()); if c.name() == r.engine.name() { let t = format!("{} (other)", c.name()); c.rename(t); } Some(Kind::Rank { others: vec![c], by: Goal::default() }) });
-        if ui.selectable_label(matches!(run.kind, Kind::Search { .. }), Kind::Search { over: vec![], by: Goal::default(), tries: 0 }.name()).clicked() && !matches!(run.kind, Kind::Search { .. }) { if let Some((c, k)) = crate::rank::search(run) { (run.engine, run.kind) = (c, k); } }
+        if ui.selectable_label(matches!(run.kind, Kind::Search { .. }), Kind::Search { over: vec![], by: Goal::default(), tries: 0, seeds: vec![] }.name()).clicked() && !matches!(run.kind, Kind::Search { .. }) { if let Some((c, k)) = crate::rank::search(run) { (run.engine, run.kind) = (c, k); } }
+        if ui.selectable_label(here == "best shapes", "best shapes").on_hover_text("One input goes through a range, and at each of its values the best of the others is looked for").clicked() && here != "best shapes" { if let Some((c, k)) = crate::rank::best_at(&run.engine, None) { (run.engine, run.kind) = (c, k); } }
     });
     let s = run.engine.clone();
     match &mut run.kind {
@@ -226,8 +232,12 @@ fn settings(ui: &mut egui::Ui, lab: &mut Lab, r: &Record, run: &mut Run) {
         Kind::Sweep { vary: v, band } => { vary(ui, "sweep", v, &s, 200); ui.checkbox(band, "with an error band at every point (several times the work)"); }
         Kind::Map { x, y } => { ui.colored_label(DIM, "across"); vary(ui, "x", x, &s, 50); ui.colored_label(DIM, "upward"); vary(ui, "y", y, &s, 50); }
         Kind::Rank { others, by } => crate::rank::rank_settings(ui, lab, r, others, by),
-        Kind::Search { over, by, tries } => crate::rank::search_settings(ui, &s, over, by, tries),
-        Kind::Frontier { over, tries, .. } => { ui.colored_label(DIM, format!("At every value, up to {tries} tries over {} inputs.", over.len())); }
+        Kind::Search { over, by, tries, seeds } => crate::rank::search_settings(ui, &s, over, by, tries, seeds),
+        Kind::Frontier { along, over, by, tries, seeds } => {
+            ui.colored_label(DIM, "at each value of");
+            vary(ui, "along", along, &s, 50);
+            crate::rank::search_settings(ui, &s, over, by, tries, seeds);
+        }
         Kind::Audit => { ui.colored_label(DIM, "Starts from the textbook case and puts the real effects back one by one, then swaps each assumption alone."); }
         Kind::Compare { with, with_assume, one_injector } => {
             ui.label("against");
@@ -283,7 +293,7 @@ fn detail(ui: &mut egui::Ui, lab: &mut Lab) {
     let (word, hue) = state(&r, lab.desk.shelf.held.load(Ordering::Relaxed));
     let steps = lab.desk.steps(&r);
     let n = steps.iter().filter(|s| r.parts.contains_key(&s.key)).count();
-    let all = if n == steps.len() { n } else if let Kind::Search { tries, .. } = r.run.kind { tries + 2 } else { steps.len() };
+    let all = if n == steps.len() { n } else if let Kind::Search { .. } | Kind::Frontier { .. } = r.run.kind { r.run.size().max(steps.len()) } else { steps.len() };
     ui.horizontal(|ui| {
         ui.colored_label(hue, word);
         if r.seconds > 0. { ui.colored_label(DIM, format!("{} spent{}", spell(r.seconds), r.plan.map_or(String::new(), |p| format!(", {} cells across", p.nr)))); }
@@ -335,7 +345,7 @@ fn numbers(ui: &mut egui::Ui, p: &Part, wide: bool) {
     }
 }
 /// An engine of a run under a name that says which one it is.
-fn called(s: &Step) -> Case { let mut c = s.engine.clone(); if !s.at.is_empty() && s.key != "a" && s.key != "b" { c.rename(format!("{}, {}", s.engine.name(), s.label.to_lowercase())); } c }
+fn called(s: &Step) -> Case { let mut c = s.engine.clone(); if !s.at.is_empty() && s.key != "a" && s.key != "b" && !s.key.starts_with("best ") { c.rename(format!("{}, {}", s.engine.name(), s.label.to_lowercase())); } c }
 fn results(ui: &mut egui::Ui, lab: &mut Lab, r: &Arc<Record>) {
     let wide = r.run.band();
     let steps = lab.desk.steps(r);
@@ -362,7 +372,7 @@ fn results(ui: &mut egui::Ui, lab: &mut Lab, r: &Arc<Record>) {
             });
             if let Some(a) = &p.full { for n in &a.notes { ui.colored_label(match n.weight { Weight::Wrong => Color32::from_rgb(255, 140, 110), Weight::Untested => WARN, _ => DIM }, capital(&n.text)); } }
         }
-        None if matches!(r.run.kind, Kind::Sweep { .. } | Kind::Map { .. }) => { ui.colored_label(DIM, "Click a point in the chart to read it and to see the flow inside that engine."); if let Some(t) = apart(r) { ui.colored_label(DIM, t); } }
+        None if matches!(r.run.kind, Kind::Sweep { .. } | Kind::Map { .. } | Kind::Frontier { .. }) => { ui.colored_label(DIM, "Click a point in the chart to read it and to see the flow inside that engine."); if let Some(t) = apart(r) { ui.colored_label(DIM, t); } }
         None => {}
     }
     if let (Kind::Sweep { .. }, 2..=200) = (&r.run.kind, found.len()) { if ui.button("Rank these points").on_hover_text("Solve each of them with its error band and put them in order, with those that cannot be told from the best marked").clicked() {
@@ -417,7 +427,7 @@ fn center(ui: &mut egui::Ui, lab: &mut Lab) {
         Kind::Map { x, y } => map(ui, lab, &r, x, y),
         Kind::Rank { .. } => crate::rank::ranking(ui, lab, &r),
         Kind::Search { .. } => crate::rank::searching(ui, lab, &r),
-        Kind::Frontier { .. } => for (_, s, p) in r.frontier() { ui.label(format!("{}: {}", s.label, p.central("efficiency").map_or("no answer".into(), |v| format!("{:.2}%", 100. * v)))); },
+        Kind::Frontier { .. } => crate::rank::frontier(ui, lab, &r),
         Kind::Audit => audit(ui, lab, &r),
         Kind::Compare { .. } => match r.comparison() { Some(Ok(c)) => versus(ui, lab, tag(&r), &c), Some(Err(e)) => { ui.colored_label(WARN, e); } None => empty(ui, &r) },
         Kind::Engine { .. } => match r.parts.get("engine") { Some(p) => causes(ui, lab, &r, p), None => empty(ui, &r) },
