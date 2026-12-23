@@ -83,9 +83,7 @@ pub fn check(s: &Spec) -> Result<(), String> {
     match &s.shape.nozzle {
         NozzleSpec::Drawn { radii, .. } => { let e = s.shape.expansion.sqrt(); if radii.iter().any(|r| !(*r > 0.9 && *r < 3. * e)) { return Err("the drawn wall leaves the engine: its radii are in throat radii, from about 1 at the throat to the exit's".into()) } }
         NozzleSpec::Points { wall, error } => {
-            if wall.len() < 4 { return Err("a measured wall needs at least four points".into()) }
-            if wall.iter().flatten().any(|v| !v.is_finite()) || wall.windows(2).any(|w| w[1][0] <= w[0][0]) { return Err("a measured wall's points must go from the throat toward the exit, each farther along than the last".into()) }
-            if wall.iter().any(|q| q[1] < 0.9) { return Err("a measured wall narrows below the throat: its points are in throat radii, the throat itself at [0, 1]".into()) }
+            if let Some(f) = crate::contour::fault(wall) { return Err(f) }
             if !(*error >= 0. && *error < 0.2) { return Err("the measuring error of the wall is given in throat radii, from 0 to 0.2".into()) }
         }
         NozzleSpec::Spike { .. } if matches!(&s.wall.cooling, Some(c) if !matches!(c, Cooling::Fixed { .. })) => return Err("cooling channels are not worked out for a spike yet: leave out \"cooling\" and give its walls a temperature".into()),
@@ -305,8 +303,8 @@ fn thinnest(o: &Outcome) -> Option<f64> {
     (least < f64::MAX).then_some(least)
 }
 /// The same, if it is thin enough that the layer may be laminar there: below about 300 for layers at supersonic speed (a common engineering
-/// criterion for transition, good to perhaps a factor of two). The friction model takes every layer as turbulent. Case 1 and 2 of
-/// docs/validation/hotfire fell between the two.
+/// criterion for transition, good to perhaps a factor of two). The friction model takes every layer as turbulent. The hydrogen engines at area
+/// ratio 1025 fell between the two (docs/validation/hydrogen_gas and hydrogen_lox).
 pub fn doubtful_layer(o: &Outcome) -> Option<f64> { thinnest(o).filter(|l| *l < 300.) }
 
 /// Where the reduced models stop being trustworthy.

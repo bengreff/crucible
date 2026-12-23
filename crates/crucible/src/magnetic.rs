@@ -6,7 +6,7 @@
 //!
 //! **Valid for** a plasma dense enough to act as one fluid, tied to the field lines. **Left out:** resistance, so nothing diffuses across the
 //! field; separate electron and ion behavior; conduction. How a real plasma lets go of the lines far downstream is therefore not decided here.
-//! **Checked:** thrust from the exhaust against the push on the coils: 0.7 to 1.6% of the thrust apart at 48 cells, for plasma pressures of 1 to
+//! **Checked:** a slender plasma that pushes up to 29% of the field aside, against its exact answer: speed within 0.6%. Thrust from the exhaust against the push on the coils: 0.7 to 1.6% of the thrust apart at 48 cells, for plasma pressures of 1 to
 //! 40% of the field's, falling with the cell size. Below about 0.3% the thrust keeps swaying a little; the answer is
 //! then its mean, with the sway in the error band.
 use crate::{case::*, coils::*, flow::*, input, ledger::*, mesh::*, plasma::*, G0};

@@ -324,7 +324,7 @@ fn guess(m: &Mesh, place: &Place, gas: &Gas) -> Vec<W5> {
 
 /// Pressure on the flat end of a cut-off plug. Two regimes: in thin air the wake behind the base closes on itself and its pressure
 /// follows the wall pressure where the plug ends; in thick air the wake is open and the base feels the outside.
-/// Both numbers are measured averages (docs/validation/plug/RESULT.md): cold air, 13 plugs from two laboratories for the closed wake,
+/// Both numbers are measured averages (docs/validation/plug/README.md): cold air, 13 plugs from two laboratories for the closed wake,
 /// ends at Mach 1.4 to 3.3 with no trend, scatter 15%; two laboratories for the open one, 0.99 to 1.15.
 pub fn base_pressure(p_end: f64, ambient: f64, scale: f64) -> f64 { (scale * p_end).max(OPEN_WAKE * ambient) }
 /// Closed-wake base pressure over the wall pressure where the plug ends: central value and range.

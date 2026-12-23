@@ -46,6 +46,8 @@ fn mistakes_are_named() {
     let burned = |o: &str, f: &str, r: f64| Feed::Burned { oxidizer: o.into(), fuel: [(f.to_string(), 1.)].into(), mixture_ratio: r };
     assert!(gas(&|s| s.feed = burned("LOX", "CH4(L)", 3.4)).contains("did you mean \"O2(L)\""));
     assert!(gas(&|s| s.feed = burned("O2(L)", "CH4(L)", -1.)).contains("mixture ratio is -1"));
+    assert!(gas(&|s| { s.uncertain.insert("mixture_ratio".into(), 50.); }).contains("give or take 50"));
+    assert!(gas(&|s| s.shape.nozzle = NozzleSpec::Points { wall: vec![[0., 1.], [1., 1.5], [0.5, 2.], [3., 3.]], error: 0. }).contains("does not lie past"));
     assert!(gas(&|s| s.shape.contraction = 0.8).contains("contraction"));
     assert!(gas(&|s| s.shape.expansion = f64::NAN).contains("expansion"));
     assert!(gas(&|s| { s.uncertain.clear(); s.feed = Feed::Heated { gas: "H2".into(), temperature_k: 12_000. } }).contains("plasma"));
