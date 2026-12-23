@@ -78,7 +78,9 @@ fn hydrogen(dir: &str, ask: &Ask) -> Vec<Point> {
         let (id, eps, p, of) = (r["reading"].as_str(), num(r, "area_ratio"), num(r, "pressure_mpa"), num(r, "mixture_ratio"));
         s.name = format!("{dir} {id}");
         (s.shape.expansion, s.pressure_mpa) = (eps, p);
-        if eps == 440. { (s.shape.throat_radius_mm, s.shape.contraction) = (12.62, 4.274) }
+        // The chamber stays as it is whatever the throat was that day.
+        let rt = num(r, "throat_radius_mm");
+        (s.shape.contraction, s.shape.throat_radius_mm) = (s.shape.contraction * (s.shape.throat_radius_mm / rt).powi(2), rt);
         if let Feed::Burned { mixture_ratio, .. } = &mut s.feed { *mixture_ratio = of }
         s.uncertain.insert("mixture_ratio".into(), 0.007 * of);
         s.uncertain.insert("pressure_mpa".into(), 0.005 * p);

@@ -1,5 +1,6 @@
 //! Every wall-layer model against every measured heat flux in docs/validation, on the same solved flows:
-//! wall_models [cells=20] [detail] [only=MODEL,MODEL]. "b 3%" is the energy budget with that much turbulence in the incoming gas. Ratios are ours over measured.
+//! wall_models [cells=20] [detail] [only=MODEL,MODEL]. Ratios are ours over measured. "x 1.5" counts the calming acceleration 1.5 times.
+//! wall_models fit: find the four numbers of `CALMING` again, from the cooled air nozzles alone.
 use crucible::{boundary::*, contour::*, engine::*, equilibrium::Mixture, spec::*, thermo::*};
 use rayon::prelude::*;
 use std::collections::BTreeMap;
@@ -53,7 +54,7 @@ fn rockets(dir: &str) -> Vec<Test> {
     let (fires, heat) = (csv(&format!("{dir}/firings.csv")), csv(&format!("{dir}/heat_flux.csv")));
     fires.iter().filter(|f| heat.iter().any(|h| h["reading"] == f["reading"])).map(|f| {
         let mut s = base.clone();
-        s.pressure_mpa = num(f, "pressure_mpa") * if dir == "hydrogen_gas" { 1.0133 } else { 0.99 };
+        (s.pressure_mpa, s.shape.throat_radius_mm) = (num(f, "pressure_mpa"), num(f, "throat_radius_mm"));
         if let Feed::Burned { mixture_ratio, .. } = &mut s.feed { *mixture_ratio = num(f, "mixture_ratio") }
         let c = s.chamber().contour(); let rt = c.throat().1;
         let mut e = s.engine();
@@ -76,10 +77,10 @@ fn ratio(s: &Solved, o: Options) -> Vec<f64> {
 }
 /// The numbers of the fading model from the two families of cooled air nozzles (JPL TR 32-415, NASA TN D-6594). The engines are not used.
 fn fit(all: &[Solved]) {
-    let air: Vec<&Solved> = all.iter().filter(|s| !s.t.group.starts_with("hydrogen")).collect();
+    let air: Vec<&Solved> = all.iter().filter(|s| (s.t.group.starts_with("JPL") || s.t.group.starts_with("Lewis"))).collect();
     // The typical error of a run in the logarithm, every run counting alike.
-    let score = |f: [f64; 4]| -> f64 { let v: Vec<f64> = air.par_iter().map(|s| { let r = ratio(s, Options { model: Turbulence::Fading, fade: f, ..Default::default() }); r.iter().map(|x| x.max(0.01).ln().powi(2)).sum::<f64>() / r.len() as f64 }).collect(); (v.iter().sum::<f64>() / v.len() as f64).sqrt() };
-    println!("never fading: {:.4}; as in use for the band: {:.4}", score([1., 2., 1., 1.]), score(FADE));
+    let score = |f: [f64; 4]| -> f64 { let v: Vec<f64> = air.par_iter().map(|s| { let r = ratio(s, Options { calming: f, ..Default::default() }); r.iter().map(|x| x.max(0.01).ln().powi(2)).sum::<f64>() / r.len() as f64 }).collect(); (v.iter().sum::<f64>() / v.len() as f64).sqrt() };
+    println!("never calmed: {:.4}; as in use: {:.4}", score(calming(0.)), score(CALMING));
     let mut found = vec![];
     for start in [[2.2e-6, 4e-6, 9.2, 150.], [3e-6, 1e-5, 10., 50.], [1.5e-6, 6e-6, 30., 100.], [4e-6, 8e-6, 5., 20.]] {
         let (mut x, mut h) = (start, 0.6f64);
@@ -92,19 +93,31 @@ fn fit(all: &[Solved]) {
         println!("from {start:?}: K {:.2e} to {:.2e}, fades over {:.1} thicknesses, comes back over {:.0}: {fx:.4}", x[0], x[1], x[2], x[3]);
         found.push((fx, x));
     }
-    let best = found.into_iter().min_by(|a, b| a.0.total_cmp(&b.0)).unwrap().1; compare(all, best) }
-fn compare(all: &[Solved], best: [f64; 4]) {
-    for s in all { let g = |o| { let r = ratio(s, o); r.iter().sum::<f64>() / r.len() as f64 }; println!("{:34} K {:.1e} Re {:.1e}  in use {:.2}  refit {:.2}  laminar {:.2}", s.t.name, s.k, s.re, g(Options::default()), g(Options { model: Turbulence::Fading, fade: best, ..Default::default() }), g(Options { turbulent: false, ..Default::default() })) }
+    let best = found.into_iter().min_by(|a, b| a.0.total_cmp(&b.0)).unwrap();
+    println!("best {:?}", best.1);
+}
+/// NASA TN D-6638: hydrogen and liquid oxygen, 109 mm throat. Its coefficient C in St* Pr*^0.7 = C Re_d*^-0.2, one average per injector and
+/// station (stations 8 to 19, where it saw nothing left of its films), becomes a heat flux once the flow is known.
+fn chamber() -> Vec<Test> {
+    let w = csv("film/contour_d6638.csv");
+    let contour = Contour { z: w.iter().map(|r| num(r, "x_m")).collect(), r: w.iter().map(|r| num(r, "r_m")).collect() };
+    let at: Vec<(i32, f64)> = csv("film/stations_d6638.csv").iter().map(|r| (num(r, "station") as i32, num(r, "x_cm") * 0.01)).collect();
+    let c = csv("film/downstream.csv");
+    [(1, 211.0, 5.33), (1, 211.0, 4.01), (1, 210.3, 3.11), (1, 286.1, 5.44), (1, 105.5, 5.50), (2, 433.0, 3.75), (2, 433.7, 3.43), (2, 426.1, 5.23), (2, 584.0, 5.28), (3, 364., 5.), (3, 488.8, 5.8), (3, 486.8, 4.86), (3, 428.2, 3.08), (3, 570.9, 4.88)].into_iter().map(|(inj, p, of): (i32, f64, f64)| {
+        let s = |n: &str, y: f64| Stream { name: n.into(), mass_fraction: y, extra_enthalpy: 0. };
+        let meas = c.iter().filter(|r| num(r, "station") >= 8.).map(|r| (at.iter().find(|a| a.0 == num(r, "station") as i32).unwrap().1, num(r, &format!("inj{inj}")))).filter(|m| m.1.is_finite()).collect();
+        Test { group: format!("D-6638 {}", if inj == 1 { "1 to 3 MPa" } else { "3.6 to 6 MPa" }), name: format!("D-6638 {:.1} MPa O/F {of}", p / 100.), e: Engine { supply: supply(&[s("O2(L)", of / (1. + of)), s("H2", 1. / (1. + of))]), p0: p * 1e4, contour: contour.clone(), wall_t: vec![(-1., 600.), (1., 600.)], regenerative: false, cooling: None, flows: vec![], plug: None }, meas }
+    }).collect()
 }
 struct Solved { t: Test, lt: LayerTable, ed: Vec<Edge>, z: Vec<f64>, wall: Vec<Wall>, k: f64, re: f64 }
 fn main() {
     let args: Vec<String> = std::env::args().collect();
     let get = |k: &str, d: f64| args.iter().find_map(|a| a.strip_prefix(k)).map_or(d, |x| x.parse().unwrap());
     let (nr, detail) = (get("cells=", 20.) as usize, args.iter().any(|a| a == "detail"));
-    let tests: Vec<Test> = [jpl(), lewis(), rockets("hydrogen_gas"), rockets("hydrogen_lox")].into_iter().flatten().collect();
+    let tests: Vec<Test> = [jpl(), lewis(), chamber(), rockets("hydrogen_gas"), rockets("hydrogen_lox")].into_iter().flatten().collect();
     let solved: Vec<Solved> = tests.into_par_iter().with_max_len(1).map(|mut t| {
         let o = run(&t.e, &Settings { nr, kinetics: false, ..Default::default() });
-        assert!(o.converged, "{}", t.name);
+        if !o.converged { println!("{} did not settle at {nr} cells", t.name) }
         let l = &o.lines[0];
         let lt = LayerTable::build(&Mixture::new(&t.e.supply), &o.chamber, l.p.iter().copied().fold(f64::MAX, f64::min) * 0.5);
         let ed: Vec<Edge> = (0..l.at.len()).map(|k| Edge { x: l.layer[k].x, r: l.at[k][1], p: l.p[k], u: o.edge_speed[k], h0: o.chamber.h }).collect();
@@ -117,28 +130,40 @@ fn main() {
             let m = t.meas.iter().map(|(z, h)| (*z, h * (h0 - lerp(&half, *z) * (1. - 0.71f64.cbrt()) - hw(*z)))).collect();
             t.meas = m;
         }
+        if t.name.starts_with("D-6638") {
+            let gas = Mixture::new(&t.e.supply);
+            t.meas = t.meas.iter().map(|(x, c)| {
+                let on = |f: &dyn Fn(usize) -> f64| lerp(&z.iter().enumerate().map(|(k, z)| (*z, f(k))).collect::<Vec<_>>(), *x);
+                let (p, u, d) = (on(&|k| ed[k].p), on(&|k| ed[k].u), 2. * on(&|k| ed[k].r));
+                let hs = o.chamber.h - 0.5 * u * u;
+                let edge = gas.at_p(p, hs, true, &o.chamber);
+                let r = crucible::transport::viscosity_prandtl(&gas, &edge).1.cbrt();
+                let star = gas.at_p(p, hs + 0.5 * (gas.at_pt(p, 600., &edge).h - hs) + 0.22 * r * (o.chamber.h - hs), true, &edge);
+                let (mu, pr) = crucible::transport::viscosity_prandtl(&gas, &star);
+                (*x, c * (star.rho * u * d / mu).powf(-0.2) * pr.powf(-0.7) * star.rho * u * star.cp * (edge.t + r * (o.chamber.t - edge.t) - 600.))
+            }).collect();
+        }
         let nu = |e: &Edge| { let p = lt.props(e.p, e.h0 - 0.5 * e.u * e.u); p[1] / p[0] };
         let k = (1..ed.len() - 1).map(|i| nu(&ed[i]) / ed[i].u.powi(2) * (ed[i + 1].u - ed[i - 1].u) / (ed[i + 1].x - ed[i - 1].x)).fold(0., f64::max);
         let th = ed.iter().min_by(|a, b| a.r.total_cmp(&b.r)).unwrap();
         Solved { k, re: 2. * th.r * th.u / nu(th), lt, ed, z, wall: w, t }
     }).collect();
     let d = Options::default();
-    let mut models: Vec<(&str, Options)> = vec![("in use", d), ("laminar", Options { turbulent: false, ..d }), ("carried", Options { model: Turbulence::Carried, ..d }), ("fading", Options { model: Turbulence::Fading, ..d })];
-    let budget = |t: f64| Options { model: Turbulence::Budget, incoming: t, ..d };
-    models.extend([("b 1%", budget(0.01)), ("b 3%", budget(0.03)), ("b 10%", budget(0.1)), ("b 20%", budget(0.2))]);
+    let mut models: Vec<(&str, Options)> = vec![("in use", d), ("never calmed", Options { calming: calming(0.), ..d }), ("x 0.67", Options { calming: calming(0.67), ..d }), ("x 1.5", Options { calming: calming(1.5), ..d }), ("x 2", Options { calming: calming(2.), ..d }), ("laminar", Options { turbulent: false, ..d }), ("carried", Options { model: Turbulence::Carried, ..d })];
     models.retain(|m| !args.iter().any(|a| a.starts_with("only=")) || args.iter().any(|a| a.strip_prefix("only=").is_some_and(|x| x.split(',').any(|x| x == m.0))));
     if args.iter().any(|a| a == "fit") { return fit(&solved) }
-    if args.iter().any(|a| a == "new") { return compare(&solved, [4.7e-6, 8.6e-6, 6.4, 590.]) }
     if let Some(who) = args.iter().find_map(|a| a.strip_prefix("trace=")) {
         for s in solved.iter().filter(|s| s.t.name.starts_with(who)) { for m in &models {
             let l = march(&s.lt, &s.ed, &s.wall, m.1);
-            println!("{} {}: z/rt, delta/rt, l, Re_theta, H, K, q ratio to in use, eased", s.t.name, m.0);
-            let d0 = march(&s.lt, &s.ed, &s.wall, d);
+            println!("{} {}: z/rt, radius, thickness, share alive, Re_theta, K, pressure gradient in wall units, heat over measured model", s.t.name, m.0);
+            let d0 = march(&s.lt, &s.ed, &s.wall, Options { calming: calming(0.), ..d });
             let rt = s.ed.iter().map(|e| e.r).fold(f64::MAX, f64::min);
             for k in (0..l.len()).step_by((l.len() / 45).max(1)) {
                 let p = s.lt.props(s.ed[k].p, s.ed[k].h0 - 0.5 * s.ed[k].u.powi(2));
                 let (a, b) = (k.max(1) - 1, (k + 1).min(l.len() - 1));
-                println!("  {:7.2} r {:6.2} d {:.4} l {:.4} Re {:6.0} H {:5.2} K {:8.1e} y+ {:.2} q {:.2} {}", s.z[k] / rt, s.ed[k].r / rt, l[k].delta / rt, l[k].survives, l[k].re_theta, l[k].disp / l[k].theta, p[1] / p[0] / s.ed[k].u.powi(2) * (s.ed[b].u - s.ed[a].u) / (s.ed[b].x - s.ed[a].x), l[k].y_plus, l[k].q / d0[k].q, l[k].eased);
+                let w = match s.wall[k] { Wall::Enthalpy(h) => s.lt.props(s.ed[k].p, h), Wall::Adiabatic => p };
+                let pplus = w[1] / w[0].powi(2) * (s.ed[a].p - s.ed[b].p) / (s.ed[b].x - s.ed[a].x) / (d0[k].tau.abs() / w[0]).powf(1.5);
+                println!("  {:7.2} r {:6.2} d {:.4} share {:.3} Re {:6.0} K {:8.1e} p+ {:7.4} rho_e/rho_w {:.2} q {:.2}", s.z[k] / rt, s.ed[k].r / rt, l[k].delta / rt, l[k].survives, l[k].re_theta, p[1] / p[0] / s.ed[k].u.powi(2) * (s.ed[b].u - s.ed[a].u) / (s.ed[b].x - s.ed[a].x), pplus, p[0] / w[0], l[k].q / d0[k].q);
             }
         } }
         return

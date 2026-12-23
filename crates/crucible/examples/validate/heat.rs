@@ -49,12 +49,12 @@ fn quiet(ask: &Ask) -> Vec<Point> {
             // h = q / (i_ad - i_w) with a recovery factor of 0.71^(1/3), in g/(cm2 s) as reported.
             heat.iter().zip(&temps).map(|(h, w)| { let x = num(h, "x_cm") * 0.01; lerp(&q, x) / (air_enthalpy(*t) - lerp(&half, x) * (1. - 0.71f64.cbrt()) - air_enthalpy(num(w, &format!("Tw_K_P0_{col}")))) / 10. }).collect::<Vec<f64>>()
         };
-        // The band reaches to a calmed layer, as the program's own does.
-        let v: Vec<Vec<f64>> = [Options::default(), Options { eddy_scale: 1.2, ..Default::default() }, Options { eddy_scale: 0.8, ..Default::default() }, Options { calmed: Some(1. / 1.5), ..Default::default() }][..if ask.band { 4 } else { 1 }].par_iter().map(|o| one(*o)).collect();
+        // The band is the program's own: friction and heat 20% either way, and a layer never calmed or calmed 1.5 times as hard.
+        let v: Vec<Vec<f64>> = [Options::default(), Options { eddy_scale: 1.2, ..Default::default() }, Options { eddy_scale: 0.8, ..Default::default() }, Options { calming: calming(0.), ..Default::default() }, Options { calming: calming(1.5), ..Default::default() }][..if ask.band { 5 } else { 1 }].par_iter().map(|o| one(*o)).collect();
         let what = if *p > 100. { "heat transfer, 1.1 and 2.1 MPa" } else { "heat transfer, 0.2 to 0.8 MPa" };
         heat.iter().enumerate().map(|(k, h)| {
             let p = Point::new(what, format!("{shape} {p} N/cm2, station {}", h["station"]), "g/cm2/s", num(h, col), v[0][k]);
-            if ask.band { p.within(v[2][k] - (v[0][k] - v[3][k]).max(0.), v[1][k]) } else { p }
+            if ask.band { let (a, b) = (v[3][k] - v[0][k], v[4][k] - v[0][k]); p.within(v[2][k] + a.min(b).min(0.), v[1][k] + a.max(b).max(0.)) } else { p }
         }).collect()
     })
 }

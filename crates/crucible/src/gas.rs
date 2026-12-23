@@ -1,5 +1,5 @@
 //! Hot-gas engines, chemical and nuclear thermal, as a family of `case.rs`: what can be varied, assumed and doubted in them.
-use crate::{boundary::Options, case::*, cooling::Cooling, engine::{run, Dead, Engine, Outcome, Settings, CLOSED_WAKE}, equilibrium::Mixture, input, ledger::{Element, Ledger, Loss}, mesh::Side, rocket1d, spec::*, table::Isentrope, thermo::{library, plain_name, T_FLOOR}, G0};
+use crate::{boundary::{calming, Options}, case::*, cooling::Cooling, engine::{run, Dead, Engine, Outcome, Settings, CLOSED_WAKE}, equilibrium::Mixture, input, ledger::{Element, Ledger, Loss}, mesh::Side, rocket1d, spec::*, table::Isentrope, thermo::{library, plain_name, T_FLOOR}, G0};
 use std::f64::consts::PI;
 
 pub fn example() -> Spec { serde_json::from_str(include_str!("../../../engines/hydrogen-oxygen.json")).expect("the example engine is in order") }
@@ -125,9 +125,9 @@ pub fn causes(s: &Spec, a: &Assumptions) -> Vec<Cause> {
         if *length < 1. { v.push(model("wake", "pressure behind the cut-off spike", vec![End::Model("wake", CLOSED_WAKE[1]), End::Model("wake", CLOSED_WAKE[2])], false, same("both use the same measured average"))); }
         v.push(model("plug_miss", "what aerospike tests missed", vec![End::Model("plug_miss", 0.), End::Model("plug_miss", 1.)], false, None));
     }
-    // The wall layer may not stay turbulent: calmed by the throat as published limits say (at the end of their range that calms most),
-    // and fully laminar for engines whose layer is thin enough for that.
-    if turbulent { v.push(model("calmed", "wall layer calmed or laminar", vec![End::Model("calmed", 1. / 1.5), End::Model("laminar", 1.)], true, same("both use the same model of the wall layer"))); }
+    // How much the throat's acceleration calms the wall layer: not at all, or as if it were 1.5 times stronger; and fully laminar for engines
+    // whose layer is thin enough for that.
+    if turbulent { v.push(model("calmed", "how calm the wall layer is", vec![End::Model("calmed", 0.), End::Model("calmed", 1.5), End::Model("laminar", 1.)], true, same("both use the same model of the wall layer"))); }
     v
 }
 pub fn applies(a: &Answer, model: &str) -> bool { model != "laminar" || a.gas().is_some_and(|o| doubtful_layer(o).is_some()) }
@@ -161,7 +161,7 @@ pub fn ledger(o: &Outcome, burn: f64) -> Ledger {
 pub fn solve(spec: &Spec, a: &Assumptions, s: &Solve) -> Answer {
     let mut set = Settings { nr: s.nr, parallel: s.parallel, stop: s.stop, outside: s.outside, ..Default::default() };
     if let Some(k) = s.constant("eddy") { set.layer = Options { eddy_scale: k, ..Default::default() } }
-    if let Some(k) = s.constant("calmed") { set.layer = Options { calmed: Some(k), ..Default::default() } }
+    if let Some(k) = s.constant("calmed") { set.layer = Options { calming: calming(k), ..Default::default() } }
     if s.constant("laminar").is_some() { set.layer = Options { turbulent: false, ..Default::default() } }
     if let Some(k) = s.constant("rates") { set.rate_scale = k }
     if let Some(k) = s.constant("wake") { set.wake = k }

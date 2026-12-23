@@ -23,9 +23,9 @@ fn main() {
         println!("\n{name}, area ratio {eps}, O/F {of}. At depths [in] {:?}", taps.iter().map(|t| t.0).collect::<Vec<_>>());
         println!("  measured, kPa      {}", taps.iter().map(|t| format!("{:6.1}", t.1)).collect::<String>());
         let d = Options::default();
-        for (n, opt) in [("in use", d), ("energy budget", Options { model: Turbulence::Budget, incoming: 0.1, ..d }), ("carried", Options { model: Turbulence::Carried, ..d }), ("laminar", Options { turbulent: false, ..d })] {
+        for (n, opt) in [("in use", d), ("carried", Options { model: Turbulence::Carried, ..d }), ("laminar", Options { turbulent: false, ..d })] {
             let mut last = vec![];
-            let r = march_seen(&lt, &ed, &w, opt, &mut |_, p| last = p.to_vec());
+            let r = march_seen(&lt, &ed, &w, opt, Some(&mut last));
             let z = r.last().unwrap(); let q = ed.last().unwrap();
             let edge = lt.props(q.p, q.h0 - 0.5 * q.u * q.u)[0] * q.u * q.u;
             // The stream outside is not even: the layer's shape times the core's own profile.
