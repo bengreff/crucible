@@ -14,4 +14,7 @@
 - **Low pressure ratio: thrust 13% RMS, worst at the lowest ratios.** The measured full plug gives 2 to 7% more than the ideal thrust of the flow that fits through its drawn throat, and the report warns of errors in
   throat area and catalyst bed, so this says little about the solver.
 - Wall pressure is right within 0.055 of chamber pressure. The waves sit in the right places and are too strong: our jet edge does not mix with the air.
+- **The plug cut to nothing gives no answer from 20 cells across up** (14 of the 47 high-pressure points; all settle at 18 and below). The flow is not the problem: at pressure ratio 280 thrust reads 20,943 N at 18 cells and 20,945, 20,944, 20,939 and
+  20,919 N at 20, 24, 28 and 32, none of which met the settling test. A small ripple where the jet turns the corner is the likely cause (guess).
+- One point is not repeatable: the full plug at pressure ratio 4.03 settles at either 1,746 or 1,753 N from the same code. The cause was not looked for.
 - All of this is cold gas and a full ring; real designs are mostly rows of separate small nozzles.

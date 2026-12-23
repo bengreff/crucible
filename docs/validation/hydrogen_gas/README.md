@@ -16,7 +16,8 @@
   engine. But this engine was in view when that rule was preferred to one in wall units that fits air equally well, so it counts as half a test.
 - **About half of the old thrust miss, and all of the flow miss (-2.5%, now -0.2%), was ours:** the wrong one of the report's two pressures, and a nominal throat.
 - **Not explained: with more pressure the layer should wake up, and in the test it wakes later than ours.** Heat reads 3% high at 2.4 MPa, 34% at 4.5 to 5.2, 46% at 6.9. The liquid oxygen engine, with the same skirt and the same kind of injector, also reads 46%
-  high while its layer is surely turbulent (`../hydrogen_lox`). So a part of the heat, about a third, may be missing in this hardware for a reason that has nothing to do with calming, such as cool hydrogen along the wall. If so, the 3% at 2.4 MPa is partly luck.
+  high while its layer is surely turbulent (`../hydrogen_lox`). So about a third of the heat may be missing in this hardware for a reason that has nothing to do with calming, such as cool hydrogen along the wall (guess).
+  **The two explanations do not fit together:** with the 17% of the hydrogen that this injector's drawing puts at the rim, the calmed layer would read 10 to 40% low here (`cargo run --release --example rim`). If the film is real, the 1% above is partly two errors cancelling.
 - **Thrust coefficient still reads 1.2% low.** A laminar layer would give 0.4% low.
-- Isp runs from 0.9% high to 4% low. The report's c* efficiency climbs from 94% at mixture 5.5 to 99% at 2.8; the program uses one average for hydrogen injectors, 98%, and cannot see that trend without the injector's holes.
+- Isp reads 1.0% low on average, from 2.4% high to 4.1% low. The report's c* efficiency climbs from 94% at mixture 5.5 to 99% at 2.8; the program uses one average for hydrogen injectors, 98%, and cannot see that trend without the injector's holes.
 - Wall pressure is right within 6% RMS out to area ratio 500, 8% beyond.

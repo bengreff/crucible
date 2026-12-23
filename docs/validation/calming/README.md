@@ -25,8 +25,19 @@ Redo it with `cargo run --release --example wall_models fit`.
 | hydrogen and liquid oxygen chamber, 1 to 3 MPa (`../film`) | +9% | **-40%** |
 | the same chamber, 3.6 to 6 MPa | +1% | **-22%** |
 
-**So the rule is used for engines fed with gas and not for those that burn a liquid spray.** That chamber stayed turbulent down to 1 MPa under an acceleration that calms heated air. The likely reason is that burning drops keep stirring the layer
+**So the rule is used for bells and cones fed with gas, and not for engines that burn a liquid spray.** That chamber stayed turbulent down to 1 MPa under an acceleration that calms heated air. The likely reason is that burning drops keep stirring the layer
 (guess). It rests on one chamber: 14 firings. For sprays the band reaches down to the calmed answer; for gas it runs from no calming to calming 1.5 times as strong.
+
+**What this choice was made on, and what still tests it**
+- The four numbers: heated air only.
+- Leaving sprays out: the chamber in `../film`. It no longer tests the rule.
+- Taking acceleration as the measure, not the version in wall units: the gas-fed engine at 2.4 MPa was in view. Its heat and thrust are half a test.
+- Unseen when the rule was set: the pressure sweep of that engine. The rule gets the low end right and fails at the high end.
+
+**Where it is weak**
+- Aerospikes are left turbulent. A calmed layer cannot climb the pressure rises that the outside air makes on a spike, the solution broke down there, and no measurement was found.
+- Near its threshold the answer depends on the grid: the nuclear engine in `../nuclear_thermal` is calmed a little on 16 cells and not at all on 32, so the value carried to an endless grid moves by 3.5% in heat for no physical reason.
+- Below a throat Reynolds number of 300,000 it is used outside its data. Ten of 22 film-cooled 110 N firings (`../film_thruster`) are now refused: the two ways of adding up their thrust differ by 0.5 to 0.8%.
 
 **Other models tried on 22 December 2026, none kept**
 
@@ -36,5 +47,6 @@ Redo it with `cargo run --release --example wall_models fit`.
 | one energy budget for the whole layer (McDonald and Fish; NASA CR-2370, 1974), its published numbers unchanged | right on flat plates, then calms the chamber by up to 58% and still leaves these nozzles 51% high |
 | turbulence carried along (Jones and Launder) | these nozzles 56% RMS, but JPL's at high pressure 29% low |
 | lagging wall damping (STAN5) | no better here than no calming |
+| the rule, but ended at once where a laminar layer would lift off the wall (Thwaites, 1949) | cures the aerospikes, but a brief slowdown past the gas-fed engine's throat then ends the calming that its test shows |
 
 The code of the energy budget is in git at `fabea41`; the last two are still choices in `boundary.rs`.

@@ -1,5 +1,5 @@
 quantity,at,unit,measured,ours,band_low,band_high,miss,measurement_error
-vacuum Isp,O/F 5.055,s,445.60,441.00,437.03,452.76,-1.03%,
-thrust in vacuum,O/F 5.055,N,73004,74735,74253,75196,+2.37%,
-flow,O/F 5.055,kg/s,16.747,17.281,16.916,17.341,+3.19%,
+vacuum Isp,O/F 5.055,s,445.60,441.00,437.03,452.57,-1.03%,
+thrust in vacuum,O/F 5.055,N,73004,74735,74253,75138,+2.37%,
+flow,O/F 5.055,kg/s,16.747,17.281,16.916,17.335,+3.19%,
 heat into the walls,O/F 5.055,MW,8.1390,6.4552,,,-20.69%,

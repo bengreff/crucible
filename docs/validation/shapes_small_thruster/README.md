@@ -5,7 +5,8 @@
 - `bell_contour.csv`: Table I. `measured.csv`: how much the bell's thrust coefficient exceeds the cone's, from the text; both coefficients at mixture 6 from figs. 10 and 11; errors from Table III. `result.csv`: ours.
 - The report's Table II prints the bell's and cone's throat areas and radii crosswise. The bell's contour starts at 6.38 mm, so 6.37 mm is taken as the bell's and 6.30 as the cone's. A swap would move the difference by 2.2 points.
 
-**The program fails this comparison as it stands: +1.8% for the bell at every pressure, against +4 to +11% measured.** The test itself is in doubt, and the doubt is large enough to explain it:
+**The program fails this comparison. It now answers only two of the six pairs, those at the highest pressure** (the others are refused, see `../film_thruster`), and puts the bell 3 points too low there. With a fully turbulent layer it gave +1.8% for the bell
+at every pressure, against +4 to +11% measured. The test itself is in doubt, and the doubt is large enough to explain it:
 
 | | 500 kPa | 370 kPa | 255 kPa |
 |---|---|---|---|
@@ -20,4 +21,4 @@
 - The report itself says the bell stood on the stand with too little preload in the first tests, which upset the stand's zero, and that later tests with more preload agreed. It gives the bell 2.6 to 7% uncertainty and the cone 0.4 to 1.1%.
 
 This is an inference from the published numbers, not something the report concludes. It claims the opposite: that the bell is clearly better. Either way this test cannot settle a 2% difference.
-**What the program itself gets wrong here:** its coefficient for the cone is 4 to 5% low, at a size where the wall layer is probably laminar and the film is most of the wall's gas. Below about 1 kN it is untested on shape.
+**What the program itself gets wrong here:** its coefficient for the cone is 3 to 4% low, at a size where the wall layer is probably laminar and the film is most of the wall's gas. Below about 1 kN it is untested on shape.

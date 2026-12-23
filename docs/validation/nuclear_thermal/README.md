@@ -7,7 +7,7 @@
 - `data.md`: everything found on this and five other Rover and NERVA tests, inputs and results.
 
 **What the misses mean**
-- Flow is right within 1 to 3%, 1.5% low on average.
+- Flow is right within 1 to 3%, 1.1% low on average.
 - **It is not an independent test of the engine.** The report's flow is the mean of two estimates. One is a choked-flow formula using the same pressure and temperature (69.0 lb/s at full power). The other is the pump's flowmeter
   less the off-takes, independent, and about 4 lb/s higher at full power. So this confirms the choked flow of hot hydrogen and says little about Isp. No direct measurement of Isp was found.
 - **The other tests cannot be compared.** Phoebus 1B, NRX-A6, NRX/EST and Pewee have no throat, no area ratio or two conflicting chamber temperatures (2,300 and 2,406 K for NRX-A6). Phoebus 2A has only a preliminary drawing

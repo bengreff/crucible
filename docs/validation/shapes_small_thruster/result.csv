@@ -1,19 +1,7 @@
 quantity,at,unit,measured,ours,band_low,band_high,miss,measurement_error
-thrust coefficient; bell,500 kPa; 61% film,,1.8530,1.7150,,,-7.45%,
-thrust coefficient; cone,500 kPa; 61% film,,1.7540,1.6839,,,-4.00%,
-bell over cone,500 kPa; 61% film,pt,6.0000,1.8483,0.84570,2.9806,-4.15,4.1
-thrust coefficient; bell,370 kPa; 61% film,,1.8850,1.6968,,,-9.99%,
-thrust coefficient; cone,370 kPa; 61% film,,1.7470,1.6659,,,-4.64%,
-bell over cone,370 kPa; 61% film,pt,7.0000,1.8527,0.83725,2.9504,-5.15,7
-thrust coefficient; bell,255 kPa; 61% film,,1.9690,1.6732,,,-15.02%,
-thrust coefficient; cone,255 kPa; 61% film,,1.7420,1.6431,,,-5.67%,
-bell over cone,255 kPa; 61% film,pt,11.000,1.8286,0.83616,2.8484,-9.17,6.1
-thrust coefficient; bell,500 kPa; 75% film,,1.8510,1.7150,,,-7.35%,
-thrust coefficient; cone,500 kPa; 75% film,,1.7710,1.6839,,,-4.92%,
-bell over cone,500 kPa; 75% film,pt,4.0000,1.8483,0.84570,2.9806,-2.15,2.6
-thrust coefficient; bell,370 kPa; 75% film,,1.9090,1.6968,,,-11.12%,
-thrust coefficient; cone,370 kPa; 75% film,,1.7420,1.6659,,,-4.37%,
-bell over cone,370 kPa; 75% film,pt,8.0000,1.8527,0.83725,2.9504,-6.15,3
-thrust coefficient; bell,255 kPa; 75% film,,1.9430,1.6732,,,-13.89%,
-thrust coefficient; cone,255 kPa; 75% film,,1.7170,1.6431,,,-4.30%,
-bell over cone,255 kPa; 75% film,pt,11.000,1.8286,0.83616,2.8484,-9.17,4.6
+thrust coefficient; bell,500 kPa; 61% film,,1.8530,1.7346,,,-6.39%,
+thrust coefficient; cone,500 kPa; 61% film,,1.7540,1.7000,,,-3.08%,
+bell over cone,500 kPa; 61% film,pt,6.0000,2.0329,0.61721,3.3295,-3.97,4.1
+thrust coefficient; bell,500 kPa; 75% film,,1.8510,1.7346,,,-6.29%,
+thrust coefficient; cone,500 kPa; 75% film,,1.7710,1.7000,,,-4.01%,
+bell over cone,500 kPa; 75% film,pt,4.0000,2.0329,0.61721,3.3295,-1.97,2.6

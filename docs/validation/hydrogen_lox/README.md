@@ -13,7 +13,8 @@
   an unknown injector costs. The upper end of the program's burning range (100%) was set because of these firings; the central value was not moved. One of the 3.9 points on flow was the pressure.
 - **Friction is right.** Small tubes across the exit measured the wall layer itself: within 0.7 in of the wall ours is 2% low on average, 9% RMS. A laminar layer would be a quarter as thick. So the layer is turbulent, and the report's own guess,
   that it had partly gone laminar, is not needed.
-- Further out the tubes read less than ours, 14% on average and up to a factor of two. At area ratio 440 the pressure drops suddenly 0.7 in from the wall, by 45%, and climbs back over 2.5 in: a wave in the test that our flow does not have.
+- **Further out ours is right at area ratio 1025 and wrong at 440.** At 1025 it follows the tubes to the last one, 3.8 in from the wall, 0 to 26% high. At 440 the test drops suddenly 0.7 in from the wall, from 88 to 49 kPa, and climbs back to 88 at 3.2 in, in six
+  firings and on separate rakes, while ours falls evenly from about 93 to 56. That looks like a shock inside the test's nozzle that ours lacks (guess). It is not explained.
 - **Heat flux reads 46% high, and the wall layer is not why.** NASA's own two turbulent codes read 40 to 43% high on the same data. What fits is cool hydrogen along the wall. The injector drawing of the gas-fed engine (TP-2720, fig. 6) puts 17%
   of the hydrogen outside the outermost oxygen tubes, or 29% counted from their centers. Fed to the program's film law as it stands (`cargo run --release --example rim`), that turns a ratio of 1.8 to 1.0 along the skirt into 1.0 to 0.6 (17%) or
   0.7 to 0.4 (29%). So it can explain the whole miss and more. **It stays out of the result:** this injector's face was published only as a photograph, and the share decides the answer.

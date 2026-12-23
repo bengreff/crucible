@@ -1,41 +1,41 @@
 quantity,at,unit,measured,ours,band_low,band_high,miss,measurement_error
-vacuum thrust coefficient,cone at 10,,1.6155,1.6193,1.6184,1.6203,+0.24%,
-vacuum thrust coefficient,cone at 15,,1.6432,1.6428,1.6420,1.6435,-0.03%,
-vacuum thrust coefficient,cone at 20,,1.6580,1.6569,1.6559,1.6580,-0.06%,
-vacuum thrust coefficient,cone at 25,,1.6713,1.6673,1.6662,1.6684,-0.24%,
-vacuum thrust coefficient,5.02 at 10,,1.6073,1.6174,1.6164,1.6185,+0.63%,
-vacuum thrust coefficient,5.02 at 15,,1.6474,1.6578,1.6566,1.6590,+0.63%,
-vacuum thrust coefficient,5.02 at 20,,1.6741,1.6803,1.6789,1.6818,+0.37%,
-vacuum thrust coefficient,5.02 at 25,,1.6900,1.6928,1.6913,1.6945,+0.17%,
-vacuum thrust coefficient,5.82 at 10,,1.5965,1.6014,1.6006,1.6023,+0.31%,
-vacuum thrust coefficient,5.82 at 15,,1.6355,1.6417,1.6407,1.6427,+0.38%,
-vacuum thrust coefficient,5.82 at 20,,1.6652,1.6669,1.6659,1.6680,+0.10%,
-vacuum thrust coefficient,5.82 at 25,,1.6851,1.6840,1.6828,1.6852,-0.07%,
-vacuum thrust coefficient,6.85 at 10,,1.5777,1.5828,1.5822,1.5834,+0.32%,
-vacuum thrust coefficient,6.85 at 15,,1.6216,1.6227,1.6220,1.6233,+0.07%,
-vacuum thrust coefficient,6.85 at 20,,1.6461,1.6488,1.6480,1.6496,+0.16%,
-vacuum thrust coefficient,6.85 at 25,,1.6672,1.6673,1.6663,1.6682,+0.00%,
-contoured nozzle over cone,5.02 over cone at 10,pt,-0.50758,-0.11642,-0.73208,0.49868,+0.39,0.5
-contoured nozzle over cone,5.82 over cone at 10,pt,-1.1761,-1.1049,-1.7204,-0.49039,+0.07,0.5
-contoured nozzle over cone,6.85 over cone at 10,pt,-2.3398,-2.2528,-2.8680,-1.6391,+0.09,0.5
-one contoured nozzle over another,5.82 over 5.02 at 10,pt,-0.67193,-0.98968,-1.5994,-0.38030,-0.32,0.5
-one contoured nozzle over another,6.85 over 5.02 at 10,pt,-1.8416,-2.1389,-2.7601,-1.5186,-0.30,0.5
-one contoured nozzle over another,6.85 over 5.82 at 10,pt,-1.1776,-1.1607,-1.7723,-0.54964,+0.02,0.5
-contoured nozzle over cone,5.02 over cone at 15,pt,0.25560,0.91380,0.27659,1.5527,+0.66,0.5
-contoured nozzle over cone,5.82 over cone at 15,pt,-0.46860,-0.065080,-0.69738,0.56726,+0.40,0.5
-contoured nozzle over cone,6.85 over cone at 15,pt,-1.3145,-1.2219,-1.8473,-0.59770,+0.09,0.5
-one contoured nozzle over another,5.82 over 5.02 at 15,pt,-0.72235,-0.97001,-1.5819,-0.35988,-0.25,0.5
-one contoured nozzle over another,6.85 over 5.02 at 15,pt,-1.5661,-2.1164,-2.7462,-1.4894,-0.55,0.5
-one contoured nozzle over another,6.85 over 5.82 at 15,pt,-0.84989,-1.1576,-1.7757,-0.54062,-0.31,0.5
-contoured nozzle over cone,5.02 over cone at 20,pt,0.97105,1.4128,0.74971,2.0742,+0.44,0.5
-contoured nozzle over cone,5.82 over cone at 20,pt,0.43426,0.60222,-0.039592,1.2419,+0.17,0.5
-contoured nozzle over cone,6.85 over cone at 20,pt,-0.71773,-0.48992,-1.1335,0.14919,+0.23,0.5
-one contoured nozzle over another,5.82 over 5.02 at 20,pt,-0.53163,-0.79931,-1.4183,-0.18145,-0.27,0.5
-one contoured nozzle over another,6.85 over 5.02 at 20,pt,-1.6725,-1.8762,-2.5090,-1.2462,-0.20,0.5
-one contoured nozzle over another,6.85 over 5.82 at 20,pt,-1.1470,-1.0856,-1.6995,-0.47330,+0.06,0.5
-contoured nozzle over cone,5.02 over cone at 25,pt,1.1189,1.5309,0.85011,2.2136,+0.41,0.5
-contoured nozzle over cone,5.82 over cone at 25,pt,0.82570,1.0004,0.34494,1.6567,+0.17,0.5
-contoured nozzle over cone,6.85 over cone at 25,pt,-0.24532,-0.0022947,-0.64942,0.64436,+0.24,0.5
-one contoured nozzle over another,5.82 over 5.02 at 25,pt,-0.28994,-0.52249,-1.1579,0.11182,-0.23,0.5
-one contoured nozzle over another,6.85 over 5.02 at 25,pt,-1.3491,-1.5101,-2.1535,-0.86902,-0.16,0.5
-one contoured nozzle over another,6.85 over 5.82 at 25,pt,-1.0623,-0.99277,-1.6059,-0.38094,+0.07,0.5
+vacuum thrust coefficient,cone at 10,,1.6155,1.6193,1.6175,1.6203,+0.24%,
+vacuum thrust coefficient,cone at 15,,1.6432,1.6428,1.6409,1.6435,-0.03%,
+vacuum thrust coefficient,cone at 20,,1.6580,1.6569,1.6548,1.6580,-0.06%,
+vacuum thrust coefficient,cone at 25,,1.6713,1.6673,1.6650,1.6684,-0.24%,
+vacuum thrust coefficient,5.02 at 10,,1.6073,1.6174,1.6155,1.6185,+0.63%,
+vacuum thrust coefficient,5.02 at 15,,1.6474,1.6578,1.6556,1.6590,+0.63%,
+vacuum thrust coefficient,5.02 at 20,,1.6741,1.6803,1.6779,1.6818,+0.37%,
+vacuum thrust coefficient,5.02 at 25,,1.6900,1.6928,1.6902,1.6945,+0.17%,
+vacuum thrust coefficient,5.82 at 10,,1.5965,1.6014,1.5996,1.6023,+0.31%,
+vacuum thrust coefficient,5.82 at 15,,1.6355,1.6417,1.6396,1.6427,+0.38%,
+vacuum thrust coefficient,5.82 at 20,,1.6652,1.6669,1.6647,1.6680,+0.10%,
+vacuum thrust coefficient,5.82 at 25,,1.6851,1.6840,1.6816,1.6852,-0.07%,
+vacuum thrust coefficient,6.85 at 10,,1.5777,1.5828,1.5811,1.5834,+0.32%,
+vacuum thrust coefficient,6.85 at 15,,1.6216,1.6227,1.6208,1.6233,+0.07%,
+vacuum thrust coefficient,6.85 at 20,,1.6461,1.6488,1.6468,1.6496,+0.16%,
+vacuum thrust coefficient,6.85 at 25,,1.6672,1.6673,1.6650,1.6682,+0.00%,
+contoured nozzle over cone,5.02 over cone at 10,pt,-0.50758,-0.11642,-0.78695,0.55428,+0.39,0.5
+contoured nozzle over cone,5.82 over cone at 10,pt,-1.1761,-1.1049,-1.7812,-0.43479,+0.07,0.5
+contoured nozzle over cone,6.85 over cone at 10,pt,-2.3398,-2.2528,-2.9347,-1.5835,+0.09,0.5
+one contoured nozzle over another,5.82 over 5.02 at 10,pt,-0.67193,-0.98968,-1.6603,-0.32537,-0.32,0.5
+one contoured nozzle over another,6.85 over 5.02 at 10,pt,-1.8416,-2.1389,-2.8269,-1.4636,-0.30,0.5
+one contoured nozzle over another,6.85 over 5.82 at 10,pt,-1.1776,-1.1607,-1.8398,-0.48813,+0.02,0.5
+contoured nozzle over cone,5.02 over cone at 15,pt,0.25560,0.91380,0.21844,1.6163,+0.66,0.5
+contoured nozzle over cone,5.82 over cone at 15,pt,-0.46860,-0.065080,-0.76291,0.63088,+0.40,0.5
+contoured nozzle over cone,6.85 over cone at 15,pt,-1.3145,-1.2219,-1.9188,-0.53408,+0.09,0.5
+one contoured nozzle over another,5.82 over 5.02 at 15,pt,-0.72235,-0.97001,-1.6469,-0.30226,-0.25,0.5
+one contoured nozzle over another,6.85 over 5.02 at 15,pt,-1.5661,-2.1164,-2.8171,-1.4318,-0.55,0.5
+one contoured nozzle over another,6.85 over 5.82 at 15,pt,-0.84989,-1.1576,-1.8473,-0.47505,-0.31,0.5
+contoured nozzle over cone,5.02 over cone at 20,pt,0.97105,1.4128,0.68941,2.1439,+0.44,0.5
+contoured nozzle over cone,5.82 over cone at 20,pt,0.43426,0.60222,-0.10747,1.3116,+0.17,0.5
+contoured nozzle over cone,6.85 over cone at 20,pt,-0.71773,-0.48992,-1.2088,0.21889,+0.23,0.5
+one contoured nozzle over another,5.82 over 5.02 at 20,pt,-0.53163,-0.79931,-1.4853,-0.12199,-0.27,0.5
+one contoured nozzle over another,6.85 over 5.02 at 20,pt,-1.6725,-1.8762,-2.5833,-1.1867,-0.20,0.5
+one contoured nozzle over another,6.85 over 5.82 at 20,pt,-1.1470,-1.0856,-1.7743,-0.40583,+0.06,0.5
+contoured nozzle over cone,5.02 over cone at 25,pt,1.1189,1.5309,0.78374,2.2879,+0.41,0.5
+contoured nozzle over cone,5.82 over cone at 25,pt,0.82570,1.0004,0.27436,1.7310,+0.17,0.5
+contoured nozzle over cone,6.85 over cone at 25,pt,-0.24532,-0.0022947,-0.72804,0.71866,+0.24,0.5
+one contoured nozzle over another,5.82 over 5.02 at 25,pt,-0.28994,-0.52249,-1.2274,0.17719,-0.23,0.5
+one contoured nozzle over another,6.85 over 5.02 at 25,pt,-1.3491,-1.5101,-2.2309,-0.80365,-0.16,0.5
+one contoured nozzle over another,6.85 over 5.82 at 25,pt,-1.0623,-0.99277,-1.6837,-0.31106,+0.07,0.5
