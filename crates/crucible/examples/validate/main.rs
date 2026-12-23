@@ -18,6 +18,8 @@ mod heat;
 mod hot;
 mod shapes;
 mod spikes;
+#[allow(dead_code)]
+mod walls;
 
 /// One measured number and ours.
 #[derive(Clone, Debug, Serialize, Deserialize)]

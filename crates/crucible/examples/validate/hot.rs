@@ -1,5 +1,5 @@
 //! Whole engines fired on a stand, each described in the program's own input format, and the nuclear thermal engine's nozzle flow.
-use crate::{csv, each, json, num, Ask, Case, Point};
+use crate::{heat, walls, csv, each, json, num, Ask, Case, Point};
 use crucible::{assess::*, case::{self, Detail, Numbers}, engine::*, equilibrium::Mixture, gas::numbers, plan::Plan, rocket1d, spec::*};
 use std::{collections::BTreeMap, f64::consts::PI, sync::{Arc, Mutex}};
 
@@ -61,8 +61,8 @@ pub fn told<T>(r: Result<T, String>) -> Option<T> { r.map_err(crate::unsolved).o
 
 pub fn cases() -> Vec<Case> {
     vec![
-        Case { folder: "hydrogen_gas", title: "Hydrogen and oxygen gas, area ratio 1025", source: "NASA TP-2720 (1987): 13 firings, 25 mm throat, 2.4 MPa, nozzles of area ratio 1025 and 428 in vacuum.", learned: &[], solve: |a| hydrogen("hydrogen_gas", a) },
-        Case { folder: "hydrogen_lox", title: "Hydrogen and liquid oxygen, area ratio 1025", source: "NASA/TP-1999-208522: 10 firings, 25 mm throat, 12 to 17 MPa, area ratios 1025 and 440 in vacuum.", learned: &[("wall", "no"), ("thrust", "no"), ("vacuum thrust", "no"), ("", "upper end of the burning range")], solve: |a| hydrogen("hydrogen_lox", a) },
+        Case { folder: "hydrogen_gas", title: "Hydrogen and oxygen gas, area ratio 1025", source: "NASA TP-2720 and TP-2726 (1987): 13 firings, 25 mm throat, 2.4 MPa, nozzles of area ratio 1025 and 428 in vacuum. NASA TM-100917 (1988): the same up to 6.9 MPa.", learned: &[("wall pressure", "no"), ("wall heat flux, ", "no"), ("characteristic", "no"), ("flow", "no"), ("", "which of two calming rules to use; the rule's numbers are from air")], solve: |a| hydrogen("hydrogen_gas", a) },
+        Case { folder: "hydrogen_lox", title: "Hydrogen and liquid oxygen, area ratio 1025", source: "NASA/TP-1999-208522: 10 firings, 25 mm throat, 12 to 17 MPa, area ratios 1025 and 440 in vacuum.", learned: &[("wall", "no"), ("impact", "no"), ("thrust", "no"), ("vacuum thrust", "no"), ("", "upper end of the burning range")], solve: |a| hydrogen("hydrogen_lox", a) },
         Case { folder: "storable", title: "Apollo storables, 27 kN", source: "NASA TN D-3566 (1966): N2O4 with Aerozine-50, 0.69 MPa, three large nozzles in vacuum and six chamber lengths.", learned: &[], solve: storable },
         Case { folder: "kerosene", title: "Kerosene calorimeter chamber", source: "NASA TP-2862 (1988): liquid oxygen and RP-1, 4.3 and 8.9 MPa, water-cooled chamber that measures its own heat load.", learned: &[], solve: kerosene },
         Case { folder: "film_thruster", title: "Film-cooled thruster, 110 N", source: "NASA TM-106281 (1993): hydrogen and oxygen gas, 60 or 75% of the hydrogen as a cooling film, area ratio 33 cone.", learned: &[("", "the film mixing law was adopted because it helped here")], solve: film },
@@ -72,8 +72,7 @@ pub fn cases() -> Vec<Case> {
 }
 fn hydrogen(dir: &str, ask: &Ask) -> Vec<Point> {
     let (base, walls) = (engine(&format!("{dir}/engine.json")), csv(&format!("{dir}/wall_pressure.csv")));
-    let hot = if dir == "hydrogen_lox" { csv("hydrogen_lox/heat_flux.csv") } else { vec![] };
-    each(&csv(&format!("{dir}/firings.csv")), |r| {
+    let mut v = each(&csv(&format!("{dir}/firings.csv")), |r| {
         let mut s = base.clone();
         let (id, eps, p, of) = (r["reading"].as_str(), num(r, "area_ratio"), num(r, "pressure_mpa"), num(r, "mixture_ratio"));
         s.name = format!("{dir} {id}");
@@ -91,9 +90,16 @@ fn hydrogen(dir: &str, ask: &Ask) -> Vec<Point> {
         ];
         let taps: Vec<(f64, f64)> = if dir == "hydrogen_gas" { walls.iter().filter(|w| w["reading"] == id).flat_map(|w| w.iter().filter(|q| q.0 != "reading").map(|q| (q.0.parse().unwrap(), q.1.parse().unwrap()))).collect() } else { walls.iter().filter(|w| w["reading"] == id).map(|w| (num(w, "area_ratio"), num(w, "pressure_kpa"))).collect() };
         for (a, m) in taps { if let Some(w) = x.wall(a) { v.push(Point::new(if a <= 500. { "wall pressure, area ratio up to 500" } else { "wall pressure, area ratio 635 to 975" }, format!("{id} at {a}"), "kPa", m, w[0] / 1e3)) } }
-        for h in hot.iter().filter(|h| h["reading"] == id) { let a = num(h, "area_ratio"); if let Some(w) = x.wall(a) { v.push(Point::new("wall heat flux in the nozzle", format!("{id} at {a}"), "kW/m2", num(h, "heat_flux_kw_m2"), w[1] / 1e3)) } }
         v
-    })
+    });
+    v.extend(heat::against(walls::rockets(dir), ask, |_| "wall heat flux in the nozzle".into()));
+    if dir == "hydrogen_lox" {
+        let mut readings: Vec<String> = csv("hydrogen_lox/rakes.csv").iter().map(|r| r["reading"].clone()).collect();
+        readings.dedup();
+        v.extend(each(&readings, |n| walls::rakes(n, ask.nr.max(32)).into_iter().map(|(y, m, o)| Point::new(if y < 0.7 { "impact pressure at the exit, within 0.7 in of the wall" } else { "impact pressure at the exit, further out" }, format!("{n}, {y} in"), "kPa", m, o)).collect()));
+    }
+    if dir == "hydrogen_gas" { v.extend(heat::against(walls::sweep(), ask, |t| format!("wall heat flux, {}", t.group.replace("TM-100917 ", "")))) }
+    v
 }
 /// The three large nozzles with the walls the report prints.
 pub fn storable_nozzle(which: &str, of: f64) -> Spec {

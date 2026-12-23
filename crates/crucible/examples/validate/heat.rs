@@ -1,13 +1,13 @@
 //! Heat into walls whose temperature was measured or set: nothing of burning or cooling in it.
-use crate::{csv, each, lerp, num, Ask, Case, Point};
+use crate::{csv, each, lerp, num, walls::{self, Solved, Test}, Ask, Case, Point};
 use crucible::{boundary::*, contour::*, cooling::*, engine::*, thermo::*};
 use rayon::prelude::*;
 
 pub fn cases() -> Vec<Case> {
     vec![
-        Case { folder: "heat_flux_jpl", title: "Heat along a cooled nozzle, JPL", source: "JPL TR 32-415 test 298 (1965): air at 1,115 K and 0.87 MPa, water-cooled cone, 20 stations.", learned: &[("", "the 20% band on friction and heat")], solve: jpl },
-        Case { folder: "calming", title: "Heat along two quiet nozzles, NASA Lewis", source: "NASA TN D-6594 (1972): air at 539 K, six pressures, 30 and 60 degree entries; and NASA CR-110653 (1970), an accelerated flat wall.", learned: &[("", "an optional fading model, which marks the low end of the band; not the central value")], solve: |a| { let mut v = quiet(a); v.extend(plate()); v } },
-        Case { folder: "film", title: "Hydrogen film in a rocket chamber", source: "NASA TN D-6638 (1972): hydrogen and liquid oxygen, 1.1 to 5.8 MPa, 2 to 7.5% of the hydrogen along the wall.", learned: &[], solve: film },
+        Case { folder: "heat_flux_jpl", title: "Heat along a cooled nozzle, JPL", source: "JPL TR 32-415 (1965): air at 830 to 1,115 K and 0.2 to 1.7 MPa through a water-cooled cone, 20 runs.", learned: &[("", "the calming rule's four numbers; the 20% band on friction and heat")], solve: jpl },
+        Case { folder: "calming", title: "Heat along two quiet nozzles, NASA Lewis", source: "NASA TN D-6594 (1972): air at 539 K, six pressures, 30 and 60 degree entries; and NASA CR-110653 (1970), an accelerated flat wall.", learned: &[("heat transfer on a flat", "no"), ("", "the calming rule's four numbers")], solve: |a| { let mut v = quiet(a); v.extend(plate()); v } },
+        Case { folder: "film", title: "Hydrogen film in a rocket chamber", source: "NASA TN D-6638 (1972): hydrogen and liquid oxygen, 1.1 to 5.8 MPa, 2 to 7.5% of the hydrogen along the wall.", learned: &[("heat past", "that a burning spray is not calmed")], solve: |a| [film(a), past(a)].concat() },
     ]
 }
 fn y_o2() -> f64 { 0.21 * 31.999 / (0.21 * 31.999 + 0.79 * 28.013) }
@@ -15,21 +15,18 @@ fn air_enthalpy(t: f64) -> f64 { y_o2() * gas_enthalpy("O2", t) + (1. - y_o2()) 
 fn stream(n: &str, y: f64) -> Stream { Stream { name: n.into(), mass_fraction: y, extra_enthalpy: 0. } }
 fn air(t: f64) -> Supply { let mut s = supply(&[stream("O2", y_o2()), stream("N2", 1. - y_o2())]); s.h0 = air_enthalpy(t); s }
 fn walled(supply: Supply, p0: f64, contour: Contour, wall_t: Vec<(f64, f64)>) -> Engine { Engine { supply, p0, contour, wall_t, regenerative: false, cooling: None, flows: vec![], plug: None } }
-/// Heat flux along the wall, and with a band asked for the two ends of the range the program gives friction and heat.
-fn flux(ask: &Ask, e: &Engine) -> Vec<Vec<(f64, f64)>> {
-    let one = |k: f64| { let o = run(e, &Settings { nr: ask.nr.max(20), kinetics: false, layer: Options { eddy_scale: k, ..Default::default() }, ..Default::default() }); assert!(o.converged); o.wall_p.iter().zip(&o.layer).map(|(w, l)| (w.0, l.q)).collect::<Vec<_>>() };
-    [1., 0.8, 1.2][..if ask.band { 3 } else { 1 }].par_iter().map(|k| one(*k)).collect()
+/// Measured heat against ours with the program's band, under a name for each group of runs.
+pub fn against(tests: Vec<Test>, ask: &Ask, name: impl Fn(&Test) -> String + Sync + Send) -> Vec<Point> {
+    each(&tests, |t| {
+        let s = Solved::new(t.clone(), ask.nr.max(20));
+        s.banded().iter().zip(&s.t.meas).zip(&t.at).map(|((r, m), at)| {
+            let q = m.1 / 1e3;
+            let p = Point::new(&name(t), format!("{}, {at}", t.name), "kW/m2", q, q * r[0]);
+            if ask.band { p.within(q * r[1], q * r[2]) } else { p }
+        }).collect()
+    })
 }
-fn jpl(ask: &Ask) -> Vec<Point> {
-    let (rt, length) = (0.9015 * 0.0254, 5.925 * 0.0254);
-    // The report gives no radii of curvature: 2 throat radii match the pressure taps' places within 2.8%.
-    let c = Chamber { rt, contraction: 7.75, expansion: 2.68, cylinder: 0.4572 / rt, converge_deg: 30., r_corner: 1.305, r_up: 2., r_down: 2., nozzle: Nozzle::Cone { half_deg: 15. } };
-    let place = |z_over_l: f64| (z_over_l - 0.603) * length;
-    let rows = csv("heat_flux_jpl/measured.csv");
-    let e = walled(air(1115.), 867_360., c.contour(), rows.iter().map(|r| (place(num(r, "z_over_L")), num(r, "tw_R") / 1.8)).collect());
-    let q = flux(ask, &e);
-    rows.iter().map(|r| { let z = num(r, "z_over_L"); let v: Vec<f64> = q.iter().map(|q| lerp(q, place(z)) / 1e6).collect(); let p = Point::new("wall heat flux", format!("z/L {z}"), "MW/m2", num(r, "q_W_m2") / 1e6, v[0]); if ask.band { p.within(v[1], v[2]) } else { p } }).collect()
-}
+fn jpl(ask: &Ask) -> Vec<Point> { against(walls::jpl(), ask, |t| format!("wall heat flux, {}", if t.group.contains("above") { "0.7 to 1.7 MPa" } else { "0.2 to 0.5 MPa" })) }
 fn quiet(ask: &Ask) -> Vec<Point> {
     let runs: Vec<(&str, &str, f64, f64)> = [("30deg", [(206.8, 539.3), (109.6, 539.6), (75.8, 537.9), (51.9, 540.4), (30.9, 539.0), (20.1, 538.3)]), ("60deg", [(206.8, 539.2), (110.6, 539.2), (75.8, 539.2), (52.0, 539.2), (30.6, 539.2), (20.3, 539.2)])]
         .into_iter().flat_map(|(n, v)| v.into_iter().zip(["206.8", "110.3", "75.8", "51.7", "31.0", "20.7"]).map(move |((p, t), col)| (n, col, p, t))).collect();
@@ -116,5 +113,17 @@ fn film(ask: &Ask) -> Vec<Point> {
             let v: Vec<f64> = out.iter().filter(|o| (o.0, o.1, o.2) == (i, f, k)).map(|o| o.3).collect();
             m.is_finite().then(|| Point::new("heat with the film over heat without", format!("injector {i}, {f}% film, station {}", r["station"]), "points", m, v.iter().sum::<f64>() / v.len() as f64))
         }))
+    }).collect()
+}
+/// The report's own average of its coefficient for each injector and place past the films, against ours averaged over the same firings.
+fn past(ask: &Ask) -> Vec<Point> {
+    let all: Vec<(String, f64, [f64; 3])> = each(&walls::chamber(), |t| { let c = t.meas.clone(); Solved::new(t.clone(), ask.nr.max(20)).banded().into_iter().zip(c).zip(&t.at).map(|((r, m), at)| (at.clone(), m.1, r)).collect() });
+    let mut places: Vec<&String> = vec![];
+    for a in &all { if !places.contains(&&a.0) { places.push(&a.0) } }
+    places.into_iter().map(|at| {
+        let v: Vec<_> = all.iter().filter(|a| a.0 == *at).collect();
+        let mean = |k: usize| v[0].1 * v.iter().map(|a| a.2[k]).sum::<f64>() / v.len() as f64;
+        let p = Point::new("heat past the films (coefficient)", at.clone(), "", v[0].1, mean(0));
+        if ask.band { p.within(mean(1), mean(2)) } else { p }
     }).collect()
 }
