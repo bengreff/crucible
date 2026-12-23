@@ -37,7 +37,7 @@ fn band_is_complete() {
     let s = example("hydrogen-oxygen.json");
     let (a, _) = assess(&s, 12).unwrap();
     let b = &a.bands["isp_vac"];
-    assert_eq!(b.sources.len(), 6, "grid, mixing, friction, chemistry and the two uncertain inputs");
+    assert_eq!(b.sources.len(), 7, "grid, mixing, friction, the two sums, chemistry and the two uncertain inputs");
     assert!(b.lo() < b.central && b.central < b.hi());
     let r = b.rss();
     assert!(r.0 >= b.lo() && r.1 <= b.hi());

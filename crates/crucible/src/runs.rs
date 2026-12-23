@@ -52,16 +52,18 @@ pub enum Kind {
     /// This engine and others, best first, with those that cannot be told from the best marked.
     Rank { others: Vec<Case>, #[serde(default)] by: Goal },
     /// Look for the best values of several inputs at once; then the best found against this engine, as a comparison.
-    Search { over: Vec<Span>, #[serde(default)] by: Goal, tries: usize },
+    /// `seeds` are sets of values, in the order of `over`, to try first: the climb begins from the best of them and the start.
+    Search { over: Vec<Span>, #[serde(default)] by: Goal, tries: usize, #[serde(default, skip_serializing_if = "Vec::is_empty")] seeds: Vec<Vec<f64>> },
     /// The best any shape achieves: one input taken through its range, with a search of its own at every value. `tries` is for each value.
-    Frontier { along: Vary, over: Vec<Span>, #[serde(default)] by: Goal, tries: usize },
+    Frontier { along: Vary, over: Vec<Span>, #[serde(default)] by: Goal, tries: usize, #[serde(default, skip_serializing_if = "Vec::is_empty")] seeds: Vec<Vec<f64>> },
 }
 impl Kind {
     pub fn name(&self) -> &'static str { match self { Kind::Engine { .. } => "one engine", Kind::Sweep { .. } => "sweep", Kind::Map { .. } => "map", Kind::Audit => "assumption audit", Kind::Compare { .. } => "comparison", Kind::Rank { .. } => "ranking", Kind::Search { .. } => "search", Kind::Frontier { .. } => "best shapes" } }
 }
-/// The engine with its nozzle wall drawn by five numbers, and how far a search for a better wall may take each: from a little inside a straight
-/// cone to far outside any known bell, at the engine's own length and exit area. None for an engine without such a wall.
-pub fn wall_search(c: &Case) -> Option<(Case, Vec<Span>)> {
+/// Everything a search for a better wall needs: the engine with its wall drawn by five numbers; how far each may go, from a little inside a
+/// straight cone to far outside any known bell, at the engine's own length and exit area; and a dozen plain bells of very different angles to try
+/// first. None for an engine without such a wall.
+pub fn wall_search(c: &Case) -> Option<(Case, Vec<Span>, Vec<Vec<f64>>)> {
     use crate::{contour::Nozzle, spec::NozzleSpec};
     let mut c = c.clone();
     let s = c.gas_mut()?;
@@ -74,7 +76,13 @@ pub fn wall_search(c: &Case) -> Option<(Case, Vec<Span>)> {
         let f = 0.2 * (k + 1) as f64;
         v.push(Span { input: format!("wall_{}", 20 * (k + 1)), from: r.min(1. + 0.9 * wide * f.powf(1.15)).max(0.97), to: r.max(1. + wide * f.powf(0.25)) });
     }
-    Some((c, v))
+    let bells = [20., 27., 34., 41.].iter().flat_map(|a| [4., 8., 13.].map(|b| (*a, b))).filter_map(|(start_deg, end_deg)| {
+        let mut s = c.gas()?.clone();
+        s.shape.nozzle = NozzleSpec::Bell { start_deg, end_deg, length };
+        let Nozzle::Drawn { start_deg, radii, .. } = s.chamber().drawn() else { return None };
+        Some(std::iter::once(start_deg).chain(radii).collect::<Vec<f64>>()).filter(|v| v.iter().all(|x| x.is_finite()))
+    }).collect();
+    Some((c, v, bells))
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Serialize, Deserialize)]
@@ -187,7 +195,8 @@ impl Run {
                 if others.is_empty() || others.len() > 199 { return Err("a ranking takes 2 to 200 engines".into()) }
                 for o in others { o.check().map_err(|e| format!("{}: {e}", o.name()))?; }
             }
-            Kind::Search { over, by, tries } | Kind::Frontier { over, by, tries, .. } => {
+            Kind::Search { over, by, tries, seeds } | Kind::Frontier { over, by, tries, seeds, .. } => {
+                if seeds.iter().any(|s| s.len() != over.len() || s.iter().any(|v| !v.is_finite())) { return Err("every seed of a search needs one value for each input it changes".into()) }
                 if let Kind::Frontier { along, .. } = &self.kind {
                     along.check(&self.engine)?;
                     if over.iter().any(|s| s.input == along.input) { return Err(format!("{} cannot be both stepped through and searched", along.input)) }
@@ -201,7 +210,8 @@ impl Run {
                     if !(v >= s.from && v <= s.to) { return Err(format!("{} is {} in the engine to start from, outside the range to search, {} to {}", i.name, plain(v), plain(s.from), plain(s.to))) }
                     if over[..k].iter().any(|o| o.input == s.input) { return Err(format!("{} is listed twice", i.name)) }
                 }
-                if *tries < 2 + search::ROUND || *tries > 5000 { return Err(format!("a search takes {} to 5,000 tries", 2 + search::ROUND)) }
+                let least = 2 + seeds.len() + search::ROUND;
+                if *tries < least || *tries > 5000 { return Err(format!("this search takes {least} to 5,000 tries")) }
             }
             _ => {}
         }
@@ -237,9 +247,9 @@ impl Run {
                 Some(one(format!("{}={u:.9} {}={v:.9}", i.key, j.key), format!("{} {}, {} {}", i.name, plain(u), j.name.to_lowercase(), plain(v)), vec![u, v], s, self.assume.clone()))
             }).collect(),
             Kind::Rank { others, .. } => std::iter::once(&self.engine).chain(others).enumerate().map(|(k, c)| one(format!("engine {k}"), c.name().to_string(), vec![], c.clone(), self.assume.clone())).collect(),
-            Kind::Search { over, by, tries } => {
-                let (mut v, best) = self.tries(&self.engine, "", over, by, *tries, had);
-                if let Some(k) = best {
+            Kind::Search { over, by, tries, seeds } => {
+                let (mut v, best) = self.tries(&self.engine, "", (over, seeds), by, *tries, had);
+                if let Some((k, _)) = best {
                     let mut c = v[k].engine.clone();
                     c.rename(format!("{}, best found", self.engine.name()));
                     v.push(Step { whole: true, ..one("a".into(), c.name().to_string(), v[k].at.clone(), c, self.assume.clone()) });
@@ -247,11 +257,11 @@ impl Run {
                 }
                 v
             }
-            Kind::Frontier { along, over, by, tries } => (0..along.points).filter_map(|n| Some((n, self.engine.input(&along.input)?))).flat_map(|(n, i)| {
+            Kind::Frontier { along, over, by, tries, seeds } => (0..along.points).filter_map(|n| Some((n, self.engine.input(&along.input)?))).flat_map(|(n, i)| {
                 let mut from = self.engine.clone();
                 i.set(&mut from, along.value(n));
-                let (mut v, best) = self.tries(&from, &format!("{} {n} ", i.key), over, by, *tries, had);
-                if let Some(k) = best {
+                let (mut v, best) = self.tries(&from, &format!("{} {n} ", i.key), (over, seeds), by, *tries, had);
+                if let Some((k, _)) = best {
                     let mut c = v[k].engine.clone();
                     c.rename(format!("{}, best at {} {} {}", self.engine.name(), i.name.to_lowercase(), plain(along.value(n)), i.unit).trim_end());
                     let at = std::iter::once(along.value(n)).chain(v[k].at.iter().copied()).collect();
@@ -266,13 +276,15 @@ impl Run {
             }
         }
     }
-    /// A search from `start`: its tries so far, their keys beginning with `mark`, and which was best once it is over.
-    fn tries(&self, start: &Case, mark: &str, over: &[Span], by: &Goal, most: usize, had: &BTreeMap<String, Part>) -> (Vec<Step>, Option<usize>) {
+    /// A search from `start`: its tries so far, their keys beginning with `mark`; once it is over, which was best, and whether it had stopped
+    /// getting better.
+    fn tries(&self, start: &Case, mark: &str, (over, seeds): (&[Span], &[Vec<f64>]), by: &Goal, most: usize, had: &BTreeMap<String, Part>) -> (Vec<Step>, Option<(usize, bool)>) {
         let spans: Vec<(&Input, &Span)> = over.iter().filter_map(|s| Some((start.input(&s.input)?, s))).collect();
         let from: Vec<f64> = spans.iter().map(|(i, s)| (i.get(start).unwrap_or(s.from) - s.from) / (s.to - s.from)).collect();
         // By what a try surely reaches: the worse for every bit its two grids disagree. A search would otherwise climb onto the grid's errors.
         let score = |k: usize| had.get(&format!("{mark}try {k}")).map(|p| p.values.get(&by.quantity).map_or(f64::NEG_INFINITY, |v| by.score(v[0]) - (v[2] - v[1])));
-        let (all, over) = search::tries(&from, most, &score);
+        let seeds: Vec<Vec<f64>> = seeds.iter().map(|s| s.iter().zip(&spans).map(|(v, (_, s))| (v - s.from) / (s.to - s.from)).collect()).collect();
+        let search::Tries { points: all, over, settled } = search::tries(&from, &seeds, most, &score);
         let v: Vec<Step> = all.iter().enumerate().map(|(k, x)| {
             let at: Vec<f64> = x.iter().zip(&spans).map(|(x, (_, s))| s.from + x * (s.to - s.from)).collect();
             let mut engine = start.clone();
@@ -281,7 +293,7 @@ impl Run {
         }).collect();
         let best = (0..v.len()).filter_map(|k| Some((k, score(k)?))).filter(|b| b.1.is_finite()).max_by(|a, b| a.1.total_cmp(&b.1).then(b.0.cmp(&a.0)));
         let ended = over && (0..v.len()).all(|k| score(k).is_some());
-        (v, best.filter(|_| ended).map(|b| b.0))
+        (v, best.filter(|_| ended).map(|b| (b.0, settled)))
     }
     /// Two runs whose finished steps are interchangeable: the same but for what is varied, and housekeeping.
     fn same_solves(&self, o: &Run) -> bool {
@@ -347,6 +359,8 @@ impl Record {
             p
         }).collect()
     }
+    /// Whether a finished search had stopped getting better; if not, more tries would find more. None while it runs.
+    pub fn searched_out(&self) -> Option<bool> { let Kind::Search { over, by, tries, seeds } = &self.run.kind else { return None }; Some(self.run.tries(&self.run.engine, "", (over, seeds), by, *tries, &self.parts).1?.1) }
     /// The best found at each value a frontier steps through: the value, the engine and its numbers.
     pub fn frontier(&self) -> Vec<(f64, Step, &Part)> { if let Kind::Frontier { .. } = self.run.kind { self.found().into_iter().filter(|(s, _)| s.key.starts_with("best ")).map(|(s, p)| (s.at[0], s, p)).collect() } else { vec![] } }
     /// How a search went: the best score so far after each try, with failures passed over.

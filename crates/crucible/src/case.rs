@@ -159,6 +159,19 @@ pub fn plain(v: f64) -> String {
     if t.contains('.') { t.trim_end_matches('0').trim_end_matches('.').into() } else { t }
 }
 
+/// A number no finer than its uncertainty `width` justifies: a tenth of it, thousands set apart.
+pub fn rounded(v: f64, width: f64) -> String {
+    let w = if width > 0. && width.is_finite() { width } else { v.abs() * 1e-3 };
+    let place = (w.max(1e-12).log10().floor() as i32 - 1).clamp(-6, 12);
+    if place < 0 { return format!("{v:.*}", (-place) as usize) }
+    let step = 10f64.powi(place);
+    let t = format!("{:.0}", (v / step).round() * step);
+    let (sign, d) = t.strip_prefix('-').map_or(("", t.as_str()), |d| ("-", d));
+    let mut o = String::new();
+    for (k, c) in d.chars().enumerate() { if k > 0 && (d.len() - k) % 3 == 0 && d.len() > 4 { o.push(','); } o.push(c); }
+    if o == "0" { o } else { format!("{sign}{o}") }
+}
+
 // ---- What is taken for granted ----
 
 pub struct Choice { pub key: &'static str, pub name: &'static str, pub meaning: &'static str }

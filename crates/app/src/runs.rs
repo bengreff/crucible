@@ -218,7 +218,7 @@ fn settings(ui: &mut egui::Ui, lab: &mut Lab, r: &Record, run: &mut Run) {
         pick(ui, "comparison", run, &|r| Some(Kind::Compare { with: Box::new(r.engine.clone()), with_assume: r.assume.clone(), one_injector: None }));
         let pinned = lab.pinned.as_ref().map(|p| p.case.clone());
         pick(ui, Kind::Rank { others: vec![], by: Goal::default() }.name(), run, &|r| { let mut c = pinned.clone().unwrap_or_else(|| lab.now.clone()); if c.name() == r.engine.name() { let t = format!("{} (other)", c.name()); c.rename(t); } Some(Kind::Rank { others: vec![c], by: Goal::default() }) });
-        if ui.selectable_label(matches!(run.kind, Kind::Search { .. }), Kind::Search { over: vec![], by: Goal::default(), tries: 0 }.name()).clicked() && !matches!(run.kind, Kind::Search { .. }) { if let Some((c, k)) = crate::rank::search(run) { (run.engine, run.kind) = (c, k); } }
+        if ui.selectable_label(matches!(run.kind, Kind::Search { .. }), Kind::Search { over: vec![], by: Goal::default(), tries: 0, seeds: vec![] }.name()).clicked() && !matches!(run.kind, Kind::Search { .. }) { if let Some((c, k)) = crate::rank::search(run) { (run.engine, run.kind) = (c, k); } }
     });
     let s = run.engine.clone();
     match &mut run.kind {
@@ -226,7 +226,12 @@ fn settings(ui: &mut egui::Ui, lab: &mut Lab, r: &Record, run: &mut Run) {
         Kind::Sweep { vary: v, band } => { vary(ui, "sweep", v, &s, 200); ui.checkbox(band, "with an error band at every point (several times the work)"); }
         Kind::Map { x, y } => { ui.colored_label(DIM, "across"); vary(ui, "x", x, &s, 50); ui.colored_label(DIM, "upward"); vary(ui, "y", y, &s, 50); }
         Kind::Rank { others, by } => crate::rank::rank_settings(ui, lab, r, others, by),
-        Kind::Search { over, by, tries } => crate::rank::search_settings(ui, &s, over, by, tries),
+        Kind::Search { over, by, tries, seeds } => {
+            let had = over.len();
+            crate::rank::search_settings(ui, &s, over, by, tries);
+            // Seeds are values for these very inputs, in this order.
+            if over.len() != had { seeds.clear(); }
+        }
         Kind::Frontier { over, tries, .. } => { ui.colored_label(DIM, format!("At every value, up to {tries} tries over {} inputs.", over.len())); }
         Kind::Audit => { ui.colored_label(DIM, "Starts from the textbook case and puts the real effects back one by one, then swaps each assumption alone."); }
         Kind::Compare { with, with_assume, one_injector } => {

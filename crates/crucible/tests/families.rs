@@ -38,6 +38,14 @@ fn inputs_read_back() {
     }
 }
 
+/// Numbers are shown as finely as they are known.
+#[test]
+fn numbers_are_rounded_to_what_is_known() {
+    let r = rounded;
+    assert_eq!([r(704678.44, 503563.), r(3.4012, 5.63), r(-0.0123, 0.05), r(18570.1, 1500.), r(0.3, 200.), r(1234.5, 0.)], ["700,000", "3.4", "-0.012", "18,600", "0", "1234.5"]);
+    assert_eq!([plain(1e-6), plain(6.98e-4), plain(437.), plain(1.1541e7)], ["1e-6", "0.000698", "437", "1.154e7"]);
+}
+
 /// Mistakes are caught before a solver sees them, and named.
 #[test]
 fn mistakes_are_named() {
@@ -145,9 +153,10 @@ fn a_search_finds_raos_bell() {
     g.uncertain.clear();
     let mut rao = cone.clone();
     rao.gas_mut().unwrap().shape.nozzle = NozzleSpec::RaoBell { length: 0.8 };
-    let (start, over) = wall_search(&cone).unwrap();
+    // Without the bells it would try first: here it has to get there from the cone alone.
+    let (start, over, _) = wall_search(&cone).unwrap();
     let assume = Assumptions::default().with(&start, "layer", "none").with(&start, "chemistry", "equilibrium");
-    let run = Run { name: "wall".into(), engine: start, assume: assume.clone(), kind: Kind::Search { over, by: Goal::default(), tries: 230 }, effort: Effort::ByHand { nr: 16, band_nr: 16 }, machine: Machine::ThisMac, cores: 4 };
+    let run = Run { name: "wall".into(), engine: start, assume: assume.clone(), kind: Kind::Search { over, by: Goal::default(), tries: 150, seeds: vec![] }, effort: Effort::ByHand { nr: 16, band_nr: 16 }, machine: Machine::ThisMac, cores: 4 };
     let folder = std::env::temp_dir().join(format!("crucible-test-search-{}", std::process::id()));
     let shelf = Shelf::open(&folder).unwrap();
     let (r, theirs) = std::thread::scope(|s| {
@@ -174,7 +183,7 @@ fn a_frontier_goes_on_where_it_was() {
     use crucible::runs::*;
     let engine = Family::Beam.example();
     let span = |input: &str, from, to| Span { input: input.into(), from, to };
-    let run = Run { name: "best nozzles".into(), engine, assume: Assumptions::default(), kind: Kind::Frontier { along: Vary { input: "field_t".into(), from: 6., to: 24., points: 3 }, over: vec![span("length_m", 1., 10.), span("birth", 0.3, 0.95)], by: Goal { quantity: "efficiency".into(), least: false }, tries: 40 }, effort: Effort::ByHand { nr: 16, band_nr: 16 }, machine: Machine::ThisMac, cores: 4 };
+    let run = Run { name: "best nozzles".into(), engine, assume: Assumptions::default(), kind: Kind::Frontier { along: Vary { input: "field_t".into(), from: 6., to: 24., points: 3 }, over: vec![span("length_m", 1., 10.), span("birth", 0.3, 0.95)], by: Goal { quantity: "efficiency".into(), least: false }, tries: 40, seeds: vec![] }, effort: Effort::ByHand { nr: 16, band_nr: 16 }, machine: Machine::ThisMac, cores: 4 };
     run.check().unwrap();
     let folder = std::env::temp_dir().join(format!("crucible-test-frontier-{}", std::process::id()));
     let _ = std::fs::create_dir_all(&folder);

@@ -244,6 +244,7 @@ fn tell_search(r: &Record) {
     let (q, climb) = (quantity(&by.quantity).unwrap(), r.climb());
     println!("\n{}: {} tries for the {} {}", r.run.engine.name(), climb.len(), if by.least { "least" } else { "most" }, q.name.to_lowercase());
     println!("  best so far, every {} tries: {}", (climb.len() / 8).max(1), climb.iter().step_by((climb.len() / 8).max(1)).chain(climb.last()).map(|v| plain(q.shown.0 * v)).collect::<Vec<_>>().join(", "));
+    if r.searched_out() == Some(false) { println!("  NOTE: it was still getting better when the tries ran out; give it more with --tries"); }
     let failed = r.found().iter().filter(|(s, p)| s.key.starts_with("try") && p.trouble.is_some()).count();
     if failed > 0 { println!("  {failed} tries could not be solved and were passed over"); }
     let found = r.found();
@@ -267,14 +268,14 @@ fn at_once(engine: Case, kind: Kind, effort: Effort) -> Result<(), String> {
 }
 fn search(path: &str, over: Option<String>, by: Goal, tries: usize, nr: usize) -> Result<(), String> {
     let engine = read_engine(path)?;
-    let (engine, over) = match over {
+    let (engine, over, seeds) = match over {
         None => wall_search(&engine).ok_or_else(|| format!("{path}: this engine has no wall to search; name the inputs with --over. It has {}", engine.inputs().map(|i| i.key).collect::<Vec<_>>().join(", ")))?,
         Some(l) => {
             let v = l.split(',').map(|k| { let i = engine.input(k.trim()).ok_or_else(|| format!("{path}: no input called {k}; there are {}", engine.inputs().map(|i| i.key).collect::<Vec<_>>().join(", ")))?; let (from, to) = i.range(&engine).unwrap(); Ok(Span { input: i.key.into(), from, to }) }).collect::<Result<Vec<_>, String>>()?;
-            (engine, v)
+            (engine, v, vec![])
         }
     };
-    at_once(engine, Kind::Search { over, by, tries }, Effort::ByHand { nr, band_nr: nr / 2 })
+    at_once(engine, Kind::Search { over, by, tries, seeds }, Effort::ByHand { nr, band_nr: nr / 2 })
 }
 
 fn main() -> ExitCode {
@@ -292,7 +293,7 @@ fn main() -> ExitCode {
         (Some("queue"), [f]) => queue(f, Path::new(&after("--folder").unwrap_or("runs/queue".into()))),
         (Some("audit"), [f]) => read_engine(f).and_then(|e| at_once(e, Kind::Audit, Effort::ByHand { nr, band_nr: 0 }).map_err(|e| format!("{f}: {e}"))),
         (Some("rank"), [f, others @ ..]) if !others.is_empty() => read_engine(f).and_then(|e| at_once(e, Kind::Rank { others: others.iter().map(|o| read_engine(o)).collect::<Result<_, _>>()?, by: by() }, Effort::ByHand { nr, band_nr: nr / 2 })),
-        (Some("search"), [f]) => search(f, after("--over"), by(), after("--tries").and_then(|n| n.parse().ok()).unwrap_or(300), nr),
+        (Some("search"), [f]) => search(f, after("--over"), by(), after("--tries").and_then(|n| n.parse().ok()).unwrap_or(150), nr),
         (Some("new"), [f]) => new(f),
         (Some("inputs"), [f]) => inputs(f),
         (Some("compare"), [a, b]) => side(a, nr).and_then(|x| compare(&x, &side(b, nr)?, if has("--same-injector") { Some(true) } else if has("--other-injector") { Some(false) } else { None })).map(|c| tell_comparison(&c)),
