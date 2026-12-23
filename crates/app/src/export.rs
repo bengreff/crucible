@@ -28,7 +28,7 @@ impl Paper {
 pub struct Tag { pub name: String, pub settings: String, pub version: String, pub engine: String }
 const MARK: &str = "crucible-engine:";
 impl Tag {
-    fn sealed(&self) -> String { if self.engine.is_empty() { return String::new() } format!("{MARK}{};", B64.encode(&self.engine)) }
+    fn packed(&self) -> String { if self.engine.is_empty() { return String::new() } format!("{MARK}{};", B64.encode(&self.engine)) }
     fn words(&self) -> String { format!("{}. Made with {} on {}.", self.settings.trim_end_matches('.'), self.version, today()) }
 }
 pub fn version() -> String { format!("crucible {} ({})", env!("CARGO_PKG_VERSION"), env!("CRUCIBLE_COMMIT")) }
@@ -74,7 +74,7 @@ fn png(r: &Raster, more: Option<(f32, &Tag)>) -> Result<Vec<u8>, String> {
     if let Some((dpi, tag)) = more {
         let m = (dpi / 0.0254).round() as u32;
         e.set_pixel_dims(Some(png::PixelDimensions { xppu: m, yppu: m, unit: png::Unit::Meter }));
-        for (k, v) in [("Title", tag.name.clone()), ("Description", tag.words()), ("Software", tag.version.clone()), ("Source", tag.sealed())] { e.add_itxt_chunk(k.into(), v).map_err(|e| e.to_string())?; }
+        for (k, v) in [("Title", tag.name.clone()), ("Description", tag.words()), ("Software", tag.version.clone()), ("Source", tag.packed())] { e.add_itxt_chunk(k.into(), v).map_err(|e| e.to_string())?; }
     }
     let mut w = e.write_header().map_err(|e| e.to_string())?;
     w.write_image_data(&r.rgba).map_err(|e| e.to_string())?;
@@ -98,7 +98,7 @@ fn pdf(tree: &usvg::Tree, w: f32, h: f32, tag: &Tag) -> Result<Vec<u8>, String> 
     let mut c = Content::new();
     c.transform([w, 0., 0., h, 0., 0.]).x_object(Name(b"F"));
     out.stream(content, &c.finish());
-    out.document_info(info).title(TextStr(&tag.name)).subject(TextStr(&tag.words())).keywords(TextStr(&tag.sealed())).creator(TextStr(&tag.version));
+    out.document_info(info).title(TextStr(&tag.name)).subject(TextStr(&tag.words())).keywords(TextStr(&tag.packed())).creator(TextStr(&tag.version));
     out.extend(&chunk);
     Ok(out.finish())
 }
@@ -119,7 +119,7 @@ pub fn svg(f: &Figure, p: &Paper, tag: &Tag) -> String {
     let under = if p.caption { wrap(&format!("{}. {}", tag.name, tag.words()), small, f.w) } else { vec![] };
     let (w, h) = (f.w + 2. * pad, f.h + 2. * pad + if under.is_empty() { 0. } else { 0.6 * p.font + 1.3 * small * under.len() as f32 });
     let mut o = String::new();
-    let _ = write!(o, "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"{w:.2}pt\" height=\"{h:.2}pt\" viewBox=\"0 0 {w:.2} {h:.2}\">\n<title>{}</title>\n<desc>{}</desc>\n<metadata>{}</metadata>\n<rect width=\"{w:.2}\" height=\"{h:.2}\" fill=\"{}\"/>\n<g transform=\"translate({pad} {pad})\" font-family=\"Helvetica, Arial, sans-serif\">\n", safe(&tag.name), safe(&tag.words()), tag.sealed(), if p.dark { "#181818" } else { "#ffffff" });
+    let _ = write!(o, "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"{w:.2}pt\" height=\"{h:.2}pt\" viewBox=\"0 0 {w:.2} {h:.2}\">\n<title>{}</title>\n<desc>{}</desc>\n<metadata>{}</metadata>\n<rect width=\"{w:.2}\" height=\"{h:.2}\" fill=\"{}\"/>\n<g transform=\"translate({pad} {pad})\" font-family=\"Helvetica, Arial, sans-serif\">\n", safe(&tag.name), safe(&tag.words()), tag.packed(), if p.dark { "#181818" } else { "#ffffff" });
     let path = |v: &[[f32; 2]]| v.iter().map(|q| format!("{:.2},{:.2}", q[0], q[1])).collect::<Vec<_>>().join(" ");
     let word = |o: &mut String, at: [f32; 2], size: f32, hue: Hue, h: i8, v: i8, up: bool, t: &str| {
         // Helvetica's capitals are 0.72 of its size high.

@@ -1,6 +1,6 @@
 # Session handoff
 
-**State, 22 December 2026, evening.** One format for every engine family. Chemical and nuclear thermal engines, a plasma in a magnetic nozzle, and beamed-core antimatter all go through the same files, bands, sweeps, audits,
+**State, 22 December 2026, night.** The plan Ben approved for tonight is done. One format for every engine family. Chemical and nuclear thermal engines, a plasma in a magnetic nozzle, and beamed-core antimatter all go through the same files, bands, sweeps, audits,
 comparisons, rankings, searches and four-stage ledger, on the command line and in the window. Plan: `docs/SCOPE.md`. Older states of this file are in git.
 
 **Pushing:** always allowed (Ben, 22 December), public remote included. Results are compared with measurements openly; there are no sealed or predict-first rules.
@@ -23,11 +23,18 @@ comparisons, rankings, searches and four-stage ledger, on the command line and i
 - Walls can be cones, bells, drawn, plugs, or measured points (`{"points": {"wall": [[z, r], ...], "error": 0.004}}`).
 - `Answer::trouble()` says why an answer must not be used (`docs/LEDGER.md`, "Answers that are refused"). Searches found two old faults on their first day; let them
   loose on wide ranges after every change to a model (bells, drawn walls, spikes, plasmas), and look for answers that are too good.
+- **The same answer to the last bit** on any number of cores and whatever was solved before (tests `cores_do_not_matter`, `earlier_engines_do_not_matter`). Keep it so: parallel sweeps go in tiles along diagonals (`flow.rs`), and shared
+  tables start from a fixed state (`table::start`), never from the engine that asks.
+- **Wall layer:** the throat's acceleration calms it in bells and cones fed only with gas (`boundary::CALMING`, `Engine::calms`), by a rule fitted to 32 runs of heated air. Sprays and aerospikes stay turbulent; that rests on one chamber.
+  The band reaches the other answer either way. `docs/validation/calming/README.md` has the evidence.
+- A run keeps the inputs every try was solved with and the widest cause of each band (`Part.at`, `Part.widest`), so an older version's search is shown as it was solved.
+- A search starts from a dozen plain bells (`wall_search`), or it stops on a lower hilltop. `Kind::Frontier` searches again at every value of one input.
 - `crucible search ENGINE.json` looks for the best wall, or with `--over` the best values of any inputs of any family. `crucible rank` marks engines that cannot be told from the best.
 
 ## Working on it
 - Tests: `tools/test.sh` here, or `tools/far.sh tools/test.sh 8` on backhouse (about a minute; everything but the graphics chip's). `tools/far.sh COMMAND` runs anything there on the present files.
-- Window: `cargo build --profile app -p crucible-app` (not `--release`, which links for minutes). Always give a scratch `--runs FOLDER` when taking pictures: the default is Ben's own list.
+- Window: `cargo build --profile app -p crucible-app` (not `--release`, which links for minutes). Always give a scratch `--runs FOLDER` when taking pictures: the default is Ben's own list. If
+  `the_first_answer_is_current` fails, the first screen's saved answer needs remaking; the test says how.
 - After a change of file format: `tools/backhouse_install.sh`, so that the window's far runs use the same build.
 - `cargo run --release --example validate` rewrites `docs/VALIDATION.md`; `--example regress -- FOLDER` solves saved runs again and compares.
 - The Mac has gone down once from a run that grew to 52 GB. Long jobs go to backhouse.
@@ -35,7 +42,9 @@ comparisons, rankings, searches and four-stage ledger, on the command line and i
 ## How good it is
 **All measured cases, with every miss: `docs/VALIDATION.md`.** In short:
 - **Between two nozzle shapes:** order right in all 32 pairs a test could tell apart; half of the differences within 0.25% of thrust, nine in ten within 0.64%. So a comparison of two shapes never claims better than 0.6%. Not shown below about 1 kN.
-- **One engine:** Isp within 1 to 3.5%, limited by how completely it burns. Thrust and flow of two engines with huge nozzles miss by 4 to 5%, outside their bands. Wall heat can be 1.5 to 2 times too high in low-pressure or quiet nozzles.
+- **One engine:** Isp within 1 to 3.5%, limited by how completely it burns. At area ratio 1025: gas-fed hydrogen thrust 1.2% low; hydrogen and liquid oxygen flow 2.9% high (6 of 10 in band).
+- **Wall heat is the weak spot:** 46% high in the skirt of the hydrogen and liquid oxygen engine (its wall layer is right, so perhaps cool hydrogen along the wall), 20% high in quiet nozzles below 0.8 MPa, 21% low in the RL10 (its tubes).
+- **Refused:** 10 of 22 film-cooled 110 N firings on gas, and 4 of 6 bells and cones of that kind. They are far smaller than the calming rule's data, and the thrust added up two ways differs by 0.5 to 0.8%.
 - **Aerospikes:** thrust +3% hot, +1% cold; 7% high far below design pressure.
 - **Gas against NASA CEA:** 0.0025% at worst over 153 points, 0.0005% for 15 further propellant pairs.
 - **Magnetic nozzle: checked, not tested.** The thrust added up two ways agrees within 0.5% of thrust at 32 cells. No test exists in the range where one perfectly conducting fluid is right: laboratory thrusters are too thin (ion inertial length
@@ -44,7 +53,8 @@ comparisons, rankings, searches and four-stage ledger, on the command line and i
 - **Search:** from a straight cone it finds Rao's bell by itself, and beats the usual parabola by 0.1%.
 
 ## Next
-1. The chemical misses above (heat in quiet nozzles, thrust and flow at area ratio 1025, 29 degree cones, soot): see the README of each folder in `docs/validation/`.
+1. Chemical, what is left (README of each folder in `docs/validation/`): a film of cool propellant along the wall as an input, which could explain the 46% (`--example rim`); soot; tubes as wall area; small gas thrusters that are now
+   refused; the plug cut to nothing, which does not settle at 20 to 32 cells (a ripple at the jet's corner, guess). The 29 degree cone's miss is probably the test's.
 2. **The map** (built: "All engines" in the window; `Kind::Frontier` searches for the best shape at every step of one input). What it still lacks is the engines: fusion, hydrogen-heated
    antimatter, quoted Hall and ion thrusters, and a choice by Ben of what each family holds fixed.
 3. Early January: a second plasma medium with free ions and tied electrons, which opens the comparison with laboratory magnetic nozzles.

@@ -1,7 +1,7 @@
 # How good this program is
 
 Every measured case solved again with today's code. **This page is written by a program:** `cargo run --release --example validate` (two minutes on 8 cores;
-`full` also recomputes the error bands). Last run of all cases 22 December 2026, 19:31 on 16 cells across, 263 s; bands from 22 December 2026, 19:31.
+`full` also recomputes the error bands). Last run of all cases 22 December 2026, 20:09 on 16 cells across, 492 s; bands from 22 December 2026, 20:09.
 
 - **Miss** is ours minus measured. The mean shows a steady lean, the RMS the typical size.
 - **In band:** how many measured values lie inside the error band the program gave, and that band's usual half-width. A wide band is easy to hit. The test's own error is not counted here.
@@ -86,7 +86,7 @@ Every measured case solved again with today's code. **This page is written by a 
 | [Aerospikes in cold flow](validation/plug/README.md) | thrust, high pressure ratio, cold air | 38 | +1.0% | 1.6% | +3.8% | 30 of 38 (±1.5%) | through the base pressure, for the cut plugs |
 |  | base pressure, high pressure ratio, cold air | 17 | +9.2% | 31% | +43% | 15 of 17 (±25%) | yes: 2 of the 13 plugs that set the rule |
 |  | base pressure, small cut plugs | 11 | +2.7% | 14.1% | +21% | 11 of 11 (±30%) | yes: 11 of the 13 plugs that set the rule |
-|  | thrust, low pressure ratio | 11 | +3.9% | 12.9% | +33% | no band given | no |
+|  | thrust, low pressure ratio | 11 | +4.0% | 12.9% | +33% | no band given | no |
 |  | wall pressure over chamber's, first 40% of the plug | 64 | +0.006 | 0.055 | +0.196 | no band given | no |
 |  | wall pressure over chamber's, rest of the plug | 48 | -0.001 | 0.056 | +0.146 | no band given | no |
 |  | base pressure above outside, low pressure ratio | 5 | -0.070 | 0.149 | -0.300 | no band given | no |

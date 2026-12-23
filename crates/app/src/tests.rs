@@ -125,6 +125,21 @@ fn a_run_from_first_click_to_last() {
     let _ = std::fs::remove_dir_all(&folder);
 }
 
+/// The finished answer of the first screen is still what the program gives. If not: `crucible new gas > e.json`, then `crucible run e.json`,
+/// and that run's file is the new first.json.
+#[test]
+fn the_first_answer_is_current() {
+    let old = crate::guide::first();
+    let (new, _) = crucible::assess::assess_with(old.engine.clone(), &old.plan).unwrap();
+    assert_eq!(old.engine, Family::Gas.example());
+    assert!(old.bands.keys().eq(new.bands.keys()));
+    for (k, a) in &old.bands {
+        let b = &new.bands[k];
+        let near = |x: f64, y: f64| (x - y).abs() < 1e-5 * b.central.abs();
+        assert!(near(a.central, b.central) && near(a.lo(), b.lo()) && near(a.hi(), b.hi()), "{k}: {} ({} to {}), saved as {} ({} to {})", b.central, b.lo(), b.hi(), a.central, a.lo(), a.hi());
+    }
+}
+
 /// Typing, undoing, saving, opening and coming back the next day.
 #[test]
 fn an_engine_is_a_document() {
