@@ -15,8 +15,8 @@ pub fn walled(c: &Case) -> bool { c.gas().is_some_and(|s| !matches!(s.shape.nozz
 /// Look for the wall of this length and exit area that gives the most specific impulse.
 pub fn best_wall(lab: &mut Lab) {
     if let Err(e) = lab.now.check() { lab.complain(format!("There is no engine to start from: {e}.")); return }
-    let Some((engine, over)) = wall_search(&lab.now) else { lab.complain("This engine has no wall to look for."); return };
-    lab.launch(Run { name: format!("Best wall for {}", engine.name()), engine, assume: lab.assume.clone(), kind: Kind::Search { over, by: Goal::default(), tries: 300 }, effort: Effort::ByHand { nr: 32, band_nr: 16 }, machine: Machine::ThisMac, cores: 0 });
+    let Some((engine, over, seeds)) = wall_search(&lab.now) else { lab.complain("This engine has no wall to look for."); return };
+    lab.launch(Run { name: format!("Best wall for {}", engine.name()), engine, assume: lab.assume.clone(), kind: Kind::Search { over, by: Goal::default(), tries: 200, seeds }, effort: Effort::ByHand { nr: 32, band_nr: 16 }, machine: Machine::ThisMac, cores: 0 });
 }
 
 /// What counts as better.
@@ -62,8 +62,8 @@ pub fn search_settings(ui: &mut egui::Ui, c: &Case, over: &mut Vec<Span>, by: &m
 fn span(c: &Case, had: &[Span]) -> Option<Span> { c.inputs().filter(|i| !had.iter().any(|s| s.input == i.key)).find_map(|i| Vary::new(i, c, 2)).map(|v| Span { input: v.input, from: v.from.min(v.to), to: v.from.max(v.to) }) }
 /// A search to start from: the wall where there is one, else the first two inputs.
 pub fn search(r: &Run) -> Option<(Case, Kind)> {
-    let (c, over) = wall_search(&r.engine).or_else(|| { let mut v = vec![]; while let Some(s) = span(&r.engine, &v).filter(|_| v.len() < 2) { v.push(s); } (!v.is_empty()).then(|| (r.engine.clone(), v)) })?;
-    Some((c, Kind::Search { over, by: Goal::default(), tries: 300 }))
+    let (c, over, seeds) = wall_search(&r.engine).or_else(|| { let mut v = vec![]; while let Some(s) = span(&r.engine, &v).filter(|_| v.len() < 2) { v.push(s); } (!v.is_empty()).then(|| (r.engine.clone(), v, vec![])) })?;
+    Some((c, Kind::Search { over, by: Goal::default(), tries: 200, seeds }))
 }
 
 /// One engine of a ranking, in words and as a place on the line.
@@ -168,7 +168,7 @@ fn wall(c: &Case) -> Option<Vec<(f64, [f64; 3])>> {
 }
 /// The middle of the window for a search: how it goes, the two walls over each other, what was changed, and in the end the comparison.
 pub fn searching(ui: &mut egui::Ui, lab: &mut Lab, r: &Arc<Record>) {
-    let Kind::Search { over, by, tries } = &r.run.kind else { return };
+    let Kind::Search { over, by, tries, .. } = &r.run.kind else { return };
     let steps = lab.desk.steps(r);
     let climb = r.climb();
     let Some((q, best)) = case::quantity(&by.quantity).zip(top(r, &steps, by)) else { empty(ui, r); return };
