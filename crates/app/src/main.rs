@@ -14,6 +14,7 @@ mod feed;
 mod figure;
 mod guide;
 mod lab;
+mod overview;
 mod panels;
 mod rank;
 mod remote;
@@ -62,11 +63,12 @@ fn main() {
     if let Some(v) = after("--show") { lab.shown = v; }
     if let Some(v) = after("--dock") { lab.dock = match v.as_str() { "wall" => lab::Dock::Wall, "vary" => lab::Dock::Vary, _ => lab::Dock::Shape }; }
     if let Some(n) = after("--cores").and_then(|n| n.parse().ok()) { (lab.compute.budget.cores, lab.compute.manual.cores) = (n, n); }
+    if has("--all") { bar::act(&mut lab, bar::Do::All); }
     if has("--away") { lab.compute.away = true; }
     if has("--sweep") { lab.dock = lab::Dock::Vary; lab.sweep(); }
     // The list of runs: which folder, which run, which second run, which point of a sweep, and the flow inside it.
     if after("--runs").is_some() {
-        lab.desk.on = ["--pick", "--new", "--go"].iter().any(|f| has(f));
+        lab.desk.on = ["--pick", "--new", "--go", "--all"].iter().any(|f| has(f));
         let find = |n: String| lab.desk.shelf.read(|v| v.iter().find(|r| r.run.name == n).map(|r| r.id.clone())).unwrap_or_else(|| panic!("no run called {n}"));
         let (pick, other) = (after("--pick").map(find), after("--beside").map(find));
         if let Some(id) = pick { lab.desk.choose(&id); }

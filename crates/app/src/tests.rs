@@ -272,6 +272,38 @@ fn a_better_wall_and_a_ranking() {
     assert!(h.run().seconds == had && h.run().state == State::Done);
     let _ = std::fs::remove_dir_all(folder);
 }
+/// The best shapes along an input, from the button to the chart of all engines, where the engine on the controls stands too.
+#[test]
+fn all_engines_on_one_chart() {
+    let folder = scratch("chart");
+    let mut h = Hand::new(&folder.join("queue"));
+    (h.solving, h.tall) = (true, 1400.);
+    h.lab.put_on(Family::Beam.example(), Default::default());
+    h.until("the first answer", |h| h.lab.fresh_answer());
+    h.click("Best shape at every ...");
+    h.frame(vec![]);
+    let field = h.lab.now.input("field_t").unwrap().name.to_lowercase();
+    h.click(&field);
+    assert!(h.lab.desk.on && matches!(&h.run().run.kind, Kind::Frontier { along, .. } if along.input == "field_t"));
+    smaller(&mut h, |r| if let Kind::Frontier { along, tries, .. } = &mut r.kind { (along.points, *tries) = (3, 20); });
+    h.until("the best shapes", |h| h.run().state == State::Done);
+    for _ in 0..3 { h.frame(vec![]); }
+    assert_eq!(h.run().frontier().len(), 3);
+    h.click("Show it among all engines");
+    for _ in 0..3 { h.frame(vec![]); }
+    assert!(h.lab.desk.whole && h.find("All engines").is_some());
+    let name = format!("On the controls: {}", h.lab.now.name());
+    assert!(h.page.iter().any(|p| p.0 == name), "the engine on the controls is not listed");
+    h.click("what the nozzle could steer");
+    assert!(h.lab.overview.steer);
+    h.click("none");
+    h.frame(vec![]);
+    assert!(h.page.iter().any(|p| p.0.starts_with("Nothing is chosen")));
+    h.click("all");
+    h.click("Engine");
+    assert!(!h.lab.desk.on);
+    let _ = std::fs::remove_dir_all(folder);
+}
 /// Every family can be picked, looked at from all sides, solved, varied and saved, and going back finds the engine as it was.
 #[test]
 fn every_family_works() {

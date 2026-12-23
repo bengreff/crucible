@@ -67,7 +67,7 @@ pub fn all(ui: &mut egui::Ui, lab: &mut Lab) {
     let mut to = f;
     egui::ComboBox::from_id_salt("family").width(ui.available_width() - 8.).selected_text(f.name()).show_ui(ui, |ui| for k in Family::ALL { ui.selectable_value(&mut to, k, k.name()).on_hover_text(format!("{}. {}", crate::panels::capital(k.level().name()), k.level().meaning())); });
     if to != f { lab.family(to); }
-    if lab.now.gas().is_some() { hot_gas(ui, lab); } else { other(ui, &mut lab.now); }
+    if lab.now.gas().is_some() { hot_gas(ui, lab); } else { other(ui, &mut lab.now); let at = every(ui, &lab.now); if let Some(k) = at { crate::rank::best_shapes(lab, k); } }
     let simple = !lab.assume.is_best();
     section(ui, if simple { "Physics (simplified)" } else { "Physics" }, false, |ui| {
         physics(ui, &lab.now, &mut lab.assume);
@@ -82,7 +82,7 @@ pub fn all(ui: &mut egui::Ui, lab: &mut Lab) {
     ui.add_space(12.);
 }
 fn hot_gas(ui: &mut egui::Ui, lab: &mut Lab) {
-    let mut find = false;
+    let (mut find, mut at) = (false, None);
     let c = &mut lab.now;
     section(ui, "Propellants", true, |ui| {
         if let Some(s) = c.gas_mut() { feed::editor(ui, s); }
@@ -91,7 +91,7 @@ fn hot_gas(ui: &mut egui::Ui, lab: &mut Lab) {
     section(ui, "Shape", true, |ui| {
         for k in ["throat_radius_mm", "contraction", "chamber_length", "expansion"] { input(ui, c, k); }
         shape::nozzle(ui, c, &mut lab.memory);
-        if crate::rank::walled(c) { find = ui.button("Find the best wall").on_hover_text("Tries some hundreds of walls of this length and exit area, and compares the best one with yours. It takes some minutes; you can watch it under Runs.").clicked(); }
+        if crate::rank::walled(c) { ui.horizontal(|ui| { find = ui.button("Find the best wall").on_hover_text("Tries some hundreds of walls of this length and exit area, and compares the best one with yours. It takes some minutes; you can watch it under Runs.").clicked(); at = every(ui, c); }); }
         egui::CollapsingHeader::new("Throat and corners").show(ui, |ui| {
             let Some(s) = c.gas_mut().map(|s| &mut s.shape) else { return };
             named(ui, "Converging angle", |ui| number(ui, &mut s.converge_deg, (15., 60., false), 5.0..=80., "deg"));
@@ -103,6 +103,13 @@ fn hot_gas(ui: &mut egui::Ui, lab: &mut Lab) {
     if let Some(Feed::Burned { .. }) = c.gas().map(|s| &s.feed) { section(ui, "Injector and burning", false, |ui| injector(ui, c, lab.got.as_ref().and_then(|g| g.burn.as_ref()))); }
     section(ui, "Cooling", false, |ui| wall(ui, c));
     if find { crate::rank::best_wall(lab); }
+    if let Some(k) = at { crate::rank::best_shapes(lab, k); }
+}
+/// The menu of inputs along which the best shapes can be looked for.
+fn every(ui: &mut egui::Ui, c: &Case) -> Option<&'static str> {
+    let mut at = None;
+    ui.menu_button("Best shape at every ...", |ui| for i in crate::rank::steppable(c) { if ui.button(i.name.to_lowercase()).clicked() { at = Some(i.key); ui.close(); } }).response.on_hover_text("Takes one input through a range and looks for the best shape at each value. It takes a while; you can watch it under Runs.");
+    at
 }
 /// One coil just outside the bore at the closed end, with the same peak field on the axis.
 fn ring(peak: f64, bore: f64, (from, to): (f64, f64)) -> BeamField {

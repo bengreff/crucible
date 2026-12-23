@@ -5,15 +5,15 @@ use crucible::runs::{Machine, State};
 use std::sync::atomic::Ordering;
 
 #[derive(Clone, Copy, PartialEq, Debug)]
-pub enum Do { New, Open, Save, SaveAs, Figure, Undo, Redo, Pin, Swap, Add, Vary, Wall, Engine, Runs, Flat, Cut, Whole, Tracers, Guide, Help }
+pub enum Do { New, Open, Save, SaveAs, Figure, Undo, Redo, Pin, Swap, Add, Vary, Wall, Engine, Runs, All, Flat, Cut, Whole, Tracers, Guide, Help }
 const CMD: Modifiers = Modifiers::COMMAND;
 const SHIFT: Modifiers = Modifiers { shift: true, ..Modifiers::COMMAND };
 /// Every command: its menu, its words and its keys. Longer key combinations stand before the shorter ones they contain.
-const ALL: [(Do, &str, &str, Modifiers, Key); 20] = [
+const ALL: [(Do, &str, &str, Modifiers, Key); 21] = [
     (Do::New, "File", "New engine", CMD, Key::N), (Do::Open, "File", "Open...", CMD, Key::O), (Do::SaveAs, "File", "Save as...", SHIFT, Key::S), (Do::Save, "File", "Save", CMD, Key::S), (Do::Figure, "File", "Save the picture as a figure...", CMD, Key::E),
     (Do::Redo, "Edit", "Redo", SHIFT, Key::Z), (Do::Undo, "Edit", "Undo", CMD, Key::Z),
     (Do::Swap, "Engine", "Swap with the pinned engine", SHIFT, Key::P), (Do::Pin, "Engine", "Pin to compare", CMD, Key::P), (Do::Vary, "Engine", "Vary one input", CMD, Key::Y), (Do::Wall, "Engine", "Find the best wall", CMD, Key::B), (Do::Add, "Engine", "Add to the list of runs", CMD, Key::R),
-    (Do::Engine, "View", "Engine", CMD, Key::Num1), (Do::Runs, "View", "Runs", CMD, Key::Num2), (Do::Flat, "View", "Flat picture", CMD, Key::Num3), (Do::Cut, "View", "Engine cut open", CMD, Key::Num4), (Do::Whole, "View", "Whole engine in view", CMD, Key::Num0), (Do::Tracers, "View", "Tracers", CMD, Key::T),
+    (Do::Engine, "View", "Engine", CMD, Key::Num1), (Do::Runs, "View", "Runs", CMD, Key::Num2), (Do::All, "View", "All engines on one chart", CMD, Key::Num3), (Do::Flat, "View", "Flat picture", CMD, Key::Num4), (Do::Cut, "View", "Engine cut open", CMD, Key::Num5), (Do::Whole, "View", "Whole engine in view", CMD, Key::Num0), (Do::Tracers, "View", "Tracers", CMD, Key::T),
     (Do::Guide, "Help", "What the numbers mean", CMD, Key::I), (Do::Help, "Help", "Keys and mouse", CMD, Key::Slash),
 ];
 /// A command by its name here, for scripts.
@@ -35,7 +35,8 @@ pub fn act(lab: &mut Lab, d: Do) {
         Do::Add => crate::runs::add(lab),
         Do::Vary => { (lab.desk.on, lab.dock, lab.dirty) = (false, Dock::Vary, true); }
         Do::Wall => crate::rank::best_wall(lab),
-        Do::Engine | Do::Runs => { (lab.desk.on, lab.dirty) = (d == Do::Runs, true); }
+        Do::Engine | Do::Runs => { (lab.desk.on, lab.desk.whole, lab.dirty) = (d == Do::Runs, false, true); }
+        Do::All => { (lab.desk.on, lab.desk.whole, lab.desk.chart, lab.dirty) = (true, true, true, true); }
         Do::Flat | Do::Cut => lab.flat = d == Do::Flat,
         Do::Whole => lab.refit = true,
         Do::Tracers => lab.tracers = !lab.tracers,
@@ -45,6 +46,7 @@ pub fn act(lab: &mut Lab, d: Do) {
 }
 /// The picture of the flow as a figure: flat ones are drawn anew, the cut-open one is taken from the graphics chip.
 pub fn picture(lab: &mut Lab) {
+    if lab.desk.on && lab.desk.whole { lab.overview.save = true; return }
     let Some(f) = lab.frame().cloned() else { return };
     let (key, paper, t) = (lab.key(), lab.paper, picture_tag(lab));
     if lab.flat { let fig = figure::flow(&paper.space(0.5), &f, &key, lab.seen, paper.dots()); lab.keep(&format!("{key} in the flow"), fig, t); } else { lab.snap = Some(paper); lab.say("Taking the picture..."); }
@@ -79,10 +81,12 @@ pub fn menus(ui: &mut egui::Ui, lab: &mut Lab) {
         }
         ui.separator();
         let left = lab.desk.shelf.read(|v| v.iter().filter(|r| matches!(r.state, State::Waiting | State::Running)).count());
-        let was = lab.desk.on;
-        ui.selectable_value(&mut lab.desk.on, false, "Engine").on_hover_text("The engine on the controls, solved as you change it");
-        ui.selectable_value(&mut lab.desk.on, true, if left > 0 { format!("Runs ({left} to go)") } else { "Runs".into() }).on_hover_text("The list of runs: sweeps, maps, audits and comparisons");
-        if lab.desk.on != was { lab.dirty = true; }
+        let (on, whole) = (lab.desk.on, lab.desk.whole);
+        for (d, here, name, tip) in [
+            (Do::Engine, !on, "Engine".to_string(), "The engine on the controls, solved as you change it"),
+            (Do::Runs, on && !whole, if left > 0 { format!("Runs ({left} to go)") } else { "Runs".into() }, "The list of runs: sweeps, maps, audits, comparisons, rankings and searches"),
+            (Do::All, on && whole, "All engines".into(), "Every kind of engine on one chart: efficiency against energy per kilogram"),
+        ] { if ui.selectable_label(here, name).on_hover_text(tip).clicked() && !here { wish = Some(d); } }
         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
             ui.add_space(6.);
             let t = match &lab.doc.file { Some(f) => format!("{}{}", f.file_name().map_or(String::new(), |n| n.to_string_lossy().into()), if lab.doc.edited(&lab.now) { " (edited)" } else { "" }), None => "not in a file yet".into() };

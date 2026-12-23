@@ -73,7 +73,7 @@ pub struct Lab {
     pub seen: Option<[f64; 4]>, pub refit: bool, /** The mouse is busy with the interface, not the picture. */ pub taken: bool,
     /// A picture of the cut-open engine wanted for a figure.
     pub snap: Option<Paper>,
-    pub memory: crate::shape::Memory, families: Vec<(Case, Assumptions)>, pub help: bool, pub guide: bool, /** Whether to greet someone new. */ pub welcome: bool,
+    pub memory: crate::shape::Memory, families: Vec<(Case, Assumptions)>, pub help: bool, pub guide: bool, pub overview: crate::overview::Overview, /** Whether to greet someone new. */ pub welcome: bool,
     /// A finished answer from a file or the last window, and whether this very version worked it out.
     pub kept: Option<(Assessment, bool)>,
     /// The list of runs, and what of it is on show.
@@ -90,7 +90,7 @@ impl Lab {
             doc: Doc::default(), session: None, remembered: String::new(), asked: None, answers: vec![], said: None, shown_file: None, paper: Paper::default(),
             sent: None, looking: LOOK, slow: 0., halt: Box::leak(Box::new(AtomicBool::new(false))), job: None, band: None, stop: Box::leak(Box::new(AtomicBool::new(false))), band_error: None, band_for: None, moved: Instant::now(), plan: None, pilot: None, got: None, pinned: None, versus: None, error: None,
             chip: Mutex::new(Chip::start()), asked_chip: vec![], fine: None, fine_for: None, progress: None, trouble: None, chip_name: String::new(), next_id: 1, pace: 5e7,
-            dock: Dock::Shape, curve: None, vary: None, vary_band: false, varied: None, probe: None, dirty: false, panels: [0.; 4], range: (0., 1.), seen: None, refit: false, taken: false, snap: None, memory: Default::default(), families: vec![], guide: false, welcome: false, kept: None, help: false, desk,
+            dock: Dock::Shape, curve: None, vary: None, vary_band: false, varied: None, probe: None, dirty: false, panels: [0.; 4], range: (0., 1.), seen: None, refit: false, taken: false, snap: None, memory: Default::default(), families: vec![], guide: false, overview: Default::default(), welcome: false, kept: None, help: false, desk,
         }
     }
     pub fn p_air(&self) -> f64 { if self.vacuum { 0. } else { air(self.km) } }
