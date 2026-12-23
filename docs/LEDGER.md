@@ -65,6 +65,16 @@ the sum of the worst falls. Adding them straight, not in quadrature, is on the s
 Between two engines, a cause they share is moved in both at once and mostly cancels. What is left over is measured: 40 differences between nozzle shapes in real
 tests were off by up to 0.6% of thrust, the tests' own error included, so two different shapes never get a band narrower than that.
 
+## Answers that are refused
+
+A number that cannot be right must never be shown, least of all to a search, which climbs toward errors as gladly as toward good shapes. So:
+- **Thrust is added up twice,** from the forces on the walls and from what crosses the exit. For every ordinary gas engine the two agree within 0.2%, at any area
+  ratio tried. Above 0.5% the wall layer has outgrown the model and the answer is refused; below that the difference is one more cause in the error band.
+  The magnetic nozzle does the same with the push on its coils.
+- **No engine may give more power than it releases.**
+- **Every wall is checked as a shape** before it is solved: no pinching, folding, narrowing again or cliffs.
+- **A search ranks a try by what it surely reaches:** its value less what two grids disagree about.
+
 ## What the tests hold it to
 
 - 1,000 random exhausts, slow and near the speed of light: every line adds up to round-off, and "uneven" and "off the axis" are never negative.

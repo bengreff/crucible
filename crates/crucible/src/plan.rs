@@ -22,9 +22,10 @@ pub struct Plan {
 }
 
 const GRIDS: [usize; 15] = [8, 12, 16, 20, 24, 32, 40, 48, 64, 80, 96, 128, 160, 192, 256];
-/// Work grows with the number of cells, the square of the cells across: the steps to settle hardly depend on the grid.
+/// Work grows with the number of cells, the square of the cells across, and somewhat with the steps they take to settle. Measured from 12 to 96
+/// cells: 224 times for a hydrogen-oxygen bell, 412 for a nuclear engine that settles badly on fine grids, against 64 by cells alone.
 pub fn work(nr: usize) -> f64 {
-    (nr as f64).powi(2)
+    (nr as f64).powf(2.6)
 }
 /// Longest-job-first time on `cores` for jobs of the given single-core lengths; the largest may split over spare cores.
 fn wall(mut jobs: Vec<f64>, cores: usize) -> f64 {

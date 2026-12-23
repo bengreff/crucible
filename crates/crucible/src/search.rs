@@ -57,6 +57,13 @@ pub fn tries(start: &[f64], seeds: &[Vec<f64>], most: usize, score: &dyn Fn(usiz
         let meant: Vec<Vec<f64>> = cloud.iter().map(|(_, d)| mean.iter().zip(d).map(|(a, b)| a + size * b).collect()).collect();
         all.extend(meant.iter().map(|x| inside(x)));
         let Some(s) = (0..ROUND).map(|k| score(from + k)).collect::<Option<Vec<f64>>>() else { return Tries { points: all, over: false, settled: false } };
+        // Mostly failures teach nothing but that the cloud is too wide: draw it in around the best point there is.
+        if s.iter().filter(|v| v.is_finite()).count() < ROUND / 3 {
+            if let Some(b) = (0..all.len()).filter_map(|k| Some((k, score(k)?))).filter(|b| b.1.is_finite()).max_by(|a, b| a.1.total_cmp(&b.1).then(b.0.cmp(&a.0))) { mean = all[b.0].clone(); }
+            (size, path) = (0.5 * size, vec![0.; n]);
+            if size < 2e-4 { break }
+            continue
+        }
         // Points beyond the edge were tried at the edge; the farther they were meant to go, the later they come in line.
         let good: Vec<f64> = s.iter().copied().filter(|v| v.is_finite()).collect();
         let spread = good.iter().copied().fold(f64::MIN, f64::max) - good.iter().copied().fold(f64::MAX, f64::min);
@@ -175,6 +182,10 @@ mod tests {
         let seeds = vec![vec![0.9, 0.1], vec![0.75, 0.75]];
         let top = loop { let t = tries(&[0.25, 0.2], &seeds, 150, &|k| seen.get(k).copied()); for x in &t.points[seen.len()..] { seen.push(two(x)) } if t.over { break seen.iter().copied().fold(f64::MIN, f64::max) } };
         assert!(top > 1.9999, "{top}");
+        // A hill that is only there close by: everything farther off fails.
+        let (x, _, n) = best(&[0.45, 0.45, 0.45, 0.45], 250, &|x| { let far = x.iter().map(|v| (v - 0.5).powi(2)).sum::<f64>(); if far > 0.015 { f64::NEG_INFINITY } else { -far } });
+        println!("{x:.4?} in {n} tries, most of them failures at first");
+        assert!(x.iter().all(|v| (v - 0.5).abs() < 0.005));
         let (x, _, n) = best(&[0.2, 0.2], 300, &|x| if (x[0] * 7.).fract() > 0.7 { f64::NEG_INFINITY } else { -(x[0] - 0.62).powi(2) - (x[1] - 0.6).powi(2) });
         println!("{x:.4?} in {n} tries");
         assert!((x[0] - 0.62).abs() < 0.01 && (x[1] - 0.6).abs() < 0.01);

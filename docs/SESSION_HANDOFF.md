@@ -21,6 +21,8 @@ comparisons, rankings, searches and four-stage ledger, on the command line and i
 - `ledger.rs`: release, convert, expand, detach (`docs/LEDGER.md`). Efficiency is given twice: of all power released, and of what a nozzle could steer.
 - A cause carries a key that says when two engines share it; shared causes move together in a comparison.
 - Walls can be cones, bells, drawn, plugs, or measured points (`{"points": {"wall": [[z, r], ...], "error": 0.004}}`).
+- `Answer::trouble()` says why an answer must not be used (`docs/LEDGER.md`, "Answers that are refused"). Searches found two old faults on their first day; let them
+  loose on wide ranges after every change to a model (bells, drawn walls, spikes, plasmas), and look for answers that are too good.
 - `crucible search ENGINE.json` looks for the best wall, or with `--over` the best values of any inputs of any family. `crucible rank` marks engines that cannot be told from the best.
 
 ## Working on it
@@ -43,7 +45,8 @@ comparisons, rankings, searches and four-stage ledger, on the command line and i
 
 ## Next
 1. The chemical misses above (heat in quiet nozzles, thrust and flow at area ratio 1025, 29 degree cones, soot): see the README of each folder in `docs/validation/`.
-2. **The map:** efficiency against energy per kilogram, every family on the same axes, with the best shape a search finds at each point. The pieces exist (`energy_per_kg`, `search`, `rank`).
+2. **The map** (built: "All engines" in the window; `Kind::Frontier` searches for the best shape at every step of one input). What it still lacks is the engines: fusion, hydrogen-heated
+   antimatter, quoted Hall and ion thrusters, and a choice by Ben of what each family holds fixed.
 3. Early January: a second plasma medium with free ions and tied electrons, which opens the comparison with laboratory magnetic nozzles.
 4. Hydrogen-heated antimatter, then mirrors and field-reversed fusion, then pulsed fusion (`docs/SCOPE.md` section 9).
 5. Aerospikes: a hot test with a printed contour (AD0384856, AD0380190, AD0383260 refuse automatic access; Ben would have to fetch them). Cooling for spikes: `cooling.rs` finds the throat as the smallest radius, which fails there.
