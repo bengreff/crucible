@@ -200,15 +200,18 @@ pub fn searching(ui: &mut egui::Ui, lab: &mut Lab, r: &Arc<Record>) {
     let Kind::Search { over, by, tries, .. } = &r.run.kind else { return };
     let steps = lab.desk.steps(r);
     let climb = r.climb();
-    let Some((q, best)) = case::quantity(&by.quantity).zip(top(r, &steps, by)) else { empty(ui, r); return };
+    // Once the best has been solved whole, it is the engine that was solved.
+    let Some((q, best)) = case::quantity(&by.quantity).zip(steps.iter().find(|s| s.key == "a" && r.parts.contains_key("a")).or_else(|| top(r, &steps, by))) else { empty(ui, r); return };
+    let other = lab.desk.foreign;
     let (f, u) = q.shown;
     let start = r.parts.get("try 0").and_then(|p| p.central(q.key)).map(|v| f * v);
-    let now = f * r.parts[&best.key].central(q.key).unwrap_or(f64::NAN);
+    // Compared with the start on the grid both were tried on.
+    let now = climb.last().map_or(f64::NAN, |v| f * v);
     let all = climb.iter().map(|v| f * v).enumerate().filter(|v| v.1.is_finite()).map(|(k, v)| (k as f64, [v; 3])).collect::<Vec<_>>();
     // It rises in steps, at the tries that found something better.
     let all: Vec<(f64, [f64; 3])> = all.iter().take(1).copied().chain(all.windows(2).flat_map(|w| [(w[1].0, w[0].1), w[1]])).collect();
     let lone = |name: &str, hue, at| Curve { name: name.into(), hue, band: false, dots: false, at };
-    let better = best.key != "try 0";
+    let better = best.key != "try 0" && best.at != steps[0].at;
     let mut curves = vec![lone("best so far", Hue::First, all.clone())];
     if let (Some(s), Some(e)) = (start, all.last()) { curves.push(lone("the start", Hue::Second, vec![(0., [s; 3]), (e.0, [s; 3])])); }
     let up = Lines { x: "Tries".into(), y: if u.is_empty() { q.name.into() } else { format!("{} ({u})", q.name) }, curves, ..Default::default() };
@@ -222,6 +225,7 @@ pub fn searching(ui: &mut egui::Ui, lab: &mut Lab, r: &Arc<Record>) {
             (_, State::Running) if done => format!("Nothing better after {} tries. Working out the error bands of the best and of the start.", climb.len()),
             _ => format!("{} of at most {tries} tries: {} {u} so far{gain}.", climb.len(), case::four(now)),
         });
+        if other { ui.colored_label(WARN, "Another version of the program made this search. What it found is shown as it was; run it again to have this version search."); }
         if done { match lab.desk.searched_out(r) { Some(true) => { ui.colored_label(DIM, "It ended because nothing got better any more."); } Some(false) => { ui.colored_label(WARN, "The tries ran out while it was still getting better. Allow more under \"Change the settings\"."); } None => {} } }
         if both.is_some() { ui.colored_label(DIM, format!("Found in {} tries{gain} on the coarser grid of the search.", climb.len())); }
         ui.horizontal(|ui| {
@@ -265,9 +269,10 @@ pub fn frontier(ui: &mut egui::Ui, lab: &mut Lab, r: &Arc<Record>) {
     let (f, u) = q.shown;
     let ((k, unit), many) = (case::people(i.unit), steps.iter().filter(|s| s.key.contains("try ") && r.parts.contains_key(&s.key)).count());
     let best: Vec<(&Step, &Part, [f64; 3])> = steps.iter().filter(|s| s.key.starts_with("best ")).filter_map(|s| { let p = r.parts.get(&s.key)?; Some((s, p, p.values.get(q.key)?.map(|v| f * v))) }).collect();
+    if many == 0 { empty(ui, r); return }
     egui::ScrollArea::vertical().show(ui, |ui| {
         ui.heading(if r.state == State::Done { format!("The best shape at {} values of the {}", best.len(), i.name.to_lowercase()) } else { format!("{} of {} values done, after {many} tries", best.len(), along.points) });
-        ui.colored_label(DIM, format!("At every value a search of its own, of at most {tries} tries, looks for the shape with the {} {}.", if by.least { "least" } else { "most" }, q.name.to_lowercase()));
+        ui.colored_label(DIM, format!("At every value a search of its own, of at most {tries} tries, looks for the shape with the {} {}.", if by.least { "least" } else { "most" }, case::said(q)));
         if best.is_empty() { ui.add_space(8.); ui.label("The first value is still being searched."); return }
         let name = |s: &Step| format!("{} {unit}", plain(k * s.at[0])).trim_end().to_string();
         let tint = |n: usize| { let c = crate::view::color(0.25 + 0.6 * n as f32 / (along.points.max(2) - 1) as f32); Hue::Rgb(c.map(|v| (v * 255.) as u8)) };
@@ -288,9 +293,10 @@ pub fn frontier(ui: &mut egui::Ui, lab: &mut Lab, r: &Arc<Record>) {
             if let (0, true, Some(h)) = (n, resp.clicked(), resp.interact_pointer_pos()) { if let Some(b) = best.iter().min_by(|x, y| { let d = |b: &(&Step, &Part, [f64; 3])| (a.min.x + p.at(k * b.0.at[0], b.2[0])[0] - h.x).abs(); d(x).total_cmp(&d(y)) }) { lab.desk.point = Some(b.0.key.clone()); } }
         } });
         ui.add_space(8.);
-        egui::Grid::new("best").num_columns(over.len() + 2).striped(true).spacing([16., 4.]).show(ui, |ui| {
+        if lab.desk.foreign { ui.colored_label(WARN, "Another version of the program made these searches. What they found is shown as it was; run them again to have this version search."); }
+        egui::ScrollArea::horizontal().id_salt("best shapes").show(ui, |ui| egui::Grid::new("best").num_columns(over.len() + 2).striped(true).spacing([16., 4.]).show(ui, |ui| {
             ui.scope(|ui| { ui.set_max_width(120.); ui.add(egui::Label::new(RichText::new(i.name).color(DIM)).wrap()); });
-            ui.colored_label(DIM, if u.is_empty() { q.name.to_string() } else { format!("{} ({u})", q.name) });
+            ui.scope(|ui| { ui.set_max_width(105.); ui.add(egui::Label::new(RichText::new(if u.is_empty() { q.name.to_string() } else { format!("{} ({u})", q.name) }).color(DIM)).wrap()); });
             for s in over { let t = r.run.engine.input(&s.input).map_or(String::new(), |i| { let u = case::people(i.unit).1; if u.is_empty() { i.name.into() } else { format!("{} ({u})", i.name) } }); ui.scope(|ui| { ui.set_max_width(105.); ui.add(egui::Label::new(RichText::new(&t).color(DIM)).wrap()); }); }
             ui.end_row();
             for (s, _, v) in &best {
@@ -303,7 +309,7 @@ pub fn frontier(ui: &mut egui::Ui, lab: &mut Lab, r: &Arc<Record>) {
                 }
                 ui.end_row();
             }
-        });
+        }));
         ui.colored_label(DIM, "Click a value to read that engine on the right. A yellow number stands at the end of the range that was searched, so a better shape may lie beyond it.");
     });
 }

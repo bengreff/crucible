@@ -7,9 +7,50 @@ use std::ops::RangeInclusive;
 
 const LABEL: f32 = 122.;
 /// A line with its name at the left and the controls beside it.
+/// What a name on the left means, for someone who meets it for the first time.
+fn hint(name: &str) -> Option<&'static str> {
+    Some(match name {
+        "Mixture ratio" => "Kilograms of oxidizer for each kilogram of fuel",
+        "Chamber pressure" => "Pressure of the hot gas before it reaches the throat",
+        "Gas temperature" => "How hot the reactor makes the gas",
+        "Throat radius" => "Half the width of the narrowest place, where the gas reaches the speed of sound",
+        "Contraction ratio" => "Area of the chamber over area of the throat",
+        "Chamber length" => "Length of the straight part of the chamber, in throat radii",
+        "Expansion ratio" => "Area of the exit over area of the throat. A larger one turns more heat into speed, but in air the flow may leave the wall",
+        "Nozzle length" => "As a share of a 15 degree cone's with the same throat and exit",
+        "Start angle" => "Angle of the wall just after the throat",
+        "End angle" => "Angle of the wall at the exit",
+        "Half angle" => "Angle between the wall and the axis",
+        "Spike kept" => "How much of the full spike is built; the rest is cut off",
+        "Throat tilt" => "How far the ring-shaped throat points toward the axis",
+        "Converging angle" => "How steeply the chamber narrows toward the throat",
+        "Throat curve before" => "How gently the wall curves on the chamber's side of the throat, as a radius",
+        "Throat curve after" => "How gently the wall curves on the nozzle's side of the throat, as a radius",
+        "Wall temperature" => "Temperature of the wall where the gas touches it",
+        "Oxidizer drop" | "Fuel drop" => "Pressure lost on the way through the injector, as a share of the chamber pressure",
+        "Elements" => "How many separate sprays the injector has",
+        "Injector" => "What sprays the propellants into the chamber. It decides how completely they mix and burn",
+        "Altitude" => "Height above the ground, for the pressure of the air outside",
+        "Plasma temperature" => "Of ions and electrons together, where the plasma enters. 1 eV is 11,600 K",
+        "Plasma radius" => "Half the width of the plasma where it enters",
+        "Peak field on axis" => "The strongest magnetic field on the axis. With coils, changing it changes all their currents alike",
+        "Field at entrance" => "The magnetic field where the plasma enters. Changing it changes all coil currents alike",
+        "Plasma enters at" => "Its place on the axis, measured like the places of the coils",
+        "Coil radius" => "Radius of the first coil. Its current changes with it, so that the field stays the same",
+        "Length followed" => "How far downstream the plasma is followed",
+        "Antiprotons used" => "Micrograms annihilated every second, each with as much ordinary hydrogen",
+        "Place of annihilation" => "How far along the nozzle matter and antimatter meet, counted from the strong end of the field",
+        "Inner radius" => "Radius of the open space inside the coils. Particles that go farther out are lost",
+        "Grids chosen" => "Finer grids give better numbers and take longer",
+        "Numbers on" => "Which computer works out the numbers and their band",
+        "Time" => "How long the finer answer and its band may take",
+        "Graphics chip" => "How much of it the finer picture may use",
+        _ => return None,
+    })
+}
 pub fn named<R>(ui: &mut egui::Ui, name: &str, f: impl FnOnce(&mut egui::Ui) -> R) -> R {
     ui.horizontal(|ui| {
-        ui.allocate_ui_with_layout(egui::vec2(LABEL, 18.), egui::Layout::left_to_right(egui::Align::Center), |ui| { ui.set_min_width(LABEL); ui.add(egui::Label::new(name).truncate().selectable(false)); });
+        ui.allocate_ui_with_layout(egui::vec2(LABEL, 18.), egui::Layout::left_to_right(egui::Align::Center), |ui| { ui.set_min_width(LABEL); let r = ui.add(egui::Label::new(name).truncate().selectable(false).sense(egui::Sense::hover())); if let Some(t) = hint(name) { r.on_hover_text(t); } });
         f(ui)
     }).inner
 }
@@ -25,7 +66,7 @@ pub fn number(ui: &mut egui::Ui, v: &mut f64, span: (f64, f64, bool), limits: Ra
     if ui.add(egui::Slider::new(&mut s, span.0..=span.1).logarithmic(span.2).show_value(false).clamping(SliderClamping::Never)).changed() { let d = 10f64.powf(s.abs().max(1e-9).log10().floor() - 2.); *v = (s / d).round() * d; }
     *v != was
 }
-fn short(i: &Input) -> &str { match i.key { "chamber_length" => "Chamber length", "nozzle_half_angle" => "Half angle", "spike_length" => "Spike kept", "spike_tilt" => "Throat tilt", "drop_oxidizer" => "Oxidizer drop", "drop_fuel" => "Fuel drop", "elements" => "Elements", "bell_start" => "Start angle", "bell_end" => "End angle", "temperature_ev" => "Plasma temperature", "plasma_radius_mm" => "Plasma radius", "coil_radius_mm" => "Coil radius", "field_t" => "Peak field on axis", _ => i.name } }
+fn short(i: &Input) -> &str { match i.key { "chamber_length" => "Chamber length", "nozzle_half_angle" => "Half angle", "spike_length" => "Spike kept", "spike_tilt" => "Throat tilt", "drop_oxidizer" => "Oxidizer drop", "drop_fuel" => "Fuel drop", "elements" => "Elements", "bell_start" => "Start angle", "bell_end" => "End angle", "temperature_ev" => "Plasma temperature", "plasma_radius_mm" => "Plasma radius", "coil_radius_mm" => "Coil radius", "field_t" if i.name.contains("enters") => "Field at entrance", "field_t" => "Peak field on axis", _ => i.name } }
 /// One input of the engine, with its give-or-take.
 pub fn input(ui: &mut egui::Ui, c: &mut Case, key: &str) {
     let Some((i, v)) = c.input(key).and_then(|i| Some((i, i.get(c)?))) else { return };
@@ -170,9 +211,9 @@ const ELEMENTS: [(Element, &str); 6] = [(Element::ShearCoax, "Shear coaxial"), (
 fn injector(ui: &mut egui::Ui, c: &mut Case, b: Option<&Burning>) {
     let Some(s) = c.gas_mut() else { return };
     let hydrogen = matches!(&s.feed, Feed::Burned { fuel, .. } if fuel.keys().all(|k| k.starts_with("H2(") || k == "H2"));
-    let (average, measured) = ("Unknown (average of its class)", "Measured");
+    let (average, measured) = ("Not known: an average one", "Measured");
     let name = if s.burning.is_some() { measured } else { s.injector.as_ref().map_or(average, |j| ELEMENTS.iter().find(|e| e.0 == j.element).unwrap().1) };
-    named(ui, "Burning from", |ui| egui::ComboBox::from_id_salt("element").width(ui.available_width() - 8.).selected_text(name).show_ui(ui, |ui| {
+    named(ui, "Injector", |ui| egui::ComboBox::from_id_salt("element").width(ui.available_width() - 8.).selected_text(name).show_ui(ui, |ui| {
         if ui.selectable_label(name == average, average).clicked() { (s.injector, s.burning) = (None, None); }
         ui.weak("Computed from the injector");
         for (e, n) in ELEMENTS { if ui.selectable_label(name == n, n).clicked() { s.burning = None; match &mut s.injector { Some(j) => j.element = e, None => s.injector = Some(Injector::new(e, if hydrogen { GasSide::Fuel } else { GasSide::None })) } } }
@@ -184,7 +225,7 @@ fn injector(ui: &mut egui::Ui, c: &mut Case, b: Option<&Burning>) {
         (b[1], b[2]) = (b[1].min(b[0]), b[2].max(b[0]));
         return;
     }
-    let Some(j) = &mut s.injector else { ui.colored_label(DIM, "Pick a type to compute how completely it burns."); return };
+    let Some(j) = &mut s.injector else { ui.colored_label(DIM, "Pick a type to work out how completely it burns."); return };
     let mut n = j.elements.map(|v| v as f64);
     maybe(ui, "Elements", &mut n, b.map_or(200., |b| b.elements as f64), (1., 3000., true), "");
     j.elements = n.map(|v| v.round().max(1.) as usize);
@@ -365,7 +406,7 @@ fn compute(ui: &mut egui::Ui, lab: &mut Lab) {
     *cores = (*cores).min(max);
     named(ui, "Processor cores", |ui| ui.add(egui::Slider::new(cores, 1..=max)));
     let mut pct = c.gpu_share * 100.;
-    if named(ui, "Graphics chip", |ui| ui.add(egui::Slider::new(&mut pct, 10.0..=100.).step_by(5.).suffix("%"))).changed() { c.gpu_share = pct / 100.; }
+    if named(ui, "Graphics chip", |ui| ui.add(egui::Slider::new(&mut pct, 10.0..=100.).step_by(5.).custom_formatter(|v, _| format!("{v:.0}")).suffix("%"))).changed() { c.gpu_share = pct / 100.; }
     if lab.compute.away && lab.compute.auto { ui.colored_label(DIM, "backhouse measures this engine, then picks the grids. The job stays there if this Mac sleeps; the pictures are made here."); }
     else if let Some(p) = &lab.plan { ui.colored_label(DIM, format!("Numbers on {} cells across, {}. Resolved flow on {fine}.", p.nr, if p.band_nr > 0 { format!("error runs on {}", p.band_nr) } else { "no error runs".into() })); }
 }

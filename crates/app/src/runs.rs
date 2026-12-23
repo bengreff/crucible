@@ -45,6 +45,8 @@ pub struct Desk {
     pub by: Option<Goal>,
     /// The steps and the ranking of a record: they take some work, so they are kept until it changes.
     steps: Option<(Arc<Record>, Arc<Vec<Step>>, Option<bool>)>,
+    /// Whether another version of the program searched here in another way.
+    pub foreign: bool,
     places: Option<(Arc<Record>, Goal, Arc<Vec<Place>>)>,
     rows: Option<(u64, bool, Arc<Vec<Listed>>)>,
     looked: Instant,
@@ -58,7 +60,7 @@ impl Desk {
             Ok(s) => (s, None),
             Err(e) => { let t = std::env::temp_dir().join("crucible-queue"); (Shelf::open(&t).expect("a folder for temporary files"), Some(format!("Runs cannot be kept in {} ({e}); they go to {} for now.", folder.display(), t.display()))) }
         };
-        Self { on: false, whole: false, chart: true, shelf, pick: None, other: None, opened: None, opening: None, quantity: 0, point: None, asking: None, unlocked: None, said, seen: [None, None], by: None, steps: None, places: None, rows: None, looked: Instant::now() }
+        Self { on: false, whole: false, chart: true, shelf, pick: None, other: None, opened: None, opening: None, quantity: 0, point: None, asking: None, unlocked: None, said, seen: [None, None], by: None, steps: None, foreign: false, places: None, rows: None, looked: Instant::now() }
     }
     /// Keep the runs going. True if a new picture has come in.
     pub fn tick(&mut self) -> bool {
@@ -76,7 +78,7 @@ impl Desk {
         self.seen[slot].as_ref().map(|s| s.1.clone())
     }
     pub fn steps(&mut self, r: &Arc<Record>) -> Arc<Vec<Step>> {
-        if self.steps.as_ref().is_none_or(|s| !Arc::ptr_eq(&s.0, r)) { self.steps = Some((r.clone(), Arc::new(r.steps()), r.searched_out())); }
+        if self.steps.as_ref().is_none_or(|s| !Arc::ptr_eq(&s.0, r)) { let (v, other) = as_solved(r); self.steps = Some((r.clone(), Arc::new(v), if other { None } else { r.searched_out() })); self.foreign = other; }
         self.steps.as_ref().unwrap().1.clone()
     }
     /// Whether a search had stopped getting better when it ended.
@@ -100,10 +102,10 @@ impl Desk {
         (self.pick, self.point, self.other, self.asking, self.unlocked, self.chart, self.by) = (Some(id.into()), None, None, None, None, true, None);
     }
     /// Work out the flow inside one engine of a run again, for the picture. The solver always gives the same answer, so nothing needs storing.
-    pub fn look_inside(&mut self, r: &Record, key: &str) {
-        let all = r.steps();
+    pub fn look_inside(&mut self, r: &Arc<Record>, key: &str) {
+        let all = self.steps(r);
         let many = all.len() > 1;
-        let Some(s) = all.into_iter().find(|s| s.key == key) else { return };
+        let Some(s) = all.iter().find(|s| s.key == key).cloned() else { return };
         if self.opened.as_ref().is_some_and(|o| o.id == r.id && o.key == key) { self.chart = false; return }
         let full = r.plan.map_or(24, |p| p.nr);
         // Up to 48 cells across takes seconds; the picture gains nothing from more.
@@ -118,6 +120,19 @@ impl Desk {
     }
 }
 
+/// A record's steps with the engines that were really solved. A record keeps the values it found, but works the engines of a search out again,
+/// and a later version may search differently. Where the whole answer was kept, its own engine counts; true if any of them differs.
+fn as_solved(r: &Record) -> (Vec<Step>, bool) {
+    let mut other = false;
+    let over: Vec<&str> = match &r.run.kind { Kind::Search { over, .. } => over.iter().map(|s| s.input.as_str()).collect(), Kind::Frontier { along, over, .. } => std::iter::once(along.input.as_str()).chain(over.iter().map(|s| s.input.as_str())).collect(), _ => return (r.steps(), false) };
+    let v = r.steps().into_iter().map(|mut s| {
+        let Some(e) = r.parts.get(&s.key).and_then(|p| p.full.as_ref()).map(|a| &a.engine) else { return s };
+        let near = |k: &&str| match (e.input(k).and_then(|i| i.get(e)), s.engine.input(k).and_then(|i| i.get(&s.engine))) { (Some(a), Some(b)) => (a - b).abs() <= 1e-9 * a.abs().max(b.abs()), (a, b) => a.is_none() && b.is_none() };
+        if !over.iter().all(near) { other = true; s.at = over.iter().map(|k| e.input(k).and_then(|i| i.get(e)).unwrap_or(f64::NAN)).collect(); s.engine = e.clone(); }
+        s
+    }).collect();
+    (v, other)
+}
 /// Put the engine on the controls onto the list.
 pub fn add(lab: &mut Lab) {
     let spec = lab.now.clone();
@@ -208,10 +223,23 @@ fn vary(ui: &mut egui::Ui, salt: &str, v: &mut Vary, s: &Case, most: usize) {
     ui.horizontal(|ui| controls::vary_ends(ui, v, s, most));
 }
 
+/// What each kind of run does.
+fn what(name: &str) -> &'static str {
+    match name {
+        "one engine" => "Solve this engine, with or without its error band",
+        "sweep" => "Take one input through a range and draw a curve",
+        "map" => "Take two inputs through their ranges and color a chart",
+        "assumption audit" => "What each simplification that textbooks make would do to the answer",
+        "comparison" => "This engine against another, with an error band on the difference",
+        "ranking" => "Put several engines in order, and mark those that cannot be told from the best",
+        "search" => "Change several inputs at once to find the best engine",
+        _ => "Take one input through a range, and find the best shape at each of its values",
+    }
+}
 fn settings(ui: &mut egui::Ui, lab: &mut Lab, r: &Record, run: &mut Run) {
     ui.strong("What to do");
     let here = run.kind.name();
-    let pick = |ui: &mut egui::Ui, name: &str, run: &mut Run, make: &dyn Fn(&Run) -> Option<Kind>| if ui.selectable_label(here == name, name).clicked() && here != name { if let Some(k) = make(run) { run.kind = k; } };
+    let pick = |ui: &mut egui::Ui, name: &str, run: &mut Run, make: &dyn Fn(&Run) -> Option<Kind>| if ui.selectable_label(here == name, name).on_hover_text(what(name)).clicked() && here != name { if let Some(k) = make(run) { run.kind = k; } };
     // A sweep starts with the expansion ratio or the magnetic field, or whatever a family lists first; a map with its first two inputs.
     let of = |s: &Case, n: usize| s.input("expansion").or_else(|| s.input("field_t")).or_else(|| s.inputs().next()).and_then(|i| Vary::new(i, s, n));
     let two = |s: &Case| { let mut v = s.inputs().filter_map(|i| Vary::new(i, s, 9)); Some((v.next()?, v.next()?)) };
@@ -223,8 +251,8 @@ fn settings(ui: &mut egui::Ui, lab: &mut Lab, r: &Record, run: &mut Run) {
         pick(ui, "comparison", run, &|r| Some(Kind::Compare { with: Box::new(r.engine.clone()), with_assume: r.assume.clone(), one_injector: None }));
         let pinned = lab.pinned.as_ref().map(|p| p.case.clone());
         pick(ui, Kind::Rank { others: vec![], by: Goal::default() }.name(), run, &|r| { let mut c = pinned.clone().unwrap_or_else(|| lab.now.clone()); if c.name() == r.engine.name() { let t = format!("{} (other)", c.name()); c.rename(t); } Some(Kind::Rank { others: vec![c], by: Goal::default() }) });
-        if ui.selectable_label(matches!(run.kind, Kind::Search { .. }), Kind::Search { over: vec![], by: Goal::default(), tries: 0, seeds: vec![] }.name()).clicked() && !matches!(run.kind, Kind::Search { .. }) { if let Some((c, k)) = crate::rank::search(run) { (run.engine, run.kind) = (c, k); } }
-        if ui.selectable_label(here == "best shapes", "best shapes").on_hover_text("One input goes through a range, and at each of its values the best of the others is looked for").clicked() && here != "best shapes" { if let Some((c, k)) = crate::rank::best_at(&run.engine, None) { (run.engine, run.kind) = (c, k); } }
+        if ui.selectable_label(matches!(run.kind, Kind::Search { .. }), Kind::Search { over: vec![], by: Goal::default(), tries: 0, seeds: vec![] }.name()).on_hover_text(what("search")).clicked() && !matches!(run.kind, Kind::Search { .. }) { if let Some((c, k)) = crate::rank::search(run) { (run.engine, run.kind) = (c, k); } }
+        if ui.selectable_label(here == "best shapes", "best shapes").on_hover_text(what("best shapes")).clicked() && here != "best shapes" { if let Some((c, k)) = crate::rank::best_at(&run.engine, None) { (run.engine, run.kind) = (c, k); } }
     });
     let s = run.engine.clone();
     match &mut run.kind {
@@ -414,7 +442,7 @@ fn chart(ui: &mut egui::Ui, make: impl Fn(&Space) -> (Figure, Plane)) -> (egui::
 
 fn center(ui: &mut egui::Ui, lab: &mut Lab) {
     let Some(r) = lab.desk.picked() else {
-        ui.centered_and_justified(|ui| ui.colored_label(DIM, "A run is one job: an engine with its error band, a sweep of one input, a map of two,\nan audit of the assumptions, or a comparison of two engines."));
+        ui.centered_and_justified(|ui| ui.colored_label(DIM, "A run is one job: solving an engine with its error band, taking an input through a range,\ncomparing or ranking engines, or searching for the best one."));
         return;
     };
     let other = lab.desk.record(1);
