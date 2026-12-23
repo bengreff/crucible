@@ -72,12 +72,18 @@ fn burning_class_ignores_storage() {
 fn a_long_solve_can_be_stopped() {
     use std::{sync::atomic::{AtomicBool, Ordering}, time::{Duration, Instant}};
     let spec: crucible::spec::Spec = serde_json::from_str(include_str!("../../../engines/hydrogen-oxygen.json")).unwrap();
+    let go = |nr, stop| { let t = Instant::now(); (assess_as(&(&spec).into(), &Assumptions::default(), &crucible::plan::Plan { nr, band_nr: 0, cores: 2, seconds: 0. }, Watch { stop, tell: None }), t.elapsed()) };
+    // The gas tables are built first: they are shared, and take their time whoever asks. Then a small solve is the yardstick, so that a machine
+    // busy with other things is held to its own pace.
+    go(8, None).0.unwrap();
+    let small = go(24, None).1;
     let stop: &'static AtomicBool = Box::leak(Box::new(AtomicBool::new(false)));
     std::thread::spawn(move || { std::thread::sleep(Duration::from_millis(800)); stop.store(true, Ordering::Relaxed); });
-    let t = Instant::now();
-    let r = assess_as(&spec.into(), &Assumptions::default(), &crucible::plan::Plan { nr: 64, band_nr: 0, cores: 2, seconds: 0. }, Watch { stop: Some(stop), tell: None });
+    let (r, took) = go(96, Some(stop));
     assert_eq!(r.err().as_deref(), Some("stopped"));
-    assert!(t.elapsed() < Duration::from_secs(8), "took {:?}", t.elapsed());
+    // Left alone it would take some sixty times the small one.
+    println!("small {small:.1?}, stopped after {took:.1?}");
+    assert!(took < Duration::from_secs(1) + 5 * small, "took {took:?}, a small solve {small:?}");
 }
 
 /// A known bell measured at a few places and given back as points: the same wall and the same engine. With the reading error of a

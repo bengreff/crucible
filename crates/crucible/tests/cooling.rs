@@ -128,8 +128,7 @@ fn a_bare_word_gives_a_working_design_quickly() {
         let c = Cooling::Regenerative(regen(fuel));
         solve(&c, &hot).unwrap();
         let w = solve(&c, &hot).unwrap();
-        // The best of several tries: a busy machine slows some of them, never speeds one up.
-        let ms = (0..8).map(|_| { let t = std::time::Instant::now(); solve(&c, &hot).unwrap(); t.elapsed().as_secs_f64() * 1e3 }).fold(f64::MAX, f64::min);
+        let ms = (0..8).map(|_| { let t = cost(); solve(&c, &hot).unwrap(); (cost() - t) * 1e3 }).fold(f64::MAX, f64::min);
         let fixed = Cooling::Regenerative(w.built[0].clone());
         let t = std::time::Instant::now();
         solve(&fixed, &hot).unwrap();
@@ -226,4 +225,10 @@ fn propellant_returns_its_heat() {
     assert!(held > 1.008 * lost);
     assert!((hydrogen / held - 1.).abs() < 0.003, "{hydrogen} against {held}");
     assert!((water / lost - 1.).abs() < 0.003, "{water} against {lost}");
+}
+/// Processor time of this thread [s]: what the work costs, however many other programs share the machine.
+fn cost() -> f64 {
+    let mut t = libc::timespec { tv_sec: 0, tv_nsec: 0 };
+    assert_eq!(unsafe { libc::clock_gettime(libc::CLOCK_THREAD_CPUTIME_ID, &mut t) }, 0);
+    t.tv_sec as f64 + 1e-9 * t.tv_nsec as f64
 }
