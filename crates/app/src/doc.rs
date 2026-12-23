@@ -32,7 +32,7 @@ impl Doc {
 /// What is kept between one start and the next.
 #[derive(Serialize, Deserialize, Default)]
 #[serde(default)]
-struct Session { engine: Option<Case>, assume: Assumptions, file: Option<PathBuf>, saved: Option<Case>, recent: Vec<PathBuf>, km: f64, vacuum: bool, compute: Option<Compute>, paper: Paper, shown: Option<String>, tracers: bool, /** The last finished answer and the version that worked it out. */ done: Option<Box<Assessment>>, by: String, welcome: bool }
+struct Session { engine: Option<Case>, assume: Assumptions, file: Option<PathBuf>, saved: Option<Case>, recent: Vec<PathBuf>, km: f64, vacuum: bool, compute: Option<Compute>, paper: Paper, shown: Option<String>, tracers: bool, /** The last finished answer and the version that worked it out. */ done: Option<Box<Assessment>>, by: String, welcome: bool, /** What is left off the chart of all engines, and which efficiency it shows. */ left_off: std::collections::BTreeSet<String>, steerable: bool }
 pub fn session_file() -> Option<PathBuf> {
     let home = PathBuf::from(std::env::var_os("HOME")?);
     Some(if cfg!(target_os = "macos") { home.join("Library/Application Support/CRUCIBLE/session.json") } else { home.join(".config/crucible/session.json") })
@@ -56,7 +56,7 @@ impl Lab {
             (self.assume, self.doc.file, self.doc.saved, self.doc.recent, self.km, self.vacuum, self.paper, self.tracers) = (s.assume, s.file, s.saved, s.recent, s.km, s.vacuum, s.paper, s.tracers);
             if let Some(c) = s.compute { self.compute = c; }
             if let Some(k) = s.shown { self.shown = k; }
-            self.welcome = s.welcome;
+            (self.welcome, self.overview.off, self.overview.steer) = (s.welcome, s.left_off, s.steerable);
             self.kept = s.done.map(|a| (*a, s.by == crate::export::version()));
         } else {
             let a = crate::guide::first();
@@ -68,7 +68,7 @@ impl Lab {
     /// Write down where the window stands, if anything has changed.
     pub fn remember(&mut self) {
         let Some(f) = &self.session else { return };
-        let s = Session { engine: Some(self.now.clone()), assume: self.assume.clone(), file: self.doc.file.clone(), saved: self.doc.saved.clone(), recent: self.doc.recent.clone(), km: self.km, vacuum: self.vacuum, compute: Some(self.compute), paper: self.paper, shown: Some(self.shown.clone()), tracers: self.tracers, done: self.got.as_ref().filter(|g| self.current(g) && !g.old).and_then(|g| g.full.clone()).map(Box::new), by: crate::export::version(), welcome: self.welcome };
+        let s = Session { engine: Some(self.now.clone()), assume: self.assume.clone(), file: self.doc.file.clone(), saved: self.doc.saved.clone(), recent: self.doc.recent.clone(), km: self.km, vacuum: self.vacuum, compute: Some(self.compute), paper: self.paper, shown: Some(self.shown.clone()), tracers: self.tracers, done: self.got.as_ref().filter(|g| self.current(g) && !g.old).and_then(|g| g.full.clone()).map(Box::new), by: crate::export::version(), welcome: self.welcome, left_off: self.overview.off.clone(), steerable: self.overview.steer };
         let t = serde_json::to_string_pretty(&s).unwrap_or_default();
         if t != self.remembered { let _ = put(f, &t); self.remembered = t; }
     }

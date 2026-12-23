@@ -111,7 +111,10 @@ pub fn all(ctx: &egui::Context, lab: &mut Lab) {
     let before = (lab.now.clone(), lab.assume.clone(), lab.km, lab.vacuum);
     let mut high = egui::Panel::top("menus").resizable(false).show(&mut root, |ui| bar::menus(ui, lab)).response.rect.height();
     let mut low = egui::Panel::bottom("status").resizable(false).show(&mut root, |ui| bar::status(ui, lab)).response.rect.height();
-    if lab.desk.on {
+    if lab.desk.on && lab.desk.whole {
+        let [left, right, top] = crate::overview::panels(&mut root, lab);
+        lab.panels = [left, right, low, high + top];
+    } else if lab.desk.on {
         let [left, right, top] = crate::runs::panels(&mut root, lab);
         lab.panels = [left, right, low, high + top];
     } else {

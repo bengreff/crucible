@@ -134,14 +134,30 @@ pub fn ticks(lo: f64, hi: f64, about: f64) -> Vec<f64> {
 #[derive(Clone, Copy, Debug)]
 pub struct Plane { pub min: At, pub max: At, pub x: (f64, f64), pub y: (f64, f64) }
 impl Plane {
-    fn new(f: &mut Figure, s: &Space, x: (f64, f64), y: (f64, f64), names: (&str, &str), right: f32, head: f32) -> Self {
+    fn new(f: &mut Figure, s: &Space, x: (f64, f64), y: (f64, f64), names: (&str, &str), right: f32, head: f32) -> Self { Self::with(f, s, x, y, names, right, head, false) }
+    /// The same with powers of ten along x, whose ends are given as powers.
+    pub fn log(f: &mut Figure, s: &Space, x: (f64, f64), y: (f64, f64), names: (&str, &str), head: f32) -> Self { Self::with(f, s, x, y, names, 1.5 * s.font, head, true) }
+    #[allow(clippy::too_many_arguments)]
+    fn with(f: &mut Figure, s: &Space, x: (f64, f64), y: (f64, f64), names: (&str, &str), right: f32, head: f32, log: bool) -> Self {
         let (u, g) = (s.u(), s.font);
         let ys = ticks(y.0, y.1, ((s.h - 70. * u) / (42. * u)) as f64);
         let left = ys.iter().map(|v| width(&tick(*v, y.1), g)).fold(2. * g, f32::max) + 9. * u + 1.5 * g;
         // A window too small to draw in must not turn the axes over.
         let (l, t) = (left.min(0.5 * s.w), (head + 7. * u).min(0.5 * s.h));
         let q = Plane { min: [l, t], max: [(s.w - right.max(12. * u)).max(l + 1.), (s.h - 2.9 * g).max(t + 1.)], x, y };
-        for v in ticks(x.0, x.1, ((q.max[0] - q.min[0]) / (66. * u)) as f64) { let a = q.at(v, y.0)[0]; f.line(vec![[a, q.min[1]], [a, q.max[1]]], 0.8 * u, Hue::Grid); f.text([a, q.max[1] + 4. * u], g, Hue::Text, 0, -1, tick(v, x.1)); }
+        let room = ((q.max[0] - q.min[0]) / (66. * u)) as f64;
+        if log && x.1 - x.0 >= 2. {
+            for v in ticks(x.0, x.1, room.min(x.1 - x.0)).into_iter().filter(|v| (v - v.round()).abs() < 1e-6) {
+                let a = q.at(v, y.0)[0];
+                f.line(vec![[a, q.min[1]], [a, q.max[1]]], 0.8 * u, Hue::Grid);
+                f.text([a + 0.3 * g, q.max[1] + 5. * u], g, Hue::Text, 1, -1, "10");
+                f.text([a + 0.35 * g, q.max[1] + 2. * u], 0.75 * g, Hue::Text, -1, -1, format!("{v:.0}"));
+            }
+        } else if log {
+            // Less than two powers of ten: round values, wherever they fall.
+            let (lo, hi) = (10f64.powf(x.0), 10f64.powf(x.1));
+            for v in ticks(lo, hi, room.min(8.)).into_iter().filter(|v| *v > 0.) { let a = q.at(v.log10(), y.0)[0]; f.line(vec![[a, q.min[1]], [a, q.max[1]]], 0.8 * u, Hue::Grid); f.text([a, q.max[1] + 4. * u], g, Hue::Text, 0, -1, tick(v, hi)); }
+        } else { for v in ticks(x.0, x.1, room) { let a = q.at(v, y.0)[0]; f.line(vec![[a, q.min[1]], [a, q.max[1]]], 0.8 * u, Hue::Grid); f.text([a, q.max[1] + 4. * u], g, Hue::Text, 0, -1, tick(v, x.1)); } }
         for v in ys { let a = q.at(x.0, v)[1]; f.line(vec![[q.min[0], a], [q.max[0], a]], 0.8 * u, Hue::Grid); f.text([q.min[0] - 5. * u, a], g, Hue::Text, 1, 0, tick(v, y.1)); }
         f.line(vec![[q.min[0], q.min[1]], [q.min[0], q.max[1]], [q.max[0], q.max[1]]], u, Hue::Axis);
         f.text([0.5 * (q.min[0] + q.max[0]), s.h - 1.5 * u], g, Hue::Text, 0, 1, names.0);

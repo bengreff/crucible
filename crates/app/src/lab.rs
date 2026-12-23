@@ -73,7 +73,7 @@ pub struct Lab {
     pub seen: Option<[f64; 4]>, pub refit: bool, /** The mouse is busy with the interface, not the picture. */ pub taken: bool,
     /// A picture of the cut-open engine wanted for a figure.
     pub snap: Option<Paper>,
-    pub memory: crate::shape::Memory, families: Vec<(Case, Assumptions)>, pub help: bool, pub guide: bool, /** Whether to greet someone new. */ pub welcome: bool,
+    pub memory: crate::shape::Memory, families: Vec<(Case, Assumptions)>, pub help: bool, pub guide: bool, pub overview: crate::overview::Overview, /** Whether to greet someone new. */ pub welcome: bool,
     /// A finished answer from a file or the last window, and whether this very version worked it out.
     pub kept: Option<(Assessment, bool)>,
     /// The list of runs, and what of it is on show.
@@ -90,7 +90,7 @@ impl Lab {
             doc: Doc::default(), session: None, remembered: String::new(), asked: None, answers: vec![], said: None, shown_file: None, paper: Paper::default(),
             sent: None, looking: LOOK, slow: 0., halt: Box::leak(Box::new(AtomicBool::new(false))), job: None, band: None, stop: Box::leak(Box::new(AtomicBool::new(false))), band_error: None, band_for: None, moved: Instant::now(), plan: None, pilot: None, got: None, pinned: None, versus: None, error: None,
             chip: Mutex::new(Chip::start()), asked_chip: vec![], fine: None, fine_for: None, progress: None, trouble: None, chip_name: String::new(), next_id: 1, pace: 5e7,
-            dock: Dock::Shape, curve: None, vary: None, vary_band: false, varied: None, probe: None, dirty: false, panels: [0.; 4], range: (0., 1.), seen: None, refit: false, taken: false, snap: None, memory: Default::default(), families: vec![], guide: false, welcome: false, kept: None, help: false, desk,
+            dock: Dock::Shape, curve: None, vary: None, vary_band: false, varied: None, probe: None, dirty: false, panels: [0.; 4], range: (0., 1.), seen: None, refit: false, taken: false, snap: None, memory: Default::default(), families: vec![], guide: false, overview: Default::default(), welcome: false, kept: None, help: false, desk,
         }
     }
     pub fn p_air(&self) -> f64 { if self.vacuum { 0. } else { air(self.km) } }
@@ -212,7 +212,9 @@ impl Lab {
         let again = asked && self.got.as_ref().is_some_and(|g| g.rough && self.current(g));
         if self.job.is_some() && !asked && self.looking == LOOK && self.got.as_ref().is_some_and(|g| g.rough) { self.halt.store(true, Ordering::Relaxed); }
         if self.job.is_none() && (!asked || again) {
-            self.looking = if self.slow > 0.7 && !again { ROUGH } else { LOOK };
+            // How long a kind of engine takes is not known before its first look.
+            let new = self.got.as_ref().is_none_or(|g| g.case.family() != self.now.family());
+            self.looking = if (new || self.slow > 0.7) && !again { ROUGH } else { LOOK };
             self.halt = Box::leak(Box::new(AtomicBool::new(false)));
             let (nr, halt) = (self.looking, self.halt);
             let (tx, rx) = mpsc::channel();
@@ -241,7 +243,7 @@ impl Lab {
         }
         let want = (&self.now, &self.assume, self.compute);
         let same_job = |w: &(Case, Assumptions, Compute)| w.0 == *want.0 && w.1 == *want.1 && same(&w.2, &want.2);
-        let ready = self.got.as_ref().is_some_and(|s| self.current(s)) && self.job.is_none();
+        let ready = self.got.as_ref().is_some_and(|s| self.current(s) && !s.rough) && self.job.is_none();
         let settled = self.moved.elapsed().as_secs_f64();
         // A solve for an engine or a budget no longer wanted gives up its cores.
         if self.band.is_some() && self.band_for.as_ref().is_some_and(|w| !same_job(w)) { self.stop.store(true, Ordering::Relaxed); }
@@ -275,7 +277,9 @@ impl Lab {
     /// Whether every answer for the engine on the controls is in.
     pub fn done(&self) -> bool { self.got.as_ref().is_some_and(|s| s.full.is_some() && self.current(s)) && (self.fine_now().is_some() || !self.resolves()) }
     /// Whether at least the quick answer is for the engine on the controls.
-    pub fn fresh_answer(&self) -> bool { self.got.as_ref().is_some_and(|s| self.current(s)) }
+    pub fn fresh_answer(&self) -> bool { self.got.as_ref().is_some_and(|s| self.current(s) && !s.rough) }
+    /// Whether there is any answer for it, a rougher one included.
+    pub fn any_answer(&self) -> bool { self.got.as_ref().is_some_and(|s| self.current(s)) }
     /// The resolved answer, if it is for the engine and altitude on show.
     pub fn fine_now(&self) -> Option<&Resolved> { self.fine.as_ref().filter(|f| self.resolves() && self.fine_for.as_ref() == Some(&self.now) && f.p_air == self.p_air()) }
     /// Thrust [N] and specific impulse [s] at the altitude on show. Attached: the steady solver's thrust less the air's push. Separated: only
@@ -311,6 +315,10 @@ impl Lab {
                 let isp = r.thrust / r.flow / crucible::G0;
                 if r.leaves.is_none() { say(Weight::Aside, format!("Cross-check: the resolved flow alone gives {isp:.1} s before {} and chemistry losses; the same from the steady solver is {:.1} s.", if s.burn.is_some() { "evaporation" } else { "burning" }, o.isp_vac / o.kinetic_factor * s.burn.as_ref().map_or(1., |b| b.isp_efficiency[0] / b.vaporization_efficiency))); }
                 if s.burn.is_some() { say(Weight::Aside, "Uneven mixing is drawn as rings, fuel-rich in the middle. A real injector scatters it in small streaks, so read the size of the unevenness from the picture, not its place.".into()); }
+            }
+            Some(_) => {
+                say(Weight::Untested, "The picture had not settled when the resolved flow was stopped, so do not read values off it.".into());
+                if !o.feels_air() && o.wall_p.last().is_some_and(|w| w.1 <= 0.35 * p) { say(Weight::Wrong, "The flow would leave the wall at this altitude. The resolved flow did not settle, so where it leaves and the thrust here are not known.".into()); }
             }
             None if !o.feels_air() && o.wall_p.last().is_some_and(|w| w.1 <= 0.35 * p) => say(Weight::Wrong, if self.resolves() { "The flow would leave the wall at this altitude. The resolved flow is working out where.".into() } else { "The flow would leave the wall at this altitude, which only the resolved flow of the full physics can work out.".into() }),
             _ => {}

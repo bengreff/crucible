@@ -28,7 +28,7 @@ impl Paper {
 pub struct Tag { pub name: String, pub settings: String, pub version: String, pub engine: String }
 const MARK: &str = "crucible-engine:";
 impl Tag {
-    fn sealed(&self) -> String { format!("{MARK}{};", B64.encode(&self.engine)) }
+    fn sealed(&self) -> String { if self.engine.is_empty() { return String::new() } format!("{MARK}{};", B64.encode(&self.engine)) }
     fn words(&self) -> String { format!("{}. Made with {} on {}.", self.settings.trim_end_matches('.'), self.version, today()) }
 }
 pub fn version() -> String { format!("crucible {} ({})", env!("CARGO_PKG_VERSION"), env!("CRUCIBLE_COMMIT")) }
