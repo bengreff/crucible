@@ -361,9 +361,16 @@ pub struct Answer {
     pub curves: Vec<Curve>,
     pub validity: Vec<Validity>,
     pub notes: Vec<Note>,
+    /// Set by a family that can tell its own answer is wrong: why.
+    pub refused: Option<String>,
     pub detail: Detail,
 }
 impl Answer {
+    /// Why this answer must not be used, if it must not: it never settled, the family refuses it, or it makes power out of nothing.
+    pub fn trouble(&self) -> Option<String> {
+        if !self.converged { return Some(format!("the flow did not settle for this shape ({} steps)", self.steps)) }
+        self.refused.clone().or_else(|| (self.ledger.eta() > 1.).then(|| format!("the answer gives {:.0}% of the power released, which is impossible: the model does not cover this engine", 100. * self.ledger.eta())))
+    }
     pub fn get(&self, key: &str) -> f64 { self.numbers.get(key).copied().unwrap_or(f64::NAN) }
     pub fn gas(&self) -> Option<&crate::engine::Outcome> { if let Detail::Gas(o) = &self.detail { Some(o) } else { None } }
     /// The inside, in surroundings of this pressure [Pa] where that makes a difference.

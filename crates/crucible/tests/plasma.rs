@@ -214,7 +214,7 @@ fn slender_plasma_balances_the_field() {
         let (flow, heat, total) = (r0 * u0 / b0, p0 / r0.powf(g), g / (g - 1.) * p0 / r0 + 0.5 * u0 * u0);
         let (mut worst, mut push, mut end) = (0f64, 0f64, 0.);
         for i in 1..o.mesh.ni {
-            let (z, rho, u, p, b) = at(i);
+            let (z, _, u, _, b) = at(i);
             // Density from pressure balance, on the side where the flow is faster than sound.
             let off = |rho: f64| { let p = heat * rho.powf(g); let u = (2. * (total - g / (g - 1.) * p / rho)).max(0.).sqrt(); let b = rho * u / flow; p + b * b / (2. * MU0) - outside(z).powi(2) / (2. * MU0) };
             let (mut lo, mut hi) = (1e-6 * r0, r0);

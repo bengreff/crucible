@@ -84,7 +84,7 @@ pub fn write(c: &Case) -> String { serde_json::to_string_pretty(c).unwrap_or_def
 /// The quick steady answer.
 pub fn quick(c: &Case, a: &Assumptions, outside: [f64; 4]) -> Result<Answer, String> {
     c.check()?;
-    match crucible::assess::solve(c, a, &Solve { nr: 12, outside, ..Default::default() }) { Ok(o) if o.converged => Ok(o), Ok(_) => Err("the flow did not settle for this shape".into()), Err(e) => Err(e) }
+    match crucible::assess::solve(c, a, &Solve { nr: 12, outside, ..Default::default() }) { Ok(o) => match o.trouble() { None => Ok(o), Some(t) => Err(t) }, Err(e) => Err(e) }
 }
 /// An engine in one line.
 pub fn line(c: &Case) -> String {

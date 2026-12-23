@@ -109,6 +109,9 @@ pub struct Outcome {
     pub chamber: State,
     pub inviscid_isp: f64,
     pub kinetic_factor: f64,
+    /// Thrust from what crosses the exit plane over the thrust from the forces on the walls, less one: two sums that agree as long as the wall
+    /// layer is thin beside the flow. Zero without friction, and for plug nozzles, whose jets end nowhere in particular.
+    pub two_sums: f64,
     pub layer: Vec<Station>,
     pub heat: f64,
     pub field: Field,
@@ -391,6 +394,7 @@ pub fn run(e: &Engine, s: &Settings) -> Outcome {
     let (mut outside, mut air, mut skies) = (vec![], vec![], vec![]);
     let mut base = None;
     let broken = std::cell::Cell::new(false);
+    let mut two_sums = 0.;
     // Share of the walls' heat that comes back with the propellant.
     let mut returned = 0.;
     let picture = |f: &Gasflow| -> Field {
@@ -503,6 +507,13 @@ pub fn run(e: &Engine, s: &Settings) -> Outcome {
         let real = place(&gas.isen, 0.).region;
         (thrust, base) = pushed(&flow, &real, &lines, 0.);
         mdot = -flow.through(Side::Inlet)[0];
+        if let (None, Some(l)) = (&e.plug, lines.first()) {
+            // The flow inside the layer carries this through the exit; the layer adds its pressure and lacks its momentum.
+            let n = l.at.len() - 1;
+            let along = { let (a, b) = (l.at[n - 1], l.at[n]); (b[0] - a[0]) / (b[0] - a[0]).hypot(b[1] - a[1]) };
+            let leaves = stream(&flow).0 + 2. * PI * l.at[n][1] * (l.p[n] * l.layer[n].disp - l.lacking[n] * along);
+            two_sums = leaves / thrust - 1.;
+        }
         if e.plug.is_some() {
             outside.push((0., thrust));
             for p in s.outside.iter().filter(|p| **p > 0.) {
@@ -608,6 +619,7 @@ pub fn run(e: &Engine, s: &Settings) -> Outcome {
         thrust_vac: thrust,
         mdot,
         isp_vac: thrust / mdot / G0,
+        two_sums,
         cstar: e.p0 * at / mdot,
         ledger,
         ideal_isp: one.isp_vac,

@@ -189,7 +189,7 @@ impl BeamedCore {
         if matches!(self.field, BeamField::Linear { .. }) { notes.push(Note::untested("The field is taken as falling evenly to nothing at the exit. Real coils leave a field outside; give the coils to see what that costs.")) }
         notes.push(Note::aside("Specific impulse counts the antimatter and the hydrogen it meets, and nothing else the ship may throw out."));
         let view = self.view(field, &w, &born, z0, z1);
-        Answer { numbers, ledger: l, converged: l.thrust.is_finite(), steps: PARTICLES, seconds: clock.elapsed().as_secs_f64(), profile: vec![], curves: self.curves(field, z0, z1), validity, notes, detail: Detail::Beam(Box::new(BeamOutcome { shares, momentum: mean, view })) }
+        Answer { refused: None, numbers, ledger: l, converged: l.thrust.is_finite(), steps: PARTICLES, seconds: clock.elapsed().as_secs_f64(), profile: vec![], curves: self.curves(field, z0, z1), validity, notes, detail: Detail::Beam(Box::new(BeamOutcome { shares, momentum: mean, view })) }
     }
     fn view(&self, field: &dyn Magnetic, w: &Rules, born: &dyn Fn(usize) -> Particle, z0: f64, z1: f64) -> View {
         let (nz, nr) = (72, 32);

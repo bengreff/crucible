@@ -53,9 +53,11 @@ pub enum Kind {
     Rank { others: Vec<Case>, #[serde(default)] by: Goal },
     /// Look for the best values of several inputs at once; then the best found against this engine, as a comparison.
     Search { over: Vec<Span>, #[serde(default)] by: Goal, tries: usize },
+    /// The best any shape achieves: one input taken through its range, with a search of its own at every value. `tries` is for each value.
+    Frontier { along: Vary, over: Vec<Span>, #[serde(default)] by: Goal, tries: usize },
 }
 impl Kind {
-    pub fn name(&self) -> &'static str { match self { Kind::Engine { .. } => "one engine", Kind::Sweep { .. } => "sweep", Kind::Map { .. } => "map", Kind::Audit => "assumption audit", Kind::Compare { .. } => "comparison", Kind::Rank { .. } => "ranking", Kind::Search { .. } => "search" } }
+    pub fn name(&self) -> &'static str { match self { Kind::Engine { .. } => "one engine", Kind::Sweep { .. } => "sweep", Kind::Map { .. } => "map", Kind::Audit => "assumption audit", Kind::Compare { .. } => "comparison", Kind::Rank { .. } => "ranking", Kind::Search { .. } => "search", Kind::Frontier { .. } => "best shapes" } }
 }
 /// The engine with its nozzle wall drawn by five numbers, and how far a search for a better wall may take each: from a little inside a straight
 /// cone to far outside any known bell, at the engine's own length and exit area. None for an engine without such a wall.
@@ -185,7 +187,11 @@ impl Run {
                 if others.is_empty() || others.len() > 199 { return Err("a ranking takes 2 to 200 engines".into()) }
                 for o in others { o.check().map_err(|e| format!("{}: {e}", o.name()))?; }
             }
-            Kind::Search { over, by, tries } => {
+            Kind::Search { over, by, tries } | Kind::Frontier { over, by, tries, .. } => {
+                if let Kind::Frontier { along, .. } = &self.kind {
+                    along.check(&self.engine)?;
+                    if over.iter().any(|s| s.input == along.input) { return Err(format!("{} cannot be both stepped through and searched", along.input)) }
+                }
                 by.check()?;
                 if over.is_empty() || over.len() > 12 { return Err("a search changes 1 to 12 inputs".into()) }
                 for (k, s) in over.iter().enumerate() {
@@ -207,9 +213,9 @@ impl Run {
     }
     pub fn cores(&self) -> usize { if self.cores == 0 { self.machine.cores() } else { self.cores } }
     /// Whether its engines come with error bands.
-    pub fn band(&self) -> bool { matches!(self.kind, Kind::Engine { band: true } | Kind::Sweep { band: true, .. } | Kind::Compare { .. } | Kind::Rank { .. } | Kind::Search { .. }) }
+    pub fn band(&self) -> bool { matches!(self.kind, Kind::Engine { band: true } | Kind::Sweep { band: true, .. } | Kind::Compare { .. } | Kind::Rank { .. } | Kind::Search { .. } | Kind::Frontier { .. }) }
     /// How many steps it takes, or at most takes.
-    pub fn size(&self) -> usize { if let Kind::Search { tries, .. } = self.kind { tries + 2 } else { self.steps().len() } }
+    pub fn size(&self) -> usize { match &self.kind { Kind::Search { tries, .. } => tries + 2, Kind::Frontier { along, tries, .. } => along.points * (tries + 1), _ => self.steps().len() } }
     /// The steps, in the order they are shown. A search's later steps depend on what the earlier ones found: `Record::steps` has them.
     pub fn steps(&self) -> Vec<Step> { self.steps_after(&BTreeMap::new()) }
     fn steps_after(&self, had: &BTreeMap<String, Part>) -> Vec<Step> {
@@ -232,26 +238,27 @@ impl Run {
             }).collect(),
             Kind::Rank { others, .. } => std::iter::once(&self.engine).chain(others).enumerate().map(|(k, c)| one(format!("engine {k}"), c.name().to_string(), vec![], c.clone(), self.assume.clone())).collect(),
             Kind::Search { over, by, tries } => {
-                let spans: Vec<(&Input, &Span)> = over.iter().filter_map(|s| Some((self.engine.input(&s.input)?, s))).collect();
-                let start: Vec<f64> = spans.iter().map(|(i, s)| (i.get(&self.engine).unwrap_or(s.from) - s.from) / (s.to - s.from)).collect();
-                let score = |k: usize| had.get(&format!("try {k}")).map(|p| p.central(&by.quantity).map_or(f64::NEG_INFINITY, |v| by.score(v)));
-                let (all, over) = search::tries(&start, *tries, &score);
-                let mut v: Vec<Step> = all.iter().enumerate().map(|(k, x)| {
-                    let at: Vec<f64> = x.iter().zip(&spans).map(|(x, (_, s))| s.from + x * (s.to - s.from)).collect();
-                    let mut c = self.engine.clone();
-                    if k > 0 { for (v, (i, _)) in at.iter().zip(&spans) { i.set(&mut c, *v) } }
-                    Step { band: false, whole: false, rough: true, ..one(format!("try {k}"), if k == 0 { "the start".into() } else { format!("try {k}") }, at, c, self.assume.clone()) }
-                }).collect();
-                let best = (0..v.len()).filter_map(|k| Some((k, score(k)?))).filter(|b| b.1.is_finite()).max_by(|a, b| a.1.total_cmp(&b.1).then(b.0.cmp(&a.0)));
-                if let (true, true, Some((k, _))) = (over, (0..v.len()).all(|k| score(k).is_some()), best) {
+                let (mut v, best) = self.tries(&self.engine, "", over, by, *tries, had);
+                if let Some(k) = best {
                     let mut c = v[k].engine.clone();
-                    c.rename(&format!("{}, best found", self.engine.name()));
-                    let at = v[k].at.clone();
-                    v.push(Step { whole: true, ..one("a".into(), c.name().to_string(), at, c, self.assume.clone()) });
+                    c.rename(format!("{}, best found", self.engine.name()));
+                    v.push(Step { whole: true, ..one("a".into(), c.name().to_string(), v[k].at.clone(), c, self.assume.clone()) });
                     v.push(Step { whole: true, ..one("b".into(), self.engine.name().to_string(), v[0].at.clone(), self.engine.clone(), self.assume.clone()) });
                 }
                 v
             }
+            Kind::Frontier { along, over, by, tries } => (0..along.points).filter_map(|n| Some((n, self.engine.input(&along.input)?))).flat_map(|(n, i)| {
+                let mut from = self.engine.clone();
+                i.set(&mut from, along.value(n));
+                let (mut v, best) = self.tries(&from, &format!("{} {n} ", i.key), over, by, *tries, had);
+                if let Some(k) = best {
+                    let mut c = v[k].engine.clone();
+                    c.rename(format!("{}, best at {} {} {}", self.engine.name(), i.name.to_lowercase(), plain(along.value(n)), i.unit).trim_end());
+                    let at = std::iter::once(along.value(n)).chain(v[k].at.iter().copied()).collect();
+                    v.push(Step { whole: true, ..one(format!("best {n}"), format!("{} {}", i.name, plain(along.value(n))), at, c, self.assume.clone()) });
+                }
+                v
+            }).collect(),
             Kind::Audit => {
                 let up = self.assume.ladder(&self.engine).into_iter().map(|(l, a)| ("up", l, a));
                 let swap = self.assume.swapped(&self.engine).into_iter().map(|(l, a)| ("swap", l, a));
@@ -259,9 +266,26 @@ impl Run {
             }
         }
     }
+    /// A search from `start`: its tries so far, their keys beginning with `mark`, and which was best once it is over.
+    fn tries(&self, start: &Case, mark: &str, over: &[Span], by: &Goal, most: usize, had: &BTreeMap<String, Part>) -> (Vec<Step>, Option<usize>) {
+        let spans: Vec<(&Input, &Span)> = over.iter().filter_map(|s| Some((start.input(&s.input)?, s))).collect();
+        let from: Vec<f64> = spans.iter().map(|(i, s)| (i.get(start).unwrap_or(s.from) - s.from) / (s.to - s.from)).collect();
+        // By what a try surely reaches: the worse for every bit its two grids disagree. A search would otherwise climb onto the grid's errors.
+        let score = |k: usize| had.get(&format!("{mark}try {k}")).map(|p| p.values.get(&by.quantity).map_or(f64::NEG_INFINITY, |v| by.score(v[0]) - (v[2] - v[1])));
+        let (all, over) = search::tries(&from, most, &score);
+        let v: Vec<Step> = all.iter().enumerate().map(|(k, x)| {
+            let at: Vec<f64> = x.iter().zip(&spans).map(|(x, (_, s))| s.from + x * (s.to - s.from)).collect();
+            let mut engine = start.clone();
+            if k > 0 { for (v, (i, _)) in at.iter().zip(&spans) { i.set(&mut engine, *v) } }
+            Step { key: format!("{mark}try {k}"), label: if k == 0 { "the start".into() } else { format!("try {k}") }, at, engine, assume: self.assume.clone(), band: false, whole: false, rough: true }
+        }).collect();
+        let best = (0..v.len()).filter_map(|k| Some((k, score(k)?))).filter(|b| b.1.is_finite()).max_by(|a, b| a.1.total_cmp(&b.1).then(b.0.cmp(&a.0)));
+        let ended = over && (0..v.len()).all(|k| score(k).is_some());
+        (v, best.filter(|_| ended).map(|b| b.0))
+    }
     /// Two runs whose finished steps are interchangeable: the same but for what is varied, and housekeeping.
     fn same_solves(&self, o: &Run) -> bool {
-        let family = |k: &Kind| match k { Kind::Engine { band } => (0, *band), Kind::Sweep { band, .. } => (1, *band), Kind::Map { .. } => (2, false), Kind::Audit => (3, false), Kind::Compare { .. } => (4, true), Kind::Rank { .. } => (5, true), Kind::Search { .. } => (6, true) };
+        let family = |k: &Kind| match k { Kind::Engine { band } => (0, *band), Kind::Sweep { band, .. } => (1, *band), Kind::Map { .. } => (2, false), Kind::Audit => (3, false), Kind::Compare { .. } => (4, true), Kind::Rank { .. } => (5, true), Kind::Search { .. } => (6, true), Kind::Frontier { .. } => (7, true) };
         if family(&self.kind).0 > 4 { return self.engine == o.engine && self.assume == o.assume && self.effort == o.effort && self.kind == o.kind }
         let with = |k: &Kind| match k { Kind::Compare { with, with_assume, .. } => Some((with.clone(), with_assume.clone())), _ => None };
         self.engine == o.engine && self.assume == o.assume && self.effort == o.effort && family(&self.kind) == family(&o.kind) && with(&self.kind) == with(&o.kind)
@@ -323,6 +347,8 @@ impl Record {
             p
         }).collect()
     }
+    /// The best found at each value a frontier steps through: the value, the engine and its numbers.
+    pub fn frontier(&self) -> Vec<(f64, Step, &Part)> { if let Kind::Frontier { .. } = self.run.kind { self.found().into_iter().filter(|(s, _)| s.key.starts_with("best ")).map(|(s, p)| (s.at[0], s, p)).collect() } else { vec![] } }
     /// How a search went: the best score so far after each try, with failures passed over.
     pub fn climb(&self) -> Vec<f64> {
         let Kind::Search { by, .. } = &self.run.kind else { return vec![] };
@@ -346,12 +372,13 @@ impl Record {
         let q: Vec<(&str, &str)> = QUANTITIES.iter().filter(|q| self.parts.values().any(|p| p.values.contains_key(q.key))).map(|q| (q.key, q.unit)).collect();
         let quote = |s: &str| format!("\"{}\"", s.replace('"', "'"));
         let mut head = vec!["step".to_string()];
-        match &self.run.kind { Kind::Sweep { vary, .. } => head.push(vary.input.clone()), Kind::Map { x, y } => head.extend([x.input.clone(), y.input.clone()]), Kind::Search { over, .. } => head.extend(over.iter().map(|s| s.input.clone())), _ => {} }
+        match &self.run.kind { Kind::Sweep { vary, .. } => head.push(vary.input.clone()), Kind::Map { x, y } => head.extend([x.input.clone(), y.input.clone()]), Kind::Search { over, .. } => head.extend(over.iter().map(|s| s.input.clone())), Kind::Frontier { along, over, .. } => { head.push(along.input.clone()); head.extend(over.iter().map(|s| s.input.clone())) } _ => {} }
         let wide = self.run.band();
         for (n, u) in &q { let n = if u.is_empty() { n.to_string() } else { format!("{n} [{u}]") }; if wide { head.extend([n.clone(), format!("{n} low"), format!("{n} high")]) } else { head.push(n) } }
         head.push("problem".into());
         let mut out = head.join(",") + "\n";
-        for (s, p) in self.found() {
+        // Of a frontier only the best at each value: the tries behind them have no place in the same columns.
+        for (s, p) in self.found().into_iter().filter(|(s, _)| !matches!(self.run.kind, Kind::Frontier { .. }) || s.key.starts_with("best ")) {
             let mut row = vec![quote(&s.label)];
             row.extend(s.at.iter().map(|v| v.to_string()));
             for (n, _) in &q { let v = p.values.get(*n); for k in 0..if wide { 3 } else { 1 } { row.push(v.map_or(String::new(), |v| v[k].to_string())); } }
@@ -374,7 +401,7 @@ fn solve(s: &Step, p: &Plan, watch: Watch) -> Option<Part> {
         Err(e) if e == "stopped" => None,
         Err(e) => Some(Part { values: BTreeMap::new(), trouble: Some(e), full: None }),
         Ok((a, _)) => {
-            let mut values: BTreeMap<String, [f64; 3]> = a.bands.iter().map(|(k, b)| (k.clone(), if s.band { [b.central, b.lo(), b.hi()] } else { [b.central; 3] })).collect();
+            let mut values: BTreeMap<String, [f64; 3]> = a.bands.iter().map(|(k, b)| (k.clone(), if s.band || s.rough { [b.central, b.lo(), b.hi()] } else { [b.central; 3] })).collect();
             values.extend(a.also.iter().map(|(k, v)| (k.clone(), [*v; 3])));
             Some(Part { values, trouble: None, full: s.whole.then(|| Box::new(a)) })
         }
