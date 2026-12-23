@@ -69,6 +69,8 @@ pub enum Plug {
     Walls { inner: Vec<[f64; 2]>, outer: Vec<[f64; 2]>, throat: usize, beyond: Vec<[f64; 2]> },
 }
 impl Engine {
+    /// Whether any propellant goes in as a liquid.
+    pub fn sprays(&self) -> bool { let gases = &crate::thermo::library().gas; self.flows.iter().any(|f| gases.iter().all(|g| g.name != f.0)) }
     pub fn chamber(supply: Supply, p0: f64, c: &Chamber, wall_t: Option<f64>, regenerative: bool) -> Self {
         Self { supply, p0, contour: c.contour(), wall_t: wall_t.map(|t| (0., t)).into_iter().collect(), regenerative, cooling: None, flows: vec![], plug: None }
     }
@@ -336,6 +338,8 @@ pub const CLOSED_WAKE: [f64; 3] = [0.49, 0.36, 0.64];
 pub const OPEN_WAKE: f64 = 1.05;
 
 pub fn run(e: &Engine, s: &Settings) -> Outcome {
+    // Burning sprays keep the wall layer stirred; gas feeds let the throat calm it (see `boundary::CALMING`).
+    let s = &Settings { layer: Options { calm: Some(s.layer.calm.unwrap_or(!e.sprays())), ..s.layer }, ..*s };
     let c = &e.contour;
     let (rt, eps) = (c.throat().1, c.expansion());
     let at = PI * rt * rt;

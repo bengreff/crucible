@@ -106,7 +106,7 @@ pub enum Wall {
     Enthalpy(f64),
     Adiabatic,
 }
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Options {
     pub turbulent: bool,
     /// Multiplies the eddy viscosity: 1 is the standard model; the uncertainty band varies it.
@@ -115,6 +115,9 @@ pub struct Options {
     pub acceleration: bool,
     /// The four numbers of `CALMING`; the error band varies them through `calming`.
     pub calming: [f64; 4],
+    /// Whether the layer is calmed so. None: yes, unless the engine burns a liquid spray (decided in `engine::run`). `Station::survives` is
+    /// worked out either way.
+    pub calm: Option<bool>,
     /// How turbulence is worked out.
     pub model: Turbulence,
 }
@@ -123,7 +126,9 @@ pub struct Options {
 /// the wall, so a layer calmed ahead of a throat stays calm well past it.
 /// Fitted by `examples/wall_models.rs` to 32 runs of heated air through cooled nozzles, no engine among them: JPL TR 32-415 (1965), 20
 /// runs at 0.2 to 1.7 MPa, and NASA TN D-6594 (1972), 12 runs at 0.2 to 2.1 MPa. Covers throat Reynolds numbers of 0.3 to 5.5 million.
-/// Checked, not fitted, on ten firings of a hydrogen engine (docs/validation/hydrogen_gas) and a hydrogen/oxygen chamber (../film).
+/// Checked, not fitted, on a gas-fed hydrogen engine at 2.4 to 6.9 MPa (docs/validation/hydrogen_gas): right at the low end, too little
+/// calming at the high end. Not used for engines that burn a liquid spray: a hydrogen and liquid oxygen chamber (NASA TN D-6638, 14 firings
+/// at 1 to 6 MPa, docs/validation/film) stayed turbulent under acceleration that calms heated air. Only that one chamber says so.
 /// The form, a local target approached over a length in layer thicknesses, is of the kind of the lag equations in STAN5 (NASA CR-2742, 1976).
 pub const CALMING: [f64; 4] = [4.7e-6, 8.6e-6, 6.4, 590.];
 /// The same with the acceleration counted this many times: 1 is the measured average, 0 never calms.
@@ -142,7 +147,7 @@ pub enum Turbulence {
 }
 impl Default for Options {
     fn default() -> Self {
-        Self { turbulent: true, eddy_scale: 1., acceleration: true, calming: CALMING, model: Turbulence::Local }
+        Self { turbulent: true, eddy_scale: 1., acceleration: true, calming: CALMING, calm: None, model: Turbulence::Local }
     }
 }
 
@@ -265,6 +270,7 @@ pub fn march_seen(gas: &dyn LayerGas, edge: &[Edge], wall: &[Wall], opt: Options
             let thick: f64 = out.last().map_or(1., |l: &Station| l.delta);
             share = target + (share - target) * (-(e.x - edge[k - 1].x) / (thick * if target < share { down } else { up })).exp();
         }
+        let alive = if opt.calm.unwrap_or(true) { share } else { 1. };
         let mut start_carrying = false;
         let mut profile_for_start: Option<(Vec<f64>, Vec<f64>, Vec<f64>)> = None;
         for ease in [1., 0.6, 0.3, 0.] {
@@ -337,7 +343,7 @@ pub fn march_seen(gas: &dyn LayerGas, edge: &[Edge], wall: &[Wall], opt: Options
                     let i = (0.4 * y[j] * damp).powi(2) * dudy.abs();
                     let o = alpha * e.u * kin / (1. + 5.5 * (y[j] / delta).min(20.).powi(6));
                     inner &= i < o;
-                    ev[j] = opt.eddy_scale * share * if inner { i } else { o } / nu;
+                    ev[j] = opt.eddy_scale * alive * if inner { i } else { o } / nu;
                 }
             }
             st.survives = share;

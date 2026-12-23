@@ -69,18 +69,42 @@ fn rockets(dir: &str) -> Vec<Test> {
         Test { group: dir.into(), name: format!("{dir} {} O/F {}", f["reading"], f["mixture_ratio"]), e, meas }
     }).collect()
 }
+/// NASA TM-100917: the gas-fed nozzle again at 2.4 to 6.9 MPa. Its fluxes are already corrected for burning; the wall temperatures are guessed.
+fn sweep() -> Vec<Test> {
+    let base: Spec = serde_json::from_str(&std::fs::read_to_string(format!("{}/../../docs/validation/hydrogen_gas/engine.json", env!("CARGO_MANIFEST_DIR"))).unwrap()).unwrap();
+    let rows = csv("hydrogen_gas/pressure_sweep.csv");
+    let mut ps: Vec<f64> = rows.iter().map(|r| num(r, "p_psia")).collect(); ps.sort_by(f64::total_cmp); ps.dedup();
+    ps.into_iter().map(|p| {
+        let mut s = base.clone();
+        s.pressure_mpa = p * 0.006894757;
+        if let Feed::Burned { mixture_ratio, .. } = &mut s.feed { *mixture_ratio = 3.8 }
+        let c = s.chamber().contour(); let rt = c.throat().1;
+        let mut e = s.engine();
+        let z = |a: f64| c.z[(0..c.z.len()).find(|k| c.z[*k] > 0. && (c.r[*k] / rt).powi(2) >= a).unwrap()];
+        // As measured at 2.45 MPa, rising with the heat that went in.
+        let hot = |a: f64| 300. + (lerp(&[(20., 180.), (50., 50.), (100., 30.), (300., 10.), (800., 5.)], a)) * (p / 355.).powf(0.8);
+        e.wall_t = vec![(-1., 500.), (0., 600.)];
+        for a in [20., 50., 100., 300., 800.] { e.wall_t.push((z(a), hot(a))) }
+        let meas = rows.iter().filter(|r| num(r, "p_psia") == p).map(|r| { let a = num(r, "area_ratio"); (z(a), num(r, "q_btu_in2_s") * 1055.056 / 0.0254f64.powi(2) * steel(300. + 0.7 * (hot(a) - 300.))) }).collect();
+        Test { group: format!("TM-100917 {}", if p < 400. { "2.4 MPa" } else if p < 800. { "4.5 to 5.2 MPa" } else { "6.8 to 6.9 MPa" }), name: format!("TM-100917 {p} psia"), e, meas }
+    }).collect()
+}
+impl Solved {
+    /// The model in use calms no engine that burns a spray, as `engine::run` does; the variants calm every one.
+    fn used(&self, o: Options) -> Options { if o == Options::default() { Options { calm: Some(!self.t.e.sprays()), ..o } } else { o } }
+}
 /// Ours over measured at a run's stations.
 fn ratio(s: &Solved, o: Options) -> Vec<f64> {
-    let l = march(&s.lt, &s.ed, &s.wall, o);
+    let l = march(&s.lt, &s.ed, &s.wall, s.used(o));
     let q: Vec<(f64, f64)> = s.z.iter().zip(&l).map(|(z, l)| (*z, l.q)).collect();
     s.t.meas.iter().map(|(z, m)| lerp(&q, *z) / m).collect()
 }
 /// The numbers of the fading model from the two families of cooled air nozzles (JPL TR 32-415, NASA TN D-6594). The engines are not used.
 fn fit(all: &[Solved]) {
-    let air: Vec<&Solved> = all.iter().filter(|s| (s.t.group.starts_with("JPL") || s.t.group.starts_with("Lewis"))).collect();
+    let air: Vec<&Solved> = all.iter().filter(|s| s.t.group.starts_with("JPL") || s.t.group.starts_with("Lewis")).collect();
     // The typical error of a run in the logarithm, every run counting alike.
     let score = |f: [f64; 4]| -> f64 { let v: Vec<f64> = air.par_iter().map(|s| { let r = ratio(s, Options { calming: f, ..Default::default() }); r.iter().map(|x| x.max(0.01).ln().powi(2)).sum::<f64>() / r.len() as f64 }).collect(); (v.iter().sum::<f64>() / v.len() as f64).sqrt() };
-    println!("never calmed: {:.4}; as in use: {:.4}", score(calming(0.)), score(CALMING));
+    println!("never calmed: {:.4}; in use: {:.4}", score(calming(0.)), score(CALMING));
     let mut found = vec![];
     for start in [[2.2e-6, 4e-6, 9.2, 150.], [3e-6, 1e-5, 10., 50.], [1.5e-6, 6e-6, 30., 100.], [4e-6, 8e-6, 5., 20.]] {
         let (mut x, mut h) = (start, 0.6f64);
@@ -106,7 +130,7 @@ fn chamber() -> Vec<Test> {
     [(1, 211.0, 5.33), (1, 211.0, 4.01), (1, 210.3, 3.11), (1, 286.1, 5.44), (1, 105.5, 5.50), (2, 433.0, 3.75), (2, 433.7, 3.43), (2, 426.1, 5.23), (2, 584.0, 5.28), (3, 364., 5.), (3, 488.8, 5.8), (3, 486.8, 4.86), (3, 428.2, 3.08), (3, 570.9, 4.88)].into_iter().map(|(inj, p, of): (i32, f64, f64)| {
         let s = |n: &str, y: f64| Stream { name: n.into(), mass_fraction: y, extra_enthalpy: 0. };
         let meas = c.iter().filter(|r| num(r, "station") >= 8.).map(|r| (at.iter().find(|a| a.0 == num(r, "station") as i32).unwrap().1, num(r, &format!("inj{inj}")))).filter(|m| m.1.is_finite()).collect();
-        Test { group: format!("D-6638 {}", if inj == 1 { "1 to 3 MPa" } else { "3.6 to 6 MPa" }), name: format!("D-6638 {:.1} MPa O/F {of}", p / 100.), e: Engine { supply: supply(&[s("O2(L)", of / (1. + of)), s("H2", 1. / (1. + of))]), p0: p * 1e4, contour: contour.clone(), wall_t: vec![(-1., 600.), (1., 600.)], regenerative: false, cooling: None, flows: vec![], plug: None }, meas }
+        Test { group: format!("D-6638 {}", if inj == 1 { "1 to 3 MPa" } else { "3.6 to 6 MPa" }), name: format!("D-6638 {:.1} MPa O/F {of}", p / 100.), e: Engine { supply: supply(&[s("O2(L)", of / (1. + of)), s("H2", 1. / (1. + of))]), p0: p * 1e4, contour: contour.clone(), wall_t: vec![(-1., 600.), (1., 600.)], regenerative: false, cooling: None, flows: vec![("O2(L)".into(), of / (1. + of)), ("H2".into(), 1. / (1. + of))], plug: None }, meas }
     }).collect()
 }
 struct Solved { t: Test, lt: LayerTable, ed: Vec<Edge>, z: Vec<f64>, wall: Vec<Wall>, k: f64, re: f64 }
@@ -114,7 +138,7 @@ fn main() {
     let args: Vec<String> = std::env::args().collect();
     let get = |k: &str, d: f64| args.iter().find_map(|a| a.strip_prefix(k)).map_or(d, |x| x.parse().unwrap());
     let (nr, detail) = (get("cells=", 20.) as usize, args.iter().any(|a| a == "detail"));
-    let tests: Vec<Test> = [jpl(), lewis(), chamber(), rockets("hydrogen_gas"), rockets("hydrogen_lox")].into_iter().flatten().collect();
+    let tests: Vec<Test> = [jpl(), lewis(), chamber(), sweep(), rockets("hydrogen_gas"), rockets("hydrogen_lox")].into_iter().flatten().collect();
     let solved: Vec<Solved> = tests.into_par_iter().with_max_len(1).map(|mut t| {
         let o = run(&t.e, &Settings { nr, kinetics: false, ..Default::default() });
         if !o.converged { println!("{} did not settle at {nr} cells", t.name) }
@@ -149,12 +173,12 @@ fn main() {
         Solved { k, re: 2. * th.r * th.u / nu(th), lt, ed, z, wall: w, t }
     }).collect();
     let d = Options::default();
-    let mut models: Vec<(&str, Options)> = vec![("in use", d), ("never calmed", Options { calming: calming(0.), ..d }), ("x 0.67", Options { calming: calming(0.67), ..d }), ("x 1.5", Options { calming: calming(1.5), ..d }), ("x 2", Options { calming: calming(2.), ..d }), ("laminar", Options { turbulent: false, ..d }), ("carried", Options { model: Turbulence::Carried, ..d })];
+    let mut models: Vec<(&str, Options)> = vec![("in use", d), ("never calmed", Options { calming: calming(0.), ..d }), ("calmed", Options { calm: Some(true), ..d }), ("x 0.67", Options { calming: calming(0.67), ..d }), ("x 1.5", Options { calming: calming(1.5), ..d }), ("x 2", Options { calming: calming(2.), ..d }), ("laminar", Options { turbulent: false, ..d }), ("carried", Options { model: Turbulence::Carried, ..d })];
     models.retain(|m| !args.iter().any(|a| a.starts_with("only=")) || args.iter().any(|a| a.strip_prefix("only=").is_some_and(|x| x.split(',').any(|x| x == m.0))));
     if args.iter().any(|a| a == "fit") { return fit(&solved) }
     if let Some(who) = args.iter().find_map(|a| a.strip_prefix("trace=")) {
         for s in solved.iter().filter(|s| s.t.name.starts_with(who)) { for m in &models {
-            let l = march(&s.lt, &s.ed, &s.wall, m.1);
+            let l = march(&s.lt, &s.ed, &s.wall, s.used(m.1));
             println!("{} {}: z/rt, radius, thickness, share alive, Re_theta, K, pressure gradient in wall units, heat over measured model", s.t.name, m.0);
             let d0 = march(&s.lt, &s.ed, &s.wall, Options { calming: calming(0.), ..d });
             let rt = s.ed.iter().map(|e| e.r).fold(f64::MAX, f64::min);
@@ -169,7 +193,7 @@ fn main() {
         return
     }
     let ratios: Vec<Vec<Vec<f64>>> = models.iter().map(|m| solved.par_iter().map(|s| {
-        let l = march(&s.lt, &s.ed, &s.wall, m.1);
+        let l = march(&s.lt, &s.ed, &s.wall, s.used(m.1));
         let q: Vec<(f64, f64)> = s.z.iter().zip(&l).map(|(z, l)| (*z, l.q)).collect();
         s.t.meas.iter().map(|(z, m)| lerp(&q, *z) / m).collect()
     }).collect()).collect();

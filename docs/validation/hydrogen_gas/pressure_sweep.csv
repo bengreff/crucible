@@ -1,0 +1,27 @@
+# NASA TM-100917 (1988), figs. 10 to 13: wall heat flux against chamber pressure, same nozzle and propellants as TP-2726. Read off the plots by eye (+-0.002 at area ratio 100 and 300, +-0.0008 beyond), so 1 to 5%.
+# The report divided these fluxes by the c* efficiency squared. The two lowest pressures are readings 125 and 112 of TP-2726 again. Mixture ratio not printed ("similar" throughout); 3.8 follows from those two.
+p_psia,area_ratio,q_btu_in2_s
+354,100,0.118
+360,100,0.137
+656,100,0.230
+748,100,0.247
+984,100,0.337
+1004,100,0.337
+354,300,0.042
+360,300,0.048
+656,300,0.083
+748,300,0.088
+984,300,0.119
+1004,300,0.122
+354,388,0.036
+360,388,0.040
+656,388,0.063
+748,388,0.068
+984,388,0.096
+1004,388,0.097
+354,800,0.0137
+360,800,0.0155
+656,800,0.0327
+748,800,0.0357
+984,800,0.0452
+1004,800,0.0466

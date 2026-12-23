@@ -125,9 +125,9 @@ pub fn causes(s: &Spec, a: &Assumptions) -> Vec<Cause> {
         if *length < 1. { v.push(model("wake", "pressure behind the cut-off spike", vec![End::Model("wake", CLOSED_WAKE[1]), End::Model("wake", CLOSED_WAKE[2])], false, same("both use the same measured average"))); }
         v.push(model("plug_miss", "what aerospike tests missed", vec![End::Model("plug_miss", 0.), End::Model("plug_miss", 1.)], false, None));
     }
-    // How much the throat's acceleration calms the wall layer: not at all, or as if it were 1.5 times stronger; and fully laminar for engines
-    // whose layer is thin enough for that.
-    if turbulent { v.push(model("calmed", "how calm the wall layer is", vec![End::Model("calmed", 0.), End::Model("calmed", 1.5), End::Model("laminar", 1.)], true, same("both use the same model of the wall layer"))); }
+    // How much the throat's acceleration calms the wall layer. Fed with gas: not at all, or as if it were 1.5 times stronger. Burning a
+    // spray: as much as if it were fed with gas. And fully laminar for engines whose layer is thin enough for that.
+    if turbulent { v.push(model("calmed", "how calm the wall layer is", if !s.engine().sprays() { vec![End::Model("calmed", 0.), End::Model("calmed", 1.5), End::Model("laminar", 1.)] } else { vec![End::Model("calmed", 1.), End::Model("laminar", 1.)] }, true, same("both use the same model of the wall layer"))); }
     v
 }
 pub fn applies(a: &Answer, model: &str) -> bool { model != "laminar" || a.gas().is_some_and(|o| doubtful_layer(o).is_some()) }
@@ -161,7 +161,7 @@ pub fn ledger(o: &Outcome, burn: f64) -> Ledger {
 pub fn solve(spec: &Spec, a: &Assumptions, s: &Solve) -> Answer {
     let mut set = Settings { nr: s.nr, parallel: s.parallel, stop: s.stop, outside: s.outside, ..Default::default() };
     if let Some(k) = s.constant("eddy") { set.layer = Options { eddy_scale: k, ..Default::default() } }
-    if let Some(k) = s.constant("calmed") { set.layer = Options { calming: calming(k), ..Default::default() } }
+    if let Some(k) = s.constant("calmed") { set.layer = Options { calming: calming(k), calm: Some(true), ..Default::default() } }
     if s.constant("laminar").is_some() { set.layer = Options { turbulent: false, ..Default::default() } }
     if let Some(k) = s.constant("rates") { set.rate_scale = k }
     if let Some(k) = s.constant("wake") { set.wake = k }
@@ -327,7 +327,12 @@ fn notes(spec: &Spec, o: &Outcome) -> Vec<Note> {
     if let Some(x) = doubtful_layer(o) {
         say(Note::untested(format!("The wall layer is so thin for its speed that it may be laminar in places (Reynolds over Mach number {x:.0}, below 300). Friction and wall heat are computed as fully turbulent and may be well too high; the band reaches to the laminar answer.")));
     } else if let Some(l) = o.layer.get(throat).filter(|l| l.survives < 0.95) {
-        say(Note::untested(format!("This throat is so small, or its pressure so low, that acceleration may calm the wall layer: published limits, which are rough, leave {:.0}% of its turbulence. Friction and wall heat are computed as fully turbulent; the band reaches to the calmed answer.", 100. * l.survives)));
+        let left = 100. * l.survives;
+        say(Note::untested(if !spec.engine().sprays() {
+            format!("Acceleration through the throat calms the wall layer here: {left:.0}% of its turbulence is left at the throat, by a rule measured on heated air in cooled nozzles. On a gas-fed hydrogen engine it gave the wall heat within 3% at 2.4 MPa and 46% too high at 6.9 MPa. The band reaches from no calming to calming 1.5 times as strong.")
+        } else {
+            format!("In an engine fed with gas, a throat this small or at this pressure would calm the wall layer and leave {left:.0}% of its turbulence. The one chamber measured with a liquid spray stayed fully turbulent, so this one is computed that way; the band reaches to the calmed answer.")
+        }));
     }
     // A turbulent layer lets go when the wall pressure climbs by more than about 1 + M/2 (Zukoski's correlation, recalled, not checked).
     let (mut low, mut mach) = (f64::MAX, 0.);
